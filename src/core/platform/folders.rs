@@ -24,6 +24,18 @@ pub fn windows_dir() -> Option<std::path::PathBuf> {
     known_folder(&windows::Win32::UI::Shell::FOLDERID_Windows)
 }
 
+pub fn system32_dir() -> Option<std::path::PathBuf> {
+    known_folder(&windows::Win32::UI::Shell::FOLDERID_System)
+}
+
 pub fn local_app_data_dir() -> Option<std::path::PathBuf> {
     known_folder(&windows::Win32::UI::Shell::FOLDERID_LocalAppData)
+}
+
+pub fn startup_dir() -> Option<std::path::PathBuf> {
+    known_folder(&windows::Win32::UI::Shell::FOLDERID_Startup)
+}
+
+pub fn common_startup_dir() -> Option<std::path::PathBuf> {
+    known_folder(&windows::Win32::UI::Shell::FOLDERID_CommonStartup)
 }
