@@ -1,6 +1,6 @@
 //! Lógica de la app, sin Dioxus ni nada de presentación. Capas, de abajo hacia arriba:
 //! `error` → `platform` → `security` → funciones (`optimize`, `debloat`, `uninstall`, `archive`, `store`,
-//! `cleaner`, `dns`…). Una capa no importa de las que están encima.
+//! `cleaner`, `dns`, `startup`…). Una capa no importa de las que están encima.
 
 // HE-14: ninguna función de core pasa del techo de `clippy.toml` (hoy la mayor tiene 176 líneas; CL-05 las va partiendo).
 #![warn(clippy::too_many_lines)]
@@ -20,6 +20,7 @@ pub mod hardware;
 pub mod optimize;
 pub(crate) mod progress;
 pub mod rollback;
+pub mod startup;
 pub mod store;
 pub(crate) mod sys_tools;
 #[cfg(test)]
