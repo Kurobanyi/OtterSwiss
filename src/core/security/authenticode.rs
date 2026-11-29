@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::ptr;
 
-use windows::Win32::Foundation::{HANDLE, HWND};
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{HANDLE, HWND, TRUST_E_NOSIGNATURE};
 use windows::Win32::Security::Cryptography::{
     CERT_CHAIN_CONTEXT, CERT_CHAIN_PARA, CERT_CHAIN_POLICY_BASE,
     CERT_CHAIN_POLICY_IGNORE_ALL_NOT_TIME_VALID_FLAGS, CERT_CHAIN_POLICY_PARA,
@@ -13,8 +14,9 @@ use windows::Win32::Security::Cryptography::{
 };
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
-    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN,
-    WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvCertFromChain,
+    WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
+    WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE,
+    WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvCertFromChain,
     WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
 };
 use windows::core::PCWSTR;
@@ -28,30 +30,45 @@ const HCCE_LOCAL_MACHINE: HCERTCHAINENGINE = HCERTCHAINENGINE(1 as _);
 /// `szOID_COMMON_NAME` de wincrypt.h.
 const SZ_OID_COMMON_NAME_BYTES: &[u8] = b"2.5.4.3\0";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SignatureTrust {
+    SignedTrusted,
+    SignedUntrusted,
+    Unsigned,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthenticodeInspection {
+    pub trust: SignatureTrust,
+    pub publisher: Option<String>,
+}
+
+struct StateDataGuard {
+    action: windows::core::GUID,
+    trust_data: WINTRUST_DATA,
+}
+
+impl Drop for StateDataGuard {
+    fn drop(&mut self) {
+        self.trust_data.dwStateAction = WTD_STATEACTION_CLOSE;
+        // SAFETY: la estructura WINTRUST_DATA y el archivo apuntan a datos vivos durante la llamada.
+        unsafe {
+            let _ = WinVerifyTrust(
+                HWND::default(),
+                &mut self.action,
+                &mut self.trust_data as *mut _ as *mut _,
+            );
+        }
+    }
+}
+
 pub fn verify_authenticode_on_handle(
     path: &Path,
     handle: HANDLE,
     expected_cn: &str,
     expected_thumbprint_sha1: Option<&str>,
 ) -> CoreResult<()> {
-    struct StateDataGuard {
-        action: windows::core::GUID,
-        trust_data: WINTRUST_DATA,
-    }
-    impl Drop for StateDataGuard {
-        fn drop(&mut self) {
-            self.trust_data.dwStateAction = WTD_STATEACTION_CLOSE;
-            // SAFETY: la estructura WINTRUST_DATA y el archivo apuntan a datos vivos durante la llamada.
-            unsafe {
-                let _ = WinVerifyTrust(
-                    HWND::default(),
-                    &mut self.action,
-                    &mut self.trust_data as *mut _ as *mut _,
-                );
-            }
-        }
-    }
-
     let wide_path = to_wide_null(path);
     let mut file_info = WINTRUST_FILE_INFO {
         cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -96,55 +113,8 @@ pub fn verify_authenticode_on_handle(
         )));
     }
 
-    // SAFETY: el estado viene de un WinVerifyTrust exitoso y sigue abierto.
-    let prov_data = unsafe { WTHelperProvDataFromStateData(guard.trust_data.hWVTStateData) };
-    if prov_data.is_null() {
-        return Err(CoreError::trust_msg(
-            "No se pudo obtener CRYPT_PROVIDER_DATA tras WinVerifyTrust",
-        ));
-    }
-
-    // SAFETY: los datos del proveedor son válidos mientras el estado siga abierto.
-    let signer = unsafe { WTHelperGetProvSignerFromChain(prov_data, 0, false, 0) };
-    if signer.is_null() {
-        return Err(CoreError::trust_msg(
-            "El ejecutable no contiene firmante Authenticode válido",
-        ));
-    }
-
-    // SAFETY: el firmante es válido mientras el estado siga abierto.
-    let leaf_cert = unsafe { WTHelperGetProvCertFromChain(signer, 0) };
-    if leaf_cert.is_null() {
-        return Err(CoreError::trust_msg(
-            "No se pudo leer el certificado hoja del firmante",
-        ));
-    }
-
-    // SAFETY: el certificado hoja no es nulo (comprobado arriba) y vive mientras el estado siga abierto.
-    let cert_ctx = unsafe { (*leaf_cert).pCert };
-    if cert_ctx.is_null() {
-        return Err(CoreError::trust_msg(
-            "Contexto de certificado nulo en la cadena Authenticode",
-        ));
-    }
-
-    let mut cn_buf = [0u16; 256];
-    // SAFETY: el contexto del certificado es válido y el búfer tiene la longitud que se pasa.
-    let cn_len = unsafe {
-        CertGetNameStringW(
-            cert_ctx,
-            CERT_NAME_ATTR_TYPE,
-            0,
-            Some(SZ_OID_COMMON_NAME_BYTES.as_ptr() as *const _),
-            Some(&mut cn_buf),
-        )
-    };
-
-    let actual_cn = if cn_len > 1 {
-        String::from_utf16_lossy(&cn_buf[..(cn_len as usize - 1)])
-    } else {
-        String::new()
-    };
+    let cert_ctx = leaf_cert_from_state(guard.trust_data.hWVTStateData)?;
+    let actual_cn = read_cert_common_name(cert_ctx);
 
     let cn_allowed = expected_cn
         .split('|')
@@ -188,6 +158,128 @@ pub fn verify_authenticode_on_handle(
     }
 
     Ok(())
+}
+
+/// Inspección informativa de firma para listados (sin peticiones de red gracias a `WTD_CACHE_ONLY_URL_RETRIEVAL`).
+pub fn inspect_authenticode_on_handle(path: &Path, handle: HANDLE) -> AuthenticodeInspection {
+    let wide_path = to_wide_null(path);
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(wide_path.as_ptr()),
+        hFile: handle,
+        pgKnownSubject: ptr::null_mut(),
+    };
+
+    let trust_data = WINTRUST_DATA {
+        cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_NONE,
+        dwProvFlags: WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 {
+            pFile: &mut file_info,
+        },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        ..Default::default()
+    };
+
+    let mut guard = StateDataGuard {
+        action: WINTRUST_ACTION_GENERIC_VERIFY_V2,
+        trust_data,
+    };
+
+    // SAFETY: `file_info` y `guard.trust_data` apuntan a datos vivos y válidos durante la llamada.
+    let status = unsafe {
+        WinVerifyTrust(
+            HWND::default(),
+            &mut guard.action,
+            &mut guard.trust_data as *mut _ as *mut _,
+        )
+    };
+
+    if status == TRUST_E_NOSIGNATURE.0 {
+        return AuthenticodeInspection {
+            trust: SignatureTrust::Unsigned,
+            publisher: None,
+        };
+    }
+
+    let cert_res = leaf_cert_from_state(guard.trust_data.hWVTStateData);
+    let publisher = cert_res
+        .as_ref()
+        .ok()
+        .map(|ctx| read_cert_common_name(*ctx))
+        .filter(|name| !name.is_empty());
+
+    let trust = if status == 0 {
+        match cert_res {
+            Ok(ctx) if verify_chain_with_machine_roots(ctx).is_ok() => {
+                SignatureTrust::SignedTrusted
+            }
+            Ok(_) => SignatureTrust::SignedUntrusted,
+            Err(_) => SignatureTrust::Unknown,
+        }
+    } else if publisher.is_some() {
+        SignatureTrust::SignedUntrusted
+    } else {
+        SignatureTrust::Unsigned
+    };
+
+    AuthenticodeInspection { trust, publisher }
+}
+
+fn leaf_cert_from_state(state_data: HANDLE) -> CoreResult<*const CERT_CONTEXT> {
+    // SAFETY: el estado proviene de WinVerifyTrust y sigue abierto mientras viva `StateDataGuard`.
+    let prov_data = unsafe { WTHelperProvDataFromStateData(state_data) };
+    if prov_data.is_null() {
+        return Err(CoreError::trust_msg(
+            "No se pudo obtener CRYPT_PROVIDER_DATA tras WinVerifyTrust",
+        ));
+    }
+
+    // SAFETY: los datos del proveedor son válidos mientras el estado siga abierto.
+    let signer = unsafe { WTHelperGetProvSignerFromChain(prov_data, 0, false, 0) };
+    if signer.is_null() {
+        return Err(CoreError::trust_msg(
+            "El ejecutable no contiene firmante Authenticode válido",
+        ));
+    }
+
+    // SAFETY: el firmante es válido mientras el estado siga abierto.
+    let leaf_cert = unsafe { WTHelperGetProvCertFromChain(signer, 0) };
+    if leaf_cert.is_null() {
+        return Err(CoreError::trust_msg(
+            "No se pudo leer el certificado hoja del firmante",
+        ));
+    }
+
+    // SAFETY: el certificado hoja no es nulo y vive mientras el estado siga abierto.
+    let cert_ctx = unsafe { (*leaf_cert).pCert };
+    if cert_ctx.is_null() {
+        return Err(CoreError::trust_msg(
+            "Contexto de certificado nulo en la cadena Authenticode",
+        ));
+    }
+    Ok(cert_ctx)
+}
+
+fn read_cert_common_name(cert_ctx: *const CERT_CONTEXT) -> String {
+    let mut cn_buf = [0u16; 256];
+    // SAFETY: el contexto del certificado es válido y el búfer tiene la longitud informada.
+    let cn_len = unsafe {
+        CertGetNameStringW(
+            cert_ctx,
+            CERT_NAME_ATTR_TYPE,
+            0,
+            Some(SZ_OID_COMMON_NAME_BYTES.as_ptr() as *const _),
+            Some(&mut cn_buf),
+        )
+    };
+    if cn_len > 1 {
+        String::from_utf16_lossy(&cn_buf[..(cn_len as usize - 1)])
+    } else {
+        String::new()
+    }
 }
 
 /// SEC-32: WinVerifyTrust acepta raíces del almacén del usuario, y el proceso elevado comparte HKCU con él: un programa
@@ -269,5 +361,9 @@ mod tests {
         verify_authenticode_on_handle(path, handle, "Microsoft Corporation", None)
             .expect("firma de Edge válida");
         assert!(verify_authenticode_on_handle(path, handle, "Otra Empresa", None).is_err());
+
+        let inspected = inspect_authenticode_on_handle(path, handle);
+        assert_eq!(inspected.trust, SignatureTrust::SignedTrusted);
+        assert_eq!(inspected.publisher.as_deref(), Some("Microsoft Corporation"));
     }
 }
