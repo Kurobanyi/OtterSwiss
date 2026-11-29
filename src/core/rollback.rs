@@ -7,6 +7,7 @@ use crate::core::optimize::engine::{OptimizationEngine, RollbackReport};
 use crate::core::platform::elevation;
 use crate::core::platform::safe_fs::delete_tree_verified;
 use crate::core::security::data_dir::ensure_admin_only_data_dir;
+use crate::core::startup;
 
 /// Resultado de `revert_all_changes`.
 #[derive(Debug, Default)]
@@ -14,6 +15,7 @@ pub struct FullRevertReport {
     pub engine: Option<RollbackReport>,
     pub dns_restored: usize,
     pub debloat_restored: usize,
+    pub startup_restored: usize,
     pub failures: Vec<String>,
     pub data_dir_deleted: bool,
 }
@@ -29,7 +31,7 @@ impl FullRevertReport {
     }
 }
 
-/// Revierte todo lo que OtterSwiss cambió en el sistema (optimización, DNS y ajustes del Debloater).
+/// Revierte todo lo que OtterSwiss cambió en el sistema (optimización, DNS, Debloater e Inicio).
 /// Lo usa `--rollback`, que llama el desinstalador. La carpeta de datos solo se borra si todo se
 /// revirtió y no queda ningún respaldo pendiente; si algo falla, los respaldos se conservan.
 pub fn revert_all_changes() -> CoreResult<FullRevertReport> {
@@ -67,7 +69,18 @@ pub fn revert_all_changes() -> CoreResult<FullRevertReport> {
         }
     }
 
-    let pending_backups = engine.has_backup() || dns.has_backup() || debloat::has_registry_backup();
+    if startup::has_machine_backup() {
+        let rb = startup::rollback_machine_only();
+        report.startup_restored = rb.restored;
+        report
+            .failures
+            .extend(rb.failed_items.into_iter().map(|f| format!("[Inicio] {f}")));
+    }
+
+    let pending_backups = engine.has_backup()
+        || dns.has_backup()
+        || debloat::has_registry_backup()
+        || startup::has_machine_backup();
     if report.failures.is_empty() && !pending_backups {
         let parent = data_dir
             .parent()
