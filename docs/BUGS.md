@@ -1,4 +1,4 @@
-# Registro de hallazgos
+# Hallazgos de la auditoría (24/11/2026)
 
 Índice corto de lo que **no está resuelto**. Causa, evidencia y cierre de cada hallazgo (también los resueltos) viven en
 `docs/BUGS-detalle.md`, con ancla `#id` en minúscula. Origen: auditoría estática completa del 24/11/2026 (v3.5.1, `11cb659`),
@@ -78,3 +78,20 @@ hallazgo, busca las demás instancias del mismo patrón.
 | 7 | La UI anuncia éxito sin mirar el resultado real | `UI-01`, `UI-02`, `ERR-07`, `ERR-10`, `SYS-02`, `SYS-16`, `ERR-15`, `ERR-18`, `ERR-20` | Que cada banner y contador salga de los campos de fallo del informe (`failed_items`, `error`, exit code) y no solo del `Ok`. |
 | 8 | Acción destructiva sin confirmación y con todo preseleccionado | `UX-01`, `SYS-20`, `SYS-03`, `ERR-07`, `SYS-01`, `UX-04`, `SEC-37` | Toda acción irreversible pide confirmación con la lista concreta y deja sin marcar lo que no es seguro por defecto. |
 | 9 | Binario que se ejecuta elevado desde una ruta que el usuario puede escribir, o con un token que puede fallar en silencio | `SEC-31`, `SEC-06` | Rutas absolutas bajo System32 o Program Files, nunca `LocalAppData` ni nombres relativos; si el token del usuario falla, abortar en vez de elevar. |
+
+---
+
+## Auditoría interna de la Fase 1 (Gestor de inicio — v5.1.0)
+
+Hallazgos detectados y corregidos antes de cerrar la Fase 1:
+
+| ID | Archivo | Hallazgo | Corrección aplicada | Estado |
+|---|---|---|---|---|
+| `F1-01` | `src/core/startup/mod.rs`, `classify.rs` | `safety_reason` exponía texto fijo en español desde `core` (`UI-11`). | Sustituido por enum `SafetyReason`, traducido en `src/ui/i18n/startup.rs`. | Resuelto |
+| `F1-02` | `src/core/startup/folder.rs` | Import `CoreError` sin usar (`clippy -D warnings`). | Eliminado el import sobrante. | Resuelto |
+| `F1-03` | `src/core/startup/tasks.rs` | Rama `if/else` idéntica (`StartupScope::Machine`) disparaba `clippy::if_same_then_else`. | Simplificado a asignación directa con comentario explicativo. | Resuelto |
+| `F1-04` | `src/core/startup/backup.rs` | Helper sin uso `open_key_write_check_ok` y parámetro `&PathBuf` (`clippy::ptr_arg`). | Eliminado helper muerto e imports `winreg`; cambiado a `&Path`. | Resuelto |
+| `F1-05` | `src/core/startup/tasks.rs` | Si `SetEnabled` tenía éxito pero fallaba guardar el respaldo JSON, quedaba cambio sin respaldo (Patrón 1). | Si falla `record_original_once`, se restaura `was_enabled` por COM antes de devolver error. | Resuelto |
+| `F1-06` | `src/core/startup/{registry,folder,services}.rs` | Riesgo de asumir estado previo vacío si fallaba la lectura Win32 (Patrón 6). | Todo error en `read_raw_value` / `query_service_start_details` propaga `Err` antes de respaldar o modificar. | Resuelto |
+| `F1-07` | `src/core/startup/*.rs` | Parámetros `if enable` y `if entry` disparaban falso positivo `"if en"` en `tests/indicadores.rs` (`HE-14`). | Renombrados a `activate` e `item`; `indicadores.rs` en verde (10/10). | Resuelto |
+| `F1-08` | `src/ui/app.rs`, `src/ui/i18n/startup.rs`, `src/core/startup/mod.rs` | Clave duplicada `"Inicio"` entre `Dashboard` y `Startup` provocaba pánico de Dioxus en `SectionNav` (`keyed siblings`). | `SectionNav` usa `key: "{tab:?}"`, `Startup` pasa a llamarse `"Arranque"` en ES y `scan_startup_entries()` deduplica por `id`. | Resuelto |

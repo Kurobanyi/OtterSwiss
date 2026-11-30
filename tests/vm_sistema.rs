@@ -29,6 +29,7 @@ use otter_swiss::core::dns::{DnsManager, list_active_adapters};
 use otter_swiss::core::optimize::engine::{OptimizationEngine, OptimizationProfile};
 use otter_swiss::core::optimize::tweaks_catalog::{REGISTRY_TWEAKS, RegHive, SERVICE_TWEAKS};
 use otter_swiss::core::security::data_dir::ensure_admin_only_data_dir;
+use otter_swiss::core::startup;
 use otter_swiss::core::store::app_store;
 use otter_swiss::core::uninstall::{self, LeftoverKind};
 use otter_swiss::core::updater;
@@ -360,9 +361,11 @@ fn desinstalador(c: &mut Checks) {
 
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
     let uninst_path = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OtterFakeApp";
-    let (k, _) = hklm
-        .create_subkey_with_flags(uninst_path, KEY_ALL_ACCESS | KEY_WOW64_64KEY)
-        .expect("crear entrada Uninstall");
+    let Ok((k, _)) = hklm.create_subkey_with_flags(uninst_path, KEY_ALL_ACCESS | KEY_WOW64_64KEY)
+    else {
+        c.check(false, "crear entrada Uninstall");
+        return;
+    };
     k.set_value("DisplayName", &"OtterFakeApp").ok();
     k.set_value("Publisher", &"Otter Test").ok();
     k.set_value("InstallLocation", &pf.to_string_lossy().to_string())
@@ -373,9 +376,12 @@ fn desinstalador(c: &mut Checks) {
     )
     .ok();
     drop(k);
-    let (sw, _) = hklm
-        .create_subkey_with_flags(r"SOFTWARE\OtterFakeApp", KEY_ALL_ACCESS | KEY_WOW64_64KEY)
-        .expect("crear clave de ajustes");
+    let Ok((sw, _)) =
+        hklm.create_subkey_with_flags(r"SOFTWARE\OtterFakeApp", KEY_ALL_ACCESS | KEY_WOW64_64KEY)
+    else {
+        c.check(false, "crear clave de ajustes");
+        return;
+    };
     sw.set_value("Ajuste", &1u32).ok();
     drop(sw);
 
@@ -476,10 +482,7 @@ fn revertir_todo(c: &mut Checks, data: &Path) {
 /// ERR-24: instala de verdad una app de la tienda para el equipo y otra por usuario, cancela una a mitad y quita la primera.
 /// Necesita red y winget; es lenta, por eso va en su propio paso.
 fn tienda(c: &mut Checks, _data: &Path) {
-    println!(
-        "
-== Tienda (winget real)"
-    );
+    println!("\n== Tienda (winget real)");
     let cancel = AtomicBool::new(false);
     for id in ["7zip", "playnite"] {
         let before = app_store::detect_installed_ids().contains(id);
@@ -614,10 +617,73 @@ fn otra_cuenta(c: &mut Checks, _data: &Path) {
     }
 }
 
+/// Fase 1: enumeración de inicio, dry-run, desactivar entrada temporal Run en HKCU y revertir por StartupApproved.
+fn inicio(c: &mut Checks, _data: &Path) {
+    println!("\n== Gestor de programas de inicio");
+    let scan = startup::scan_startup_entries();
+    c.note(&format!(
+        "entradas de inicio detectadas: {}",
+        scan.entries.len()
+    ));
+    c.check(
+        !scan.entries.is_empty(),
+        "detecta entradas de inicio en Windows",
+    );
+
+    let test_name = "OtterSwissVmTestStartup";
+    let run_subkey = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let approved_subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok((run_key, _)) = hkcu.create_subkey_with_flags(run_subkey, KEY_ALL_ACCESS) else {
+        c.check(false, "abrir HKCU Run");
+        return;
+    };
+    if run_key
+        .set_value(test_name, &r#""C:\Windows\System32\notepad.exe" --vm-test"#)
+        .is_err()
+    {
+        c.check(false, "crear entrada Run de prueba");
+        return;
+    }
+
+    let refreshed = startup::scan_startup_entries();
+    let entry = refreshed.entries.into_iter().find(|e| e.name == test_name);
+    let Some(entry) = entry else {
+        let _ = run_key.delete_value(test_name);
+        c.check(false, "la entrada Run de prueba aparece en el escaneo");
+        return;
+    };
+
+    let dry = startup::preview_toggle(&entry, false);
+    c.check(!dry.target_enable, "preview_toggle indica desactivar");
+
+    match startup::apply_toggle(&entry, false) {
+        Ok(state) => c.check(
+            state == startup::StartupState::Disabled,
+            "entrada de prueba desactivada vía StartupApproved",
+        ),
+        Err(e) => c.check(false, &format!("apply_toggle(false): {e}")),
+    }
+
+    let rb = startup::rollback_accessible();
+    c.check(
+        rb.failed_items.is_empty(),
+        &format!("rollback de inicio sin fallos: {:?}", rb.failed_items),
+    );
+    c.check(
+        raw_value(false, approved_subkey, test_name).is_none(),
+        "la marca StartupApproved temporal se eliminó tras rollback",
+    );
+
+    let _ = run_key.delete_value(test_name);
+}
+
 /// Corre un área con su propia lista de comprobaciones y falla si alguna falló.
 fn run_area(name: &str, area: impl FnOnce(&mut Checks, &Path)) {
     let mut c = Checks::new();
-    let data = ensure_admin_only_data_dir().expect("carpeta de datos (¿corre como admin?)");
+    let Ok(data) = ensure_admin_only_data_dir() else {
+        panic!("carpeta de datos (¿corre como admin?)");
+    };
     println!("\n##### {name}");
     area(&mut c, &data);
     println!("== {}: {} fallos", name, c.failed.len());
@@ -684,4 +750,10 @@ fn paso_9_proxy() {
 #[ignore = "solo en una VM, lanzado como administrador con otra cuenta que la del escritorio"]
 fn paso_9b_otra_cuenta() {
     run_area("otra cuenta", otra_cuenta);
+}
+
+#[test]
+#[ignore = "cambia el sistema: solo en una VM desechable, como administrador"]
+fn paso_10_inicio() {
+    run_area("inicio", inicio);
 }

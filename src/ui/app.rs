@@ -18,6 +18,7 @@ use crate::ui::views::drivers::DriversView;
 use crate::ui::views::hardware::HardwareView;
 use crate::ui::views::sensors::SensorsView;
 use crate::ui::views::settings::SettingsView;
+use crate::ui::views::startup::StartupView;
 use crate::ui::views::tools::ToolsView;
 use crate::ui::views::uninstaller::UninstallerView;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -38,7 +39,7 @@ use crate::ui::installer::{
     run_installer_worker,
 };
 
-const KEEP_ALIVE_TABS: [ActiveTab; 8] = [
+const KEEP_ALIVE_TABS: [ActiveTab; 9] = [
     ActiveTab::Dashboard,
     ActiveTab::Cleaner,
     ActiveTab::Debloater,
@@ -47,6 +48,7 @@ const KEEP_ALIVE_TABS: [ActiveTab; 8] = [
     ActiveTab::Archiver,
     ActiveTab::Tools,
     ActiveTab::Uninstaller,
+    ActiveTab::Startup,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,6 +61,7 @@ pub enum ActiveTab {
     Archiver,
     Tools,
     Uninstaller,
+    Startup,
     Hardware,
     Sensors,
     /// Configuración de la apariencia: no está en la lista de secciones, se abre con el engranaje.
@@ -67,7 +70,7 @@ pub enum ActiveTab {
 
 impl ActiveTab {
     /// Orden de las secciones en la navegación (Configuración va aparte).
-    const ALL: [ActiveTab; 10] = [
+    const ALL: [ActiveTab; 11] = [
         Self::Dashboard,
         Self::Cleaner,
         Self::Debloater,
@@ -76,6 +79,7 @@ impl ActiveTab {
         Self::Archiver,
         Self::Tools,
         Self::Uninstaller,
+        Self::Startup,
         Self::Hardware,
         Self::Sensors,
     ];
@@ -91,6 +95,7 @@ impl ActiveTab {
             Self::Archiver => "\u{E7B8}",
             Self::Tools => "\u{E90F}",
             Self::Uninstaller => "\u{E74D}",
+            Self::Startup => "\u{E945}",
             Self::Hardware => "\u{E7F8}",
             Self::Sensors => "\u{E9CA}",
             Self::Settings => "\u{E713}",
@@ -119,6 +124,7 @@ impl ActiveTab {
             (Self::Tools, false) => "Herramientas",
             (Self::Uninstaller, true) => "Uninstaller",
             (Self::Uninstaller, false) => "Desinstalador",
+            (Self::Startup, _) => strings(en).startup.tab_title,
             (Self::Hardware, _) => "Hardware",
             (Self::Sensors, true) => "Sensors",
             (Self::Sensors, false) => "Sensores",
@@ -268,7 +274,7 @@ fn SectionNav(
             "aria-label": strings(en).shell.navigation,
             for tab in ActiveTab::ALL {
                 button {
-                    key: "{tab.label(false)}",
+                    key: "{tab:?}",
                     class: "nav-item",
                     title: tab.label(en),
                     "aria-current": if *active_tab.read() == tab { "page" } else { "false" },
@@ -493,6 +499,7 @@ fn TabViews(
                             ActiveTab::Archiver => rsx! { ArchiverView {} },
                             ActiveTab::Tools => rsx! { ToolsView {} },
                             ActiveTab::Uninstaller => rsx! { UninstallerView {} },
+                            ActiveTab::Startup => rsx! { StartupView {} },
                             ActiveTab::Hardware | ActiveTab::Sensors | ActiveTab::Settings => rsx! {},
                         }
                     }

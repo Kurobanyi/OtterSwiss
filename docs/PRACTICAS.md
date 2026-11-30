@@ -73,3 +73,15 @@ de restos, módulos de core pasados a funciones por `AR-19`) y recorrer en la ap
 - Traducciones completas por construcción (el compilador exige ES y EN): cualquier catálogo nuevo debe conservar esa garantía.
 - `build.rs` con `compile_for` y `test = false` en el binario; perfil release coherente; `Cargo.lock` versionado.
 - Comentarios con el porqué y el ID del hallazgo; tests junto al código con nombres que describen la regla.
+
+---
+
+## Decisiones de la Fase 1 (Gestor de programas de inicio — v5.1.0)
+
+- **Sin dependencias nuevas:** Todo se apoya en `windows` 0.61 añadiendo únicamente la feature `Win32_System_TaskScheduler`.
+- **Aislamiento COM STA en hilos dedicados:** `IShellLinkW` (`.lnk`) e `ITaskService` (Programador de tareas) corren en hilos con guarda RAII (`COINIT_APARTMENTTHREADED` + `CoUninitialize`) para no interferir con el hilo STA de Dioxus/WebView2.
+- **Respaldos separados por ámbito (`asInvoker` + `SYS-24`):**
+  - Ámbito usuario (`HKCU` y carpeta Inicio del usuario) en `%LOCALAPPDATA%\OtterSwiss\startup_user_backup.json` (resuelto por `FOLDERID_LocalAppData`, rechazando symlinks/redirecciones y bloqueado si `shell_user_differs()`), usable sin UAC.
+  - Ámbito equipo (`HKLM` 64/32, carpeta Inicio común, tareas y servicios) en `%ProgramData%\OtterSwiss\startup_machine_backup.json` (ACL solo-admin), validando lista blanca de subclaves, tamaños, rutas de tarea y nombres de servicio antes de restaurar (Patrón 4 de `BUGS.md`).
+- **Separación estricta de UI e i18n (`UI-11`, `HE-14`):** Las razones de advertencia crítica usan el enum `SafetyReason` en `core` y se traducen en `src/ui/i18n/startup.rs` (pestaña `Arranque` / `Startup`); `src/ui/views/startup.rs` reutiliza las clases `.tl-*`, `.arc-segmented`, `.badge-*` y `ConfirmDialog` sin `style:` inline ni `if en`.
+- **Claves únicas en Dioxus (`SectionNav` y `StartupRow`):** La barra de navegación usa `key: "{tab:?}"` (único por variante del enum) en lugar de la etiqueta visible, y `scan_startup_entries()` deduplica por `id` antes de renderizar.

@@ -11,6 +11,7 @@ pub mod msg;
 pub mod sensors;
 pub mod settings;
 pub mod shell;
+pub mod startup;
 pub mod strings;
 pub mod tools;
 pub mod uninstaller;

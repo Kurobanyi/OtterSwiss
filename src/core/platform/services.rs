@@ -21,14 +21,12 @@ use windows::core::PCWSTR;
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::platform::handles::ScHandle;
 use crate::core::platform::memory::AlignedBuf;
-use crate::core::platform::wide::{from_wide_ptr, to_wide_null};
+use crate::core::platform::wide::to_wide_null;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ServiceEnumEntry {
     pub name: String,
     pub display_name: String,
-    pub service_type: u32,
-    pub current_state: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -133,12 +131,7 @@ pub(crate) fn enum_win32_services() -> CoreResult<Vec<ServiceEnumEntry>> {
         // SAFETY: mismo contrato que `lpServiceName`.
         let display_name = unsafe { from_wide_ptr(item.lpDisplayName.0) };
         if !name.is_empty() {
-            out.push(ServiceEnumEntry {
-                name,
-                display_name,
-                service_type: item.ServiceStatusProcess.dwServiceType.0,
-                current_state: item.ServiceStatusProcess.dwCurrentState.0,
-            });
+            out.push(ServiceEnumEntry { name, display_name });
         }
     }
     Ok(out)
@@ -203,10 +196,10 @@ pub(crate) fn query_service_start_details(
     // SAFETY: el búfer es un AlignedBuf (alineado a 8) y se comprobó que la API escribió al menos el tamaño de la estructura.
     let cfg = unsafe { &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW) };
     let start_type = cfg.dwStartType.0;
-    // SAFETY: `lpBinaryPathName` apunta dentro del mismo `AlignedBuf` cuando no es nulo.
     let binary_path = if cfg.lpBinaryPathName.is_null() {
         String::new()
     } else {
+        // SAFETY: `lpBinaryPathName` apunta a cadena NUL dentro de `buf` mientras `buf` siga vivo.
         unsafe { from_wide_ptr(cfg.lpBinaryPathName.0) }
     };
 
@@ -256,7 +249,8 @@ pub(crate) fn query_service_start_config(
 pub(crate) fn query_service_description(svc: &ScHandle) -> Option<String> {
     let mut needed = 0u32;
     // SAFETY: consulta de tamaño para descripción de servicio.
-    let _ = unsafe { QueryServiceConfig2W(svc.raw(), SERVICE_CONFIG_DESCRIPTION, None, &mut needed) };
+    let _ =
+        unsafe { QueryServiceConfig2W(svc.raw(), SERVICE_CONFIG_DESCRIPTION, None, &mut needed) };
     if needed < std::mem::size_of::<SERVICE_DESCRIPTIONW>() as u32 {
         return None;
     }
@@ -458,4 +452,19 @@ pub(crate) fn start_service_and_wait(
         service_name.to_string(),
         "Tiempo de espera agotado iniciando el servicio",
     ))
+}
+
+/// SAFETY: `ptr` debe ser nulo o apuntar a una cadena UTF-16 terminada en NUL dentro de un búfer válido.
+unsafe fn from_wide_ptr(ptr: *const u16) -> String {
+    if ptr.is_null() {
+        return String::new();
+    }
+    let mut len = 0usize;
+    // SAFETY: el llamador garantiza que la cadena termina en NUL dentro del búfer asignado.
+    while unsafe { *ptr.add(len) } != 0 {
+        len += 1;
+    }
+    // SAFETY: `len` es el número exacto de `u16` válidos antes del terminador NUL.
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    String::from_utf16_lossy(slice)
 }

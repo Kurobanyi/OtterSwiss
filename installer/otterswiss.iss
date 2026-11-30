@@ -1,64 +1,70 @@
-; Instalador de OtterSwiss (Inno Setup 6). Compilar desde la raíz del repo, después de `cargo build --release`:
-;   ISCC installer\otterswiss.iss
-; HE-03: la versión sale del .exe (winresource la toma de Cargo.toml); no se escribe a mano aquí.
+; Script de instalación Inno Setup 6+ para OtterSwiss
+; La versión sale del ejecutable (`Cargo.toml`), así no hace falta tocar este archivo en cada release.
 
-#define AppExe AddBackslash(SourcePath) + "..\target\release\otter_swiss.exe"
-#if !FileExists(AppExe)
-  #error "Falta target\release\otter_swiss.exe: corre `cargo build --release` antes."
-#endif
-#define AppVer GetStringFileInfo(AppExe, "ProductVersion")
+#define MyAppName "OtterSwiss"
+#define MyAppExeName "otter_swiss.exe"
+#define MyAppExePath "..\target\release\" + MyAppExeName
+#define MyAppVersion RemoveBackslash(GetVersionNumbersString(MyAppExePath))
+#define MyAppPublisher "OtterSwiss Project"
+#define MyAppURL "https://github.com/Kurobanyi/OtterSwiss"
 
 [Setup]
-; Las rutas de abajo son relativas a la raíz del repo.
-SourceDir=..
-AppId={{8D4F6A2E-9E3B-4E12-9F54-7A2C1B9E4401}
-AppName=OtterSwiss
-AppVersion={#AppVer}
-AppVerName=OtterSwiss v{#AppVer}
-AppPublisher=OtterSwiss
-VersionInfoVersion={#GetVersionNumbersString(AppExe)}
-DefaultDirName={autopf}\OtterSwiss
-DefaultGroupName=OtterSwiss
-DisableProgramGroupPage=yes
-OutputDir=dist
-OutputBaseFilename=OtterSwiss-Setup-v{#AppVer}
-SetupIconFile=assets\brand\icon.ico
-UninstallDisplayIcon={app}\otter_swiss.exe
+AppId={{8E9F4C2A-3B1D-4E7A-9C8B-2D5F6A1E3B4C}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} v{#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
+AllowNoIcons=yes
+LicenseFile=..\LICENSE
+OutputDir=..\dist
+OutputBaseFilename=OtterSwiss-Setup-v{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-CloseApplications=yes
-CloseApplicationsFilter=otter_swiss.exe
-RestartApplications=no
+; El instalador sí pide administrador (escribe en Program Files y registra la desinstalación);
+; la app arrancada después corre asInvoker y solo eleva las acciones que lo necesitan.
+PrivilegesRequired=admin
+UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription=Instalador de {#MyAppName}
+VersionInfoProductName={#MyAppName}
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-spanish.CtxMenuTask=Integrar Archivador en el menú contextual de Windows
-english.CtxMenuTask=Integrate Archiver into Windows context menu
-spanish.LaunchAfterInstall=Ejecutar OtterSwiss al finalizar
-english.LaunchAfterInstall=Launch OtterSwiss after installation
+spanish.LaunchApp=Ejecutar {#MyAppName} ahora
+english.LaunchApp=Launch {#MyAppName} now
+spanish.CreateDesktop=Crear icono en el escritorio
+english.CreateDesktop=Create desktop shortcut
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "contextmenu"; Description: "{cm:CtxMenuTask}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktop}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "target\release\otter_swiss.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyAppExePath}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\OtterSwiss"; Filename: "{app}\otter_swiss.exe"
-Name: "{autodesktop}\OtterSwiss"; Filename: "{app}\otter_swiss.exe"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\otter_swiss.exe"; Parameters: "--install-context-menu"; Tasks: contextmenu; Flags: runhidden waituntilterminated
-Filename: "{app}\otter_swiss.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{app}\otter_swiss.exe"; Parameters: "--rollback"; Flags: runhidden waituntilterminated; RunOnceId: "RevertAllChanges"
-Filename: "{app}\otter_swiss.exe"; Parameters: "--uninstall-context-menu"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallContextMenu"
+; Al desinstalar, revertir las optimizaciones y restaurar los backups antes de borrar el programa.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--rollback"; Flags: runhidden waituntilterminated

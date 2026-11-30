@@ -8,5 +8,6 @@ pub mod hardware;
 pub mod mini_archive;
 pub mod sensors;
 pub mod settings;
+pub mod startup;
 pub mod tools;
 pub mod uninstaller;

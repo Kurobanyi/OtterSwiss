@@ -364,6 +364,9 @@ mod tests {
 
         let inspected = inspect_authenticode_on_handle(path, handle);
         assert_eq!(inspected.trust, SignatureTrust::SignedTrusted);
-        assert_eq!(inspected.publisher.as_deref(), Some("Microsoft Corporation"));
+        assert_eq!(
+            inspected.publisher.as_deref(),
+            Some("Microsoft Corporation")
+        );
     }
 }

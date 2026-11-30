@@ -16,6 +16,7 @@ use super::mini_archive::{self, MiniArchiveStrings};
 use super::sensors::{self, SensorsStrings};
 use super::settings::{self, SettingsStrings};
 use super::shell::{self, ShellStrings};
+use super::startup::{self, StartupStrings};
 use super::tools::{self, ToolsStrings};
 use super::uninstaller::{self, UninstallerStrings};
 use crate::core::error::ErrorKind;
@@ -60,6 +61,7 @@ pub struct Strings {
     pub drivers: &'static DriversStrings,
     pub mini_archive: &'static MiniArchiveStrings,
     pub shell: &'static ShellStrings,
+    pub startup: &'static StartupStrings,
     pub archiver: &'static ArchiverStrings,
     pub cleaner: &'static CleanerStrings,
     pub dashboard: &'static DashboardStrings,
@@ -110,6 +112,7 @@ pub static ES: Strings = Strings {
     drivers: &drivers::ES,
     mini_archive: &mini_archive::ES,
     shell: &shell::ES,
+    startup: &startup::ES,
     archiver: &archiver::ES,
     cleaner: &cleaner::ES,
     dashboard: &dashboard::ES,
@@ -176,6 +179,7 @@ pub static EN: Strings = Strings {
     drivers: &drivers::EN,
     mini_archive: &mini_archive::EN,
     shell: &shell::EN,
+    startup: &startup::EN,
     archiver: &archiver::EN,
     cleaner: &cleaner::EN,
     dashboard: &dashboard::EN,

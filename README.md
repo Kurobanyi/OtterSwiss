@@ -10,13 +10,15 @@
     <img src="https://img.shields.io/badge/Architecture-Native%20Win32%20RAII-success" alt="Win32 Architecture" />
     <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
   </p>
+
+  <p>🌐 <strong>Idioma:</strong> Español | <a href="README.en.md">English</a></p>
 </div>
 
 ---
 
 ## ⚡ ¿Qué es OtterSwiss?
 
-**OtterSwiss** es una suite de mantenimiento y optimización para Windows desarrollada íntegramente en **Rust** con interfaz gráfica moderna sin bordes (*frameless*) en **Dioxus 0.7**. 
+**OtterSwiss** es una suite de mantenimiento y optimización para Windows desarrollada íntegramente en **Rust** con interfaz gráfica moderna sin bordes (*frameless*) en **Dioxus 0.7**.
 
 A diferencia de las herramientas convencionales basadas en scripts opacos de PowerShell o utilidades que aplican ajustes contraproducentes ("placebos"), OtterSwiss opera mediante **llamadas nativas a la API Win32**, transacciones atómicas con reversión obligatoria (*Rollback*) y arquitecturas seguras contra condiciones de carrera (TOCTOU).
 
@@ -77,6 +79,11 @@ A diferencia de las herramientas convencionales basadas en scripts opacos de Pow
 * Indicador interactivo en la barra superior de la app y panel modal con el registro de cambios (*Changelog*).
 * Descarga del instalador con barra de progreso y ejecución automatizada en un clic.
 
+### 11. 🚀 Gestor de Programas de Inicio
+* Enumeración nativa de claves `Run`/`RunOnce` (`HKCU`, `HKLM` 64 bits y vista de 32 bits `WOW6432Node`), carpetas Inicio (usuario y común) resolviendo accesos directos `.lnk` vía COM (`IShellLinkW`), tareas programadas con disparadores de arranque/sesión vía COM (`ITaskService`) y servicios automáticos vía SCM.
+* Activación y desactivación sin borrar entradas (`StartupApproved` en Registro/Carpetas, `IRegisteredTask::SetEnabled`, `ChangeServiceConfigW` y respaldo íntegro para `RunOnce`).
+* Inspección informativa de firma Authenticode del editor, aviso **"No recomendado tocar"** en servicios críticos del sistema, controladores o software de seguridad, vista previa (*dry run*) antes de aplicar y rollback por ámbito.
+
 ---
 
 ## 🛡️ Filosofía Anti-Placebo
@@ -100,50 +107,3 @@ OtterSwiss rechaza las prácticas engañosas comunes en herramientas de "optimiz
 ```powershell
 git clone https://github.com/Kurobanyi/OtterSwiss.git
 cd OtterSwiss
-```
-
-### 2. Compilar y probar:
-```powershell
-cargo build --release
-cargo test
-cargo clippy --all-targets -- -D warnings
-```
-
-El ejecutable arranca con los permisos del usuario (manifiesto `asInvoker`); lo que cambia el sistema pide administrador y la
-ventana ofrece reabrirse elevada. Para probar esas acciones con `cargo run`, abre la terminal como administrador. El CRT de MSVC va enlazado estático (`.cargo/config.toml`),
-por eso el `.exe` no necesita el Visual C++ Redistributable.
-
-Las acciones que cambian el sistema se prueban aparte, **solo en una máquina virtual desechable** y como administrador:
-
-```powershell
-cargo test --release --test vm_sistema -- --ignored --nocapture --test-threads=1
-```
-
-### 3. Generar el instalador (opcional):
-```powershell
-cargo build --release
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
-```
-
-El instalador queda en `dist\` y toma la versión del ejecutable. Las releases se publican solas al subir un tag `vX.Y.Z`
-que coincida con la versión de `Cargo.toml` (`.github/workflows/release.yml`).
-
----
-
-## 📁 Estructura
-
-```text
-src/
-  main.rs        despacho de la línea de comandos y arranque de la ventana
-  startup.rs     diálogos nativos, comprobación de WebView2 y errores inesperados
-  core/          lógica sin interfaz, por capas:
-    platform/    primitivas de Windows (handles, archivos verificados, procesos, registro, servicios)
-    security/    carpeta de datos solo-admin, ACL, descargas HTTPS verificadas y Authenticode
-    hardware/    especificaciones y sensores
-    optimize/    perfil de optimización, respaldo y planes de energía
-    debloat/ uninstall/ archive/ store/   funciones de la app
-  ui/            interfaz Dioxus: app, componentes, vistas, temas e idiomas
-assets/          main.css y logos
-installer/       script de Inno Setup
-docs/            registro de bugs (BUGS.md) y de buenas prácticas (PRACTICAS.md)
-```
