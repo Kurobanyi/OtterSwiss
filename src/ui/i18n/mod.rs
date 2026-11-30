@@ -1,3 +1,5 @@
+//! Arquitectura multilingüe de OtterSwiss (ES / EN con verificación estricta de compilación).
+
 pub mod analyzer;
 pub mod archiver;
 pub mod cleaner;
@@ -8,6 +10,7 @@ pub mod dns;
 pub mod drivers;
 pub mod hardware;
 pub mod mini_archive;
+pub mod monitor;
 pub mod msg;
 pub mod sensors;
 pub mod settings;

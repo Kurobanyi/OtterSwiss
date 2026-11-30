@@ -14,6 +14,7 @@ use super::dns::{self, DnsStrings};
 use super::drivers::{self, DriversStrings};
 use super::hardware::{self, HardwareStrings};
 use super::mini_archive::{self, MiniArchiveStrings};
+use super::monitor::{self, MonitorStrings};
 use super::sensors::{self, SensorsStrings};
 use super::settings::{self, SettingsStrings};
 use super::shell::{self, ShellStrings};
@@ -58,6 +59,7 @@ pub struct Strings {
     pub all_categories: &'static str,
     /// Versión de las apps que siempre se descargan en su última versión («Evergreen», UI-15).
     pub latest_version: &'static str,
+    pub monitor: &'static MonitorStrings,
     pub analyzer: &'static AnalyzerStrings,
     /// IN-08: pestaña Drivers.
     pub drivers: &'static DriversStrings,
@@ -111,6 +113,7 @@ pub static ES: Strings = Strings {
     store_empty_hint: "Cambia la categoría o borra el texto de búsqueda.",
     all_categories: "Todas las categorías",
     latest_version: "última versión",
+    monitor: &monitor::ES,
     analyzer: &analyzer::ES,
     drivers: &drivers::ES,
     mini_archive: &mini_archive::ES,
@@ -179,6 +182,7 @@ pub static EN: Strings = Strings {
     store_empty_hint: "Change the category or clear the search text.",
     all_categories: "All categories",
     latest_version: "latest version",
+    monitor: &monitor::EN,
     analyzer: &analyzer::EN,
     drivers: &drivers::EN,
     mini_archive: &mini_archive::EN,

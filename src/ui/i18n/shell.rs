@@ -24,7 +24,7 @@ pub struct ShellStrings {
     pub relaunch_as_admin: &'static str,
     pub navigation: &'static str,
     /// Descripción bajo el título de cada página, en el orden de `ActiveTab::ALL`.
-    pub page_descriptions: [&'static str; 12],
+    pub page_descriptions: [&'static str; 13],
 }
 
 pub static ES: ShellStrings = ShellStrings {
@@ -68,6 +68,7 @@ pub static ES: ShellStrings = ShellStrings {
         "Desinstala programas y borra lo que dejan atrás.",
         "Controla qué programas, tareas y servicios arrancan con Windows.",
         "Analiza el consumo de espacio en disco y encuentra duplicados para reciclar.",
+        "Supervisa el rendimiento del sistema en tiempo real y revisa conexiones de red.",
         "Especificaciones detalladas de tu equipo y salud S.M.A.R.T./NVMe.",
         "Temperaturas de CPU y GPU en tiempo real.",
     ],
@@ -114,6 +115,7 @@ pub static EN: ShellStrings = ShellStrings {
         "Uninstall programs and remove what they leave behind.",
         "Manage which apps, tasks and services launch with Windows.",
         "Analyze disk space usage and safely find duplicates to recycle.",
+        "Monitor system performance in live and inspect active network connections.",
         "Detailed PC specifications and S.M.A.R.T./NVMe storage health.",
         "Live CPU and GPU temperatures.",
     ],

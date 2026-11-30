@@ -1,162 +1,105 @@
+# OtterSwiss 🦦🇨🇭
+
 <div align="center">
-  <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss</h1>
-  <p><strong>Suite portable de optimización, diagnóstico y utilidades nativas para Windows 10 / 11 (x64)</strong></p>
 
-  <p>
-    <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
-    <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
-    <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />
-    <img src="https://img.shields.io/badge/Architecture-Native%20Win32%20RAII-success" alt="Win32 Architecture" />
-    <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
-  </p>
+**Suite portable nativa Win32 de optimización, diagnóstico, utilidades de sistema y gestión de software para Windows 10 y 11 (x64).**
 
-  <p>🌐 <strong>Idioma:</strong> Español | <a href="README.en.md">English</a></p>
+[![Rust Edition 2024](https://img.shields.io/badge/Rust-2024_Edition-orange.svg?style=flat-square&logo=rust)](https://www.rust-lang.org)
+[![MSRV](https://img.shields.io/badge/MSRV-1.93+-blue.svg?style=flat-square&logo=rust)](https://blog.rust-lang.org)
+[![Dioxus 0.7](https://img.shields.io/badge/GUI-Dioxus_0.7-00c8b3.svg?style=flat-square)](https://dioxuslabs.com)
+[![Platform](https://img.shields.io/badge/Platform-Windows_10_%2F_11_x64-0078D4.svg?style=flat-square&logo=windows)](https://www.microsoft.com/windows)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
+
+[**Español**](README.md) • [**English**](README.en.md)
+
 </div>
 
 ---
 
-## ⚡ ¿Qué es OtterSwiss?
+## 🌟 ¿Qué es OtterSwiss?
 
-**OtterSwiss** es una suite de mantenimiento y optimización para Windows desarrollada íntegramente en **Rust** con interfaz gráfica moderna sin bordes (*frameless*) en **Dioxus 0.7**.
+**OtterSwiss** es una «navaja suiza» de ingeniería de sistemas escrita completamente en **Rust** (Edición 2024) y renderizada mediante **Dioxus 0.7** con WebView2 nativo de Windows. Diseñada bajo una filosofía **estrictamente anti-placebo**, garantiza que cada acción ejecutada en el sistema operativo sea real, segura, medible y 100% reversible.
 
-A diferencia de las herramientas convencionales basadas en scripts opacos de PowerShell o utilidades que aplican ajustes contraproducentes ("placebos"), OtterSwiss opera mediante **llamadas nativas a la API Win32**, transacciones atómicas con reversión obligatoria (*Rollback*) y arquitecturas seguras contra condiciones de carrera (TOCTOU).
+La aplicación arranca por defecto en **Modo Estándar (asInvoker)** respetando la seguridad de Windows (`SEC-17`). Todas las consultas de lectura y herramientas de usuario operan sin pedir permisos de Administrador innecesarios; las acciones a nivel de máquina ofrecen elevación limpia bajo demanda (UAC) mediante un clic.
 
 ---
 
 ## 🚀 Módulos y Capacidades
 
-### 1. 🛡️ Dashboard de Optimización Transaccional
-* **Perfiles adaptativos:** Detección de hardware (`LowEnd`, `MidRange`, `HighEnd`) y discriminación automática entre PC de sobremesa y portátil.
-* **Respaldo atómico obligatorio (`backup.json`):** Cada cambio en el Registro o servicios se almacena previamente con `sync_all()`. Permite reversión completa (*Rollback*) en cualquier momento o mediante el parámetro `--rollback`.
-* **Detección de reinicio pendiente:** Notificación nativa si Windows requiere reinicio para consolidar cambios.
+### 1. 📊 Monitor de Procesos y Conexiones en Vivo (Fase 4)
+- **Métricas precisas sin impacto:** Muestreo diferencial de CPU %, consumo de memoria RAM de trabajo (*Working Set*) y transferencias de disco I/O (`bytes/s`) usando las APIs del kernel de Windows (`GetProcessTimes`, `GetProcessIoCounters`, `GetSystemTimes`), sin causar actividad en reposo.
+- **Protección BSoD:** Clasificación estricta de procesos críticos del kernel y subsistema de Windows (`ntoskrnl.exe`, `csrss.exe`, `lsass.exe`, etc.) con bloqueo automático de terminación para impedir caídas accidentales.
+- **Conexiones activas:** Mapeo de sockets IPv4 e IPv6 TCP y UDP en tiempo real (`GetExtendedTcpTable` / `GetExtendedUdpTable`), identificando al instante el proceso y PID propietario, con filtros por estado (`LISTEN`, `ESTABLISHED`, etc.).
 
-### 2. 🔍 Inspector de Hardware y Salud de Discos (S.M.A.R.T. / NVMe)
-* **CPU:** Marca, modelo, familia, stepping, conjunto de instrucciones y distinción física de **P-Cores vs. E-Cores** mediante la instrucción intrínseca `__cpuid` y `GetLogicalProcessorInformationEx`.
-* **Placa Base / BIOS / RAM:** Parseo directo de la tabla SMBIOS (`RSMB`) vía `GetSystemFirmwareTable` (lectura ranura por ranura: capacidad, fabricante, velocidad MT/s y voltaje).
-* **GPU:** Enumeración de adaptadores físicos vía DXGI (`IDXGIFactory1`), descartando adaptadores virtuales o emulados.
-* **Salud S.M.A.R.T. / NVMe nativa:** Consulta del registro de salud NVMe (`Log Page 0x02` — desgaste %, reserva disponible, errores de medio, horas, ciclos) y atributos S.M.A.R.T. ATA (sectores reasignados, pendientes, incorregibles y errores CRC UltraDMA). Veredicto simple (`Bien` / `Atención` / `Crítico` / `No disponible`) con regla médica explicada y tolerancia absoluta a USB, RAID y VMs.
-* Exportación a formato JSON y copia rápida de ficha técnica al portapapeles.
+### 2. 💽 Salud de Discos S.M.A.R.T. y NVMe (Fase 2)
+- **Diagnóstico físico:** Consulta nativa de registros NVMe Health Log (`0x02`) y comandos ATA S.M.A.R.T. (`IOCTL_STORAGE_PREDICT_FAILURE`).
+- **Transparencia técnica:** Dictamen claro (`Bien`, `Atención`, `Crítico`, `No disponible`) explicando la regla evaluada (porcentaje de vida útil, sectores reasignados, errores pendientes, bloques incorregibles o advertencias de temperatura).
 
-### 3. 🌡️ Monitor Térmico en Tiempo Real
-* Hilo dedicado con sesión persistente y cancelación cooperativa con `AtomicBool`.
-* **NVMe / SSD:** Lectura de temperatura en disco físico vía `STORAGE_TEMPERATURE_DATA_DESCRIPTOR`.
-* **GPU NVIDIA:** Consulta en vivo vía `nvml.dll` (`nvmlInit_v2`).
-* **GPU AMD:** Consulta vía `atiadlxx.dll` con `ADL2_New_QueryPMLogData_Get` (temperaturas de Edge, Hotspot y VRAM) con fallbacks dinámicos a OverdriveN/OD5.
-* **Zonas ACPI:** Telemetría de plataforma mediante contadores de sistema y WMI.
+### 3. 📂 Analizador de Espacio y Duplicados (Fase 3)
+- **Escaneo paralelo y seguro:** Recorrido multihilo (`std::thread::scope`) mediante `FindFirstFileExW` / `FindNextFileW` ignorando estrictamente reparse points (symlinks y junctions) para prevenir bucles infinitos.
+- **Visualización Treemap:** Mapa visual interactivo del uso del disco y árbol jerárquico navegable.
+- **Pipeline de duplicados:** Detección precisa en tres etapas (tamaño exacto → hash parcial de 16 KB → SHA-256 completo).
+- **Reciclaje seguro:** Todo borrado de duplicados se canaliza exclusivamente hacia la **Papelera de reciclaje** (`SHFileOperationW` con `FOF_ALLOWUNDO`), con previsualización obligatoria (*dry run*).
 
-### 4. 🧹 Limpiador de Sistema Seguro
-* Mitigación de symlinks y condiciones de carrera (TOCTOU) eliminando exclusivamente a través de `HANDLE` con `FILE_FLAG_BACKUP_SEMANTICS`.
-* Purga de temporales de usuario y Windows, caché de Internet, descargas de Windows Update (solo con el servicio detenido) y Papelera de reciclaje. Prefetch no se toca: Windows lo usa para arrancar más rápido.
-* Selector de umbral de seguridad: modo seguro (> 24 horas) o limpieza total.
+### 4. ⚡ Gestor de Programas de Inicio (Fase 1)
+- **Inventario completo:** Enumeración de claves de Registro `Run`/`RunOnce` (usuario, máquina de 64 y 32 bits `WOW6432Node`), accesos directos `.lnk` de Startup resueltos con COM (`IShellLinkW`), tareas programadas con disparadores de sesión/arranque (`ITaskService`) y servicios automáticos (`SCM`).
+- **Verificación Authenticode:** Validación de firma digital en los binarios sin generar tráfico de red.
+- **Gestión reversible:** Activación y desactivación no destructiva mediante `StartupApproved` y respaldos atómicos en JSON.
 
-### 5. 🔲 Debloater Seguro de Windows
-* Desinstalación y desaprovisionamiento de paquetes AppX/UWP (`Get-AppxProvisionedPackage -Online`) ejecutados sin consolas emergentes (`CREATE_NO_WINDOW`).
-* Ajustes de privacidad (bloqueo de publicidad en Menú Inicio, sugerencias de Bing, Widgets y Copilot) con respaldo en `debloat_backup.json` y restauración en 1 clic.
+### 5. 🛡️ Optimizador Transaccional y Debloater
+- **Perfiles según hardware:** Detección de gama del equipo (`LowEnd`, `MidRange`, `HighEnd`) ajustando configuraciones reales del sistema.
+- **Rollback atómico:** Copia de seguridad obligatoria en `backup.json` con `sync_all()`, permitiendo revertir al 100% todos los cambios desde la aplicación o con el comando `--rollback`.
+- **Desinstalador UWP/AppX:** Eliminación limpia de apps preinstaladas sin levantar consolas emergentes de PowerShell ni alterar componentes clave.
 
-### 6. 🌐 Optimizador DNS con Test de Latencia
-* Medición de latencia en vivo por Ping ICMP/TCP:53 contra resolvers seguros (Cloudflare, Quad9, Google).
-* Configuración de adaptadores físicos con la API tipada de Windows `SetInterfaceDnsSettings` (soporte completo IPv4 e IPv6) y purga de caché con `DnsFlushResolverCache`.
+### 6. 🌐 Optimizador de Red y DNS
+- **Medición de latencia en vivo:** Tests rápidos mediante ICMP Ping y TCP:53 a los resolutores públicos más seguros (Cloudflare, Quad9, Google, AdGuard, OpenDNS).
+- **Aplicación nativa:** Configuración mediante la API tipada `SetInterfaceDnsSettings` y purga instantánea con `DnsFlushResolverCache`.
 
-### 7. 📦 App Store y Runtimes Gamer
-* Catálogo curado de software esencial y librerías de tiempo de ejecución (DirectX, Visual C++ x64/x86, .NET 8, WebView2).
-* Descargas HTTPS exclusivas desde servidores oficiales de cada fabricante.
-* Verificación criptográfica obligatoria (SHA-256 o validación de firma Authenticode vía `WinTrust`).
-* **Token De-elevation:** Aplicaciones que rechazan ejecutarse como administrador (Spotify, Discord) clonan el token del proceso del shell (`explorer.exe`) mediante `DuplicateTokenEx` y `CreateProcessWithTokenW`.
+### 7. 🧩 Gestor de Drivers & Desinstalador Profundo
+- **Diagnóstico PnP:** Inventario de dispositivos con `SetupAPI` y `CfgMgr32`, señalando códigos de error 28 y 43. Búsqueda de drivers WHQL verificados en Microsoft Update Catalog.
+- **Desinstalador con escaneo de residuos:** Rastreo en Registro y disco tras la desinstalación nativa, con copias de respaldo previas en la carpeta `RegBackups`.
 
-### 8. 🗑️ Desinstalador Profundo
-* Inventario de aplicaciones registradas en `HKLM` y `HKCU` ordenable por nombre o tamaño.
-* Cálculo asíncrono de tamaño real en disco para instaladores que no reportan `EstimatedSize`.
-* Escaneo y purga de restos tras la desinstalación oficial (carpetas en `ProgramData`/`AppData`, claves del Registro y accesos directos huérfanos).
-
-### 9. 🗜️ Archivador 100% Código Abierto
-* Compresión y extracción nativa de formatos **ZIP**, **7Z** y **TAR.GZ** (libre de librerías privativas).
-* Telemetría en vivo: velocidad en MB/s, porcentaje, archivo actual y tiempo restante.
-* Integrado en el menú contextual de Windows con ventana compacta de progreso.
-
-### 10. 🔄 Auto-Actualizador de GitHub Releases
-* Detección automática de nuevas versiones mediante la API de GitHub Releases con protocolos nativos WinInet.
-* Indicador interactivo en la barra superior de la app y panel modal con el registro de cambios (*Changelog*).
-* Descarga del instalador con barra de progreso y ejecución automatizada en un clic.
-
-### 11. 🚀 Gestor de Programas de Inicio
-* Enumeración nativa de claves `Run`/`RunOnce` (`HKCU`, `HKLM` 64 bits y vista de 32 bits `WOW6432Node`), carpetas Inicio (usuario y común) resolviendo accesos directos `.lnk` vía COM (`IShellLinkW`), tareas programadas con disparadores de arranque/sesión vía COM (`ITaskService`) y servicios automáticos vía SCM.
-* Activación y desactivación sin borrar entradas (`StartupApproved` en Registro/Carpetas, `IRegisteredTask::SetEnabled`, `ChangeServiceConfigW` y respaldo íntegro para `RunOnce`).
-* Inspección informativa de firma Authenticode del editor, aviso **"No recomendado tocar"** en servicios críticos del sistema, controladores o software de seguridad, vista previa (*dry run*) antes de aplicar y rollback por ámbito.
-
-### 12. 📊 Analizador de Espacio y Duplicados
-* **Escaneo cancelable sin symlinks:** Travesía de carpetas rápida mediante `FindFirstFileExW` / `FindNextFileW` omitiendo de forma estricta junctions y enlaces simbólicos de NTFS (`FILE_ATTRIBUTE_REPARSE_POINT`).
-* **Visualización de espacio:** Vista jerárquica ordenable por tamaño descendente con navegación entre directorios y barras de proporción relativas.
-* **Pipeline de duplicados en 3 etapas:** Filtro inmediato por tamaño exacto → hash parcial rápido (16 KB) → verificación completa SHA-256 (`sha2`).
-* **Eliminación segura a la Papelera:** Envío exclusivo a la Papelera de reciclaje de Windows mediante `SHFileOperationW` (`FOF_ALLOWUNDO`) con vista previa (*dry run*) y confirmación modal (cero borrado directo en disco).
+### 8. 📦 App Store & Herramientas
+- **Catálogo de 50 aplicaciones esenciales:** 35 programas de escritorio con descargas directas HTTPS seguras y 15 apps UWP restaurables vía `winget msstore`.
+- **Archivador integrado:** Compresión y extracción nativa de ficheros en formato ZIP, 7Z y TAR.GZ con telemetría de descompresión en vivo.
 
 ---
 
-## 🛡️ Filosofía Anti-Placebo
+## 🎨 Personalización y Experiencia de Usuario
 
-OtterSwiss rechaza las prácticas engañosas comunes en herramientas de "optimización". **Por diseño de seguridad, este software NO:**
-- Desactiva la compresión de memoria de Windows (`MemoryCompression`).
-- Elimina ni desactiva el archivo de paginación (`pagefile.sys`).
-- Manipula temporizadores de alta precisión (`HPET` / `useplatformclock`).
-- Altera negativamente el algoritmo TCP Auto-Tuning (se mantiene en su estándar óptimo `normal`).
-- Deshabilita Windows Defender ni rompe los canales de parches de seguridad de Windows Update.
+- **Ventana Frameless Nativa:** Barra de título minimalista con arrastre optimizado sobre el logo PNG (5 KB).
+- **Diseño de navegación flexible:** Posibilidad de alternar entre barra superior horizontal (*Top Navigation*) y panel lateral contraíble (*Side Navigation*) desde Configuración.
+- **10 Temas visuales integrados:** Modos claros, oscuros y temáticos auditados para cumplir estrictamente con el estándar de contraste **WCAG AA**.
+- **Bilingüe:** Interfaz completa conmutador en tiempo real entre **Español** e **Inglés**.
 
 ---
 
-## 🛠️ Compilación y Desarrollo
+## 🛠️ Requisitos de Compilación y Entorno
 
-### Requisitos previos:
-* [Rust](https://rustup.rs/) (versión 1.93 o superior, toolchain `stable-x86_64-pc-windows-msvc`).
-* [Inno Setup 6+](https://jrsoftware.org/isdl.php) (opcional, solo para generar el instalador final).
+- **Sistema Operativo:** Windows 10 (1809+) o Windows 11 (x64).
+- **Compilador:** Rust 1.93 o superior (Edición 2024).
+- **Librerías del Sistema:** Microsoft Edge WebView2 Runtime (preinstalado en Windows 10/11).
+- **Empaquetador (opcional):** Inno Setup 6 para generar el instalador ejecutable final.
 
-### 1. Clonar el repositorio:
+---
+
+## 💻 Comandos de Desarrollo
+
 ```powershell
-git clone https://github.com/Kurobanyi/OtterSwiss.git
-cd OtterSwiss
-```
+# Clonar el proyecto
+git clone https://github.com/tu-usuario/otterswiss.git
+cd otterswiss
 
-### 2. Compilar y probar:
-```powershell
-cargo build --release
+# Validar formato y lints estrictos
+cargo fmt --check
+cargo clippy --lib --bins --test vm_sistema -- -D warnings
+
+# Ejecutar batería completa de pruebas unitarias y de seguridad
 cargo test
-cargo clippy --all-targets -- -D warnings
-```
+cargo test --locked
 
-El ejecutable arranca con los permisos del usuario (manifiesto `asInvoker`); lo que cambia el sistema pide administrador y la
-ventana ofrece reabrirse elevada. Para probar esas acciones con `cargo run`, abre la terminal como administrador. El CRT de MSVC va enlazado estático (`.cargo/config.toml`),
-por eso el `.exe` no necesita el Visual C++ Redistributable.
+# Lanzar en modo desarrollo (Modo estándar)
+cargo run
 
-Las acciones que cambian el sistema se prueban aparte, **solo en una máquina virtual desechable** y como administrador:
-
-```powershell
-cargo test --release --test vm_sistema -- --ignored --nocapture --test-threads=1
-```
-
-### 3. Generar el instalador (opcional):
-```powershell
+# Compilar binario final optimizado
 cargo build --release
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
-```
-
-El instalador queda en `dist\` y toma la versión del ejecutable. Las releases se publican solas al subir un tag `vX.Y.Z`
-que coincida con la versión de `Cargo.toml` (`.github/workflows/release.yml`).
-
----
-
-## 📁 Estructura
-
-```text
-src/
-  main.rs        despacho de la línea de comandos y arranque de la ventana
-  startup.rs     diálogos nativos, comprobación de WebView2 y errores inesperados
-  core/          lógica sin interfaz, por capas:
-    platform/    primitivas de Windows (handles, archivos verificados, procesos, registro, servicios)
-    security/    carpeta de datos solo-admin, ACL, descargas HTTPS verificadas y Authenticode
-    hardware/    especificaciones, salud S.M.A.R.T./NVMe y sensores térmicos
-    optimize/    perfil de optimización, respaldo y planes de energía
-    analyzer/    analizador de espacio en disco y pipeline de duplicados
-    debloat/ uninstall/ archive/ store/ startup/   funciones de la app
-  ui/            interfaz Dioxus: app, componentes, vistas, temas e idiomas
-assets/          main.css y logos
-installer/       script de Inno Setup
-docs/            registro de bugs (BUGS.md) y de buenas prácticas (PRACTICAS.md)

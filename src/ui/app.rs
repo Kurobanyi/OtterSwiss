@@ -17,6 +17,7 @@ use crate::ui::views::debloater::DebloaterView;
 use crate::ui::views::dns::DnsView;
 use crate::ui::views::drivers::DriversView;
 use crate::ui::views::hardware::HardwareView;
+use crate::ui::views::monitor::MonitorView;
 use crate::ui::views::sensors::SensorsView;
 use crate::ui::views::settings::SettingsView;
 use crate::ui::views::startup::StartupView;
@@ -65,6 +66,7 @@ pub enum ActiveTab {
     Uninstaller,
     Startup,
     Analyzer,
+    Monitor,
     Hardware,
     Sensors,
     /// Configuración de la apariencia: no está en la lista de secciones, se abre con el engranaje.
@@ -73,7 +75,7 @@ pub enum ActiveTab {
 
 impl ActiveTab {
     /// Orden de las secciones en la navegación (Configuración va aparte).
-    const ALL: [ActiveTab; 12] = [
+    const ALL: [ActiveTab; 13] = [
         Self::Dashboard,
         Self::Cleaner,
         Self::Debloater,
@@ -84,6 +86,7 @@ impl ActiveTab {
         Self::Uninstaller,
         Self::Startup,
         Self::Analyzer,
+        Self::Monitor,
         Self::Hardware,
         Self::Sensors,
     ];
@@ -101,6 +104,7 @@ impl ActiveTab {
             Self::Uninstaller => "\u{E74D}",
             Self::Startup => "\u{E945}",
             Self::Analyzer => "\u{E748}",
+            Self::Monitor => "\u{E9D9}",
             Self::Hardware => "\u{E7F8}",
             Self::Sensors => "\u{E9CA}",
             Self::Settings => "\u{E713}",
@@ -131,6 +135,7 @@ impl ActiveTab {
             (Self::Uninstaller, false) => "Desinstalador",
             (Self::Startup, _) => strings(en).startup.tab_title,
             (Self::Analyzer, _) => strings(en).analyzer.tab_title,
+            (Self::Monitor, _) => strings(en).monitor.tab_title,
             (Self::Hardware, _) => "Hardware",
             (Self::Sensors, true) => "Sensors",
             (Self::Sensors, false) => "Sensores",
@@ -470,8 +475,8 @@ fn StandardModeBanner() -> Element {
     }
 }
 
-/// CON-02: las pestañas con tareas largas se montan al visitarlas y quedan vivas, ocultas. Sensores y Hardware no
-/// tienen tareas: Sensores se desmonta para dejar de sondear.
+/// CON-02: las pestañas con tareas largas se montan al visitarlas y quedan vivas, ocultas. Monitor, Sensores y
+/// Hardware no guardan tareas de larga duración: Monitor y Sensores se desmontan para dejar de sondear.
 #[component]
 fn TabViews(
     active_tab: Signal<ActiveTab>,
@@ -507,10 +512,16 @@ fn TabViews(
                             ActiveTab::Uninstaller => rsx! { UninstallerView {} },
                             ActiveTab::Startup => rsx! { StartupView {} },
                             ActiveTab::Analyzer => rsx! { AnalyzerView {} },
-                            ActiveTab::Hardware | ActiveTab::Sensors | ActiveTab::Settings => rsx! {},
+                            ActiveTab::Monitor
+                            | ActiveTab::Hardware
+                            | ActiveTab::Sensors
+                            | ActiveTab::Settings => rsx! {},
                         }
                     }
                 }
+            }
+            if *active_tab.read() == ActiveTab::Monitor {
+                MonitorView {}
             }
             if *active_tab.read() == ActiveTab::Hardware {
                 HardwareView { specs: system_specs(), error: specs_error().map(|m| m.text(en)) }

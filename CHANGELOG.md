@@ -1,5 +1,25 @@
 # Changelog — OtterSwiss
 
+## [5.3.0] — 2026-11-30
+
+### Novedades
+- **Monitor de procesos y conexiones en vivo (`src/core/monitor`, pestaña `Procesos` / `Processes`):**
+  - Muestreo diferencial de alto rendimiento para porcentaje de CPU %, memoria de trabajo (*Working Set*) y tasas de transferencia I/O de disco (`bytes/s`) calculadas por deltas de tiempo del kernel (`GetProcessTimes`, `GetProcessIoCounters`, `GetSystemTimes`), sin generar sobrecarga ni consumo en reposo.
+  - Protección estricta contra terminación accidental de procesos críticos del kernel y subsistema de Windows (`is_critical_system_process` / prevención de BSoD), con distintivo visual (*Sistema protegido*) y botón de finalización deshabilitado.
+  - Diálogo modal destructivo de confirmación previa para terminar procesos no críticos con reporte de éxito o error en banner interactivo.
+  - Enumeración y mapeo de conexiones de red activas IPv4 e IPv6 vía `GetExtendedTcpTable` y `GetExtendedUdpTable`, cruzando automáticamente cada socket con el PID y nombre del proceso propietario.
+  - Filtros instantáneos por protocolo y estado (`Todos`, `TCP`, `UDP`, `Escuchando`, `Establecidas`) y barra de búsqueda reactiva por nombre, PID, dirección IP o puerto.
+  - Desmontaje reactivo de la vista al cambiar de pestaña para detener inmediatamente el sondeo en segundo plano sin consumir ciclos innecesarios.
+- **Navegación e integración en el Shell:**
+  - Registro de `ActiveTab::Monitor` en la navegación superior horizontal (`Top`) y en la barra lateral contraíble (`Side`), restableciendo el orden exacto de descripciones en el encabezado.
+
+### Calidad de código y Win32
+- **Seguridad de memoria:** Incorporación de comentarios de invariante `// SAFETY:` documentados en bloques Win32 de lectura de cadenas UTF-16 terminadas en NUL (`from_wide_ptr`) y verificación con la suite de pruebas de seguridad (`ningun_modulo_se_exime_de_safety`).
+- **Lints y Clippy:** Cero advertencias (`-D warnings`) con `cargo clippy`. Comparación determinista de punteros de formato en internacionalización mediante `std::ptr::fn_addr_eq` para resolver `unpredictable-function-pointer-comparisons` y optimización de clonaciones redundantes en componentes reactivos de Dioxus 0.7.
+- **Pruebas:** 124 pruebas automáticas pasando al 100% (unitarias, contratos de seguridad, contrastes de temas y VM).
+
+---
+
 ## [5.2.0] — 2026-11-30
 
 ### Novedades

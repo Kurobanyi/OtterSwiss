@@ -7,6 +7,7 @@ pub mod dns;
 pub mod drivers;
 pub mod hardware;
 pub mod mini_archive;
+pub mod monitor;
 pub mod sensors;
 pub mod settings;
 pub mod startup;
