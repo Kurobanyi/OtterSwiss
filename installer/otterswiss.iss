@@ -4,7 +4,8 @@
 #define MyAppName "OtterSwiss"
 #define MyAppExeName "otter_swiss.exe"
 #define MyAppExePath "..\target\release\" + MyAppExeName
-#define MyAppVersion RemoveBackslash(GetVersionNumbersString(MyAppExePath))
+#define MyAppFullVersion GetVersionNumbersString(MyAppExePath)
+#define MyAppVersion() GetVersionComponents(MyAppExePath, Local[0], Local[1], Local[2], Local[3]), Str(Local[0]) + "." + Str(Local[1]) + "." + Str(Local[2])
 #define MyAppPublisher "OtterSwiss Project"
 #define MyAppURL "https://github.com/Kurobanyi/OtterSwiss"
 
@@ -33,7 +34,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-VersionInfoVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppFullVersion}
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=Instalador de {#MyAppName}
 VersionInfoProductName={#MyAppName}
