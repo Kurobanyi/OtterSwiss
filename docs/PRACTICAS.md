@@ -85,3 +85,21 @@ de restos, módulos de core pasados a funciones por `AR-19`) y recorrer en la ap
   - Ámbito equipo (`HKLM` 64/32, carpeta Inicio común, tareas y servicios) en `%ProgramData%\OtterSwiss\startup_machine_backup.json` (ACL solo-admin), validando lista blanca de subclaves, tamaños, rutas de tarea y nombres de servicio antes de restaurar (Patrón 4 de `BUGS.md`).
 - **Separación estricta de UI e i18n (`UI-11`, `HE-14`):** Las razones de advertencia crítica usan el enum `SafetyReason` en `core` y se traducen en `src/ui/i18n/startup.rs` (pestaña `Arranque` / `Startup`); `src/ui/views/startup.rs` reutiliza las clases `.tl-*`, `.arc-segmented`, `.badge-*` y `ConfirmDialog` sin `style:` inline ni `if en`.
 - **Claves únicas en Dioxus (`SectionNav` y `StartupRow`):** La barra de navegación usa `key: "{tab:?}"` (único por variante del enum) en lugar de la etiqueta visible, y `scan_startup_entries()` deduplica por `id` antes de renderizar.
+
+---
+
+## Decisiones de la Fase 2 (Salud de discos S.M.A.R.T. / NVMe)
+
+- **Cero dependencias externas nuevas:** Se reutilizan `Win32_System_Ioctl`, `Win32_Storage_FileSystem` y `AlignedBuf` ya auditados.
+- **Operaciones 100% de solo lectura:** Se consultan exclusivamente descriptores de propiedades y lectura pasiva S.M.A.R.T. sin comandos de autodiagnóstico destructivos o escrituras de firmware.
+- **Tolerancia a USB/RAID y entornos virtualizados:** Discos que no soportan passthrough ATA/NVMe reportan `SmartAvailability::UnsupportedBus` o `Unavailable` en lugar de propagar errores o bloquear la vista.
+- **Carga asíncrona no bloqueante:** La salud se sondea en hilo separado (`tokio::task::spawn_blocking`) al montar la vista de Hardware, sin demorar el inicio de la app ni el renderizado de la ficha técnica.
+
+---
+
+## Decisiones de la Fase 3 (Analizador de espacio y duplicados)
+
+- **Escaneo paralelo y exclusión de junctions:** El escáner (`scanner.rs`) procesa subdirectorios en paralelo con `std::thread::scope` y descarta incondicionalmente cualquier entrada con `FILE_ATTRIBUTE_REPARSE_POINT`, previniendo recursiones infinitas y saltos no controlados a otros volúmenes.
+- **Pipeline de duplicados en 3 etapas sin I/O innecesario:** Los archivos se descartan primero por tamaño único; luego se verifica un hash SHA-256 de prefijo (primeros 16 KB); solo los que coinciden en ambos leen el archivo completo en bloques de 64 KB con `sha2`.
+- **Eliminación exclusiva a la Papelera de reciclaje:** Se prohíbe el borrado directo en disco (`std::fs::remove_file`). Todo borrado se despacha a la API Win32 `SHFileOperationW` con `FOF_ALLOWUNDO`, retirando prefijos `\\?\` y permitiendo restaurar archivos desde la Papelera.
+- **Cero `style:` inline en UI (`HE-14`):** Las barras proporcionales usan el componente existente `ProgressBar` y el treemap usa `<svg>` con atributos geométricos nativos y tokens CSS de tema (`--accent`, `--text`, `--bg`).

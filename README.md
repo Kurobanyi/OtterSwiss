@@ -31,11 +31,11 @@ A diferencia de las herramientas convencionales basadas en scripts opacos de Pow
 * **Respaldo atómico obligatorio (`backup.json`):** Cada cambio en el Registro o servicios se almacena previamente con `sync_all()`. Permite reversión completa (*Rollback*) en cualquier momento o mediante el parámetro `--rollback`.
 * **Detección de reinicio pendiente:** Notificación nativa si Windows requiere reinicio para consolidar cambios.
 
-### 2. 🔍 Inspector de Hardware Nativo
+### 2. 🔍 Inspector de Hardware y Salud de Discos (S.M.A.R.T. / NVMe)
 * **CPU:** Marca, modelo, familia, stepping, conjunto de instrucciones y distinción física de **P-Cores vs. E-Cores** mediante la instrucción intrínseca `__cpuid` y `GetLogicalProcessorInformationEx`.
 * **Placa Base / BIOS / RAM:** Parseo directo de la tabla SMBIOS (`RSMB`) vía `GetSystemFirmwareTable` (lectura ranura por ranura: capacidad, fabricante, velocidad MT/s y voltaje).
 * **GPU:** Enumeración de adaptadores físicos vía DXGI (`IDXGIFactory1`), descartando adaptadores virtuales o emulados.
-* **Almacenamiento:** Consulta de discos físicos vía `IOCTL_STORAGE_QUERY_PROPERTY`.
+* **Salud S.M.A.R.T. / NVMe nativa:** Consulta del registro de salud NVMe (`Log Page 0x02` — desgaste %, reserva disponible, errores de medio, horas, ciclos) y atributos S.M.A.R.T. ATA (sectores reasignados, pendientes, incorregibles y errores CRC UltraDMA). Veredicto simple (`Bien` / `Atención` / `Crítico` / `No disponible`) con regla médica explicada y tolerancia absoluta a USB, RAID y VMs.
 * Exportación a formato JSON y copia rápida de ficha técnica al portapapeles.
 
 ### 3. 🌡️ Monitor Térmico en Tiempo Real
@@ -62,7 +62,7 @@ A diferencia de las herramientas convencionales basadas en scripts opacos de Pow
 * Catálogo curado de software esencial y librerías de tiempo de ejecución (DirectX, Visual C++ x64/x86, .NET 8, WebView2).
 * Descargas HTTPS exclusivas desde servidores oficiales de cada fabricante.
 * Verificación criptográfica obligatoria (SHA-256 o validación de firma Authenticode vía `WinTrust`).
-* **Des-elevación por Token:** Aplicaciones que rechazan ejecutarse como administrador (Spotify, Discord) clonan el token del proceso del shell (`explorer.exe`) mediante `DuplicateTokenEx` y `CreateProcessWithTokenW`.
+* **Token De-elevation:** Aplicaciones que rechazan ejecutarse como administrador (Spotify, Discord) clonan el token del proceso del shell (`explorer.exe`) mediante `DuplicateTokenEx` y `CreateProcessWithTokenW`.
 
 ### 8. 🗑️ Desinstalador Profundo
 * Inventario de aplicaciones registradas en `HKLM` y `HKCU` ordenable por nombre o tamaño.
@@ -83,6 +83,12 @@ A diferencia de las herramientas convencionales basadas en scripts opacos de Pow
 * Enumeración nativa de claves `Run`/`RunOnce` (`HKCU`, `HKLM` 64 bits y vista de 32 bits `WOW6432Node`), carpetas Inicio (usuario y común) resolviendo accesos directos `.lnk` vía COM (`IShellLinkW`), tareas programadas con disparadores de arranque/sesión vía COM (`ITaskService`) y servicios automáticos vía SCM.
 * Activación y desactivación sin borrar entradas (`StartupApproved` en Registro/Carpetas, `IRegisteredTask::SetEnabled`, `ChangeServiceConfigW` y respaldo íntegro para `RunOnce`).
 * Inspección informativa de firma Authenticode del editor, aviso **"No recomendado tocar"** en servicios críticos del sistema, controladores o software de seguridad, vista previa (*dry run*) antes de aplicar y rollback por ámbito.
+
+### 12. 📊 Analizador de Espacio y Duplicados
+* **Escaneo cancelable sin symlinks:** Travesía de carpetas rápida mediante `FindFirstFileExW` / `FindNextFileW` omitiendo de forma estricta junctions y enlaces simbólicos de NTFS (`FILE_ATTRIBUTE_REPARSE_POINT`).
+* **Visualización de espacio:** Vista jerárquica ordenable por tamaño descendente con navegación entre directorios y barras de proporción relativas.
+* **Pipeline de duplicados en 3 etapas:** Filtro inmediato por tamaño exacto → hash parcial rápido (16 KB) → verificación completa SHA-256 (`sha2`).
+* **Eliminación segura a la Papelera:** Envío exclusivo a la Papelera de reciclaje de Windows mediante `SHFileOperationW` (`FOF_ALLOWUNDO`) con vista previa (*dry run*) y confirmación modal (cero borrado directo en disco).
 
 ---
 
@@ -107,3 +113,50 @@ OtterSwiss rechaza las prácticas engañosas comunes en herramientas de "optimiz
 ```powershell
 git clone https://github.com/Kurobanyi/OtterSwiss.git
 cd OtterSwiss
+```
+
+### 2. Compilar y probar:
+```powershell
+cargo build --release
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+El ejecutable arranca con los permisos del usuario (manifiesto `asInvoker`); lo que cambia el sistema pide administrador y la
+ventana ofrece reabrirse elevada. Para probar esas acciones con `cargo run`, abre la terminal como administrador. El CRT de MSVC va enlazado estático (`.cargo/config.toml`),
+por eso el `.exe` no necesita el Visual C++ Redistributable.
+
+Las acciones que cambian el sistema se prueban aparte, **solo en una máquina virtual desechable** y como administrador:
+
+```powershell
+cargo test --release --test vm_sistema -- --ignored --nocapture --test-threads=1
+```
+
+### 3. Generar el instalador (opcional):
+```powershell
+cargo build --release
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
+```
+
+El instalador queda en `dist\` y toma la versión del ejecutable. Las releases se publican solas al subir un tag `vX.Y.Z`
+que coincida con la versión de `Cargo.toml` (`.github/workflows/release.yml`).
+
+---
+
+## 📁 Estructura
+
+```text
+src/
+  main.rs        despacho de la línea de comandos y arranque de la ventana
+  startup.rs     diálogos nativos, comprobación de WebView2 y errores inesperados
+  core/          lógica sin interfaz, por capas:
+    platform/    primitivas de Windows (handles, archivos verificados, procesos, registro, servicios)
+    security/    carpeta de datos solo-admin, ACL, descargas HTTPS verificadas y Authenticode
+    hardware/    especificaciones, salud S.M.A.R.T./NVMe y sensores térmicos
+    optimize/    perfil de optimización, respaldo y planes de energía
+    analyzer/    analizador de espacio en disco y pipeline de duplicados
+    debloat/ uninstall/ archive/ store/ startup/   funciones de la app
+  ui/            interfaz Dioxus: app, componentes, vistas, temas e idiomas
+assets/          main.css y logos
+installer/       script de Inno Setup
+docs/            registro de bugs (BUGS.md) y de buenas prácticas (PRACTICAS.md)

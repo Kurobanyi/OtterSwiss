@@ -5,6 +5,7 @@
 //! (`archiver`, `cleaner`, `dashboard`…) y `strings(en).<vista>.<texto>`. Los que llevan datos son `fn(&dyn Display…)`: cada
 //! idioma arma la frase con sus propios marcadores `{nombre}`, así el orden de los datos puede cambiar entre idiomas.
 
+use super::analyzer::{self, AnalyzerStrings};
 use super::archiver::{self, ArchiverStrings};
 use super::cleaner::{self, CleanerStrings};
 use super::dashboard::{self, DashboardStrings};
@@ -57,6 +58,7 @@ pub struct Strings {
     pub all_categories: &'static str,
     /// Versión de las apps que siempre se descargan en su última versión («Evergreen», UI-15).
     pub latest_version: &'static str,
+    pub analyzer: &'static AnalyzerStrings,
     /// IN-08: pestaña Drivers.
     pub drivers: &'static DriversStrings,
     pub mini_archive: &'static MiniArchiveStrings,
@@ -109,6 +111,7 @@ pub static ES: Strings = Strings {
     store_empty_hint: "Cambia la categoría o borra el texto de búsqueda.",
     all_categories: "Todas las categorías",
     latest_version: "última versión",
+    analyzer: &analyzer::ES,
     drivers: &drivers::ES,
     mini_archive: &mini_archive::ES,
     shell: &shell::ES,
@@ -176,6 +179,7 @@ pub static EN: Strings = Strings {
     store_empty_hint: "Change the category or clear the search text.",
     all_categories: "All categories",
     latest_version: "latest version",
+    analyzer: &analyzer::EN,
     drivers: &drivers::EN,
     mini_archive: &mini_archive::EN,
     shell: &shell::EN,

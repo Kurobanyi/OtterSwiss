@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use crate::ui::i18n::{Lang, Msg, strings};
 use crate::ui::layout::{LayoutPrefs, NavStyle};
 use crate::ui::theme::Theme;
+use crate::ui::views::analyzer::AnalyzerView;
 use crate::ui::views::archiver::ArchiverView;
 use crate::ui::views::cleaner::CleanerView;
 use crate::ui::views::dashboard::DashboardView;
@@ -39,7 +40,7 @@ use crate::ui::installer::{
     run_installer_worker,
 };
 
-const KEEP_ALIVE_TABS: [ActiveTab; 9] = [
+const KEEP_ALIVE_TABS: [ActiveTab; 10] = [
     ActiveTab::Dashboard,
     ActiveTab::Cleaner,
     ActiveTab::Debloater,
@@ -49,6 +50,7 @@ const KEEP_ALIVE_TABS: [ActiveTab; 9] = [
     ActiveTab::Tools,
     ActiveTab::Uninstaller,
     ActiveTab::Startup,
+    ActiveTab::Analyzer,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -62,6 +64,7 @@ pub enum ActiveTab {
     Tools,
     Uninstaller,
     Startup,
+    Analyzer,
     Hardware,
     Sensors,
     /// Configuración de la apariencia: no está en la lista de secciones, se abre con el engranaje.
@@ -70,7 +73,7 @@ pub enum ActiveTab {
 
 impl ActiveTab {
     /// Orden de las secciones en la navegación (Configuración va aparte).
-    const ALL: [ActiveTab; 11] = [
+    const ALL: [ActiveTab; 12] = [
         Self::Dashboard,
         Self::Cleaner,
         Self::Debloater,
@@ -80,6 +83,7 @@ impl ActiveTab {
         Self::Tools,
         Self::Uninstaller,
         Self::Startup,
+        Self::Analyzer,
         Self::Hardware,
         Self::Sensors,
     ];
@@ -96,6 +100,7 @@ impl ActiveTab {
             Self::Tools => "\u{E90F}",
             Self::Uninstaller => "\u{E74D}",
             Self::Startup => "\u{E945}",
+            Self::Analyzer => "\u{E748}",
             Self::Hardware => "\u{E7F8}",
             Self::Sensors => "\u{E9CA}",
             Self::Settings => "\u{E713}",
@@ -125,6 +130,7 @@ impl ActiveTab {
             (Self::Uninstaller, true) => "Uninstaller",
             (Self::Uninstaller, false) => "Desinstalador",
             (Self::Startup, _) => strings(en).startup.tab_title,
+            (Self::Analyzer, _) => strings(en).analyzer.tab_title,
             (Self::Hardware, _) => "Hardware",
             (Self::Sensors, true) => "Sensors",
             (Self::Sensors, false) => "Sensores",
@@ -500,6 +506,7 @@ fn TabViews(
                             ActiveTab::Tools => rsx! { ToolsView {} },
                             ActiveTab::Uninstaller => rsx! { UninstallerView {} },
                             ActiveTab::Startup => rsx! { StartupView {} },
+                            ActiveTab::Analyzer => rsx! { AnalyzerView {} },
                             ActiveTab::Hardware | ActiveTab::Sensors | ActiveTab::Settings => rsx! {},
                         }
                     }

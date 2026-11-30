@@ -1,7 +1,14 @@
+use std::collections::HashSet;
+
+use crate::core::hardware::smart::{
+    self, DiskHealthReport, HealthVerdict, NvmeHealthMetrics, SataHealthMetrics, SmartAttribute,
+    VerdictRule,
+};
 use crate::core::hardware::specs::SystemSpecs;
-use crate::ui::components::{ErrorState, InfoBar, LoadingState, StatusBanner, Tone};
+use crate::ui::components::{EmptyState, ErrorState, InfoBar, LoadingState, StatusBanner, Tone};
 use crate::ui::format::capacity_mb;
 use crate::ui::i18n::core_text::tr;
+use crate::ui::i18n::hardware::HardwareStrings;
 use crate::ui::i18n::{Lang, Msg, strings};
 use dioxus::prelude::*;
 
@@ -18,6 +25,86 @@ pub struct HardwareViewProps {
     pub gpu_hotspot_temp_c: Option<f32>,
 }
 
+fn verdict_badge_class(verdict: HealthVerdict) -> &'static str {
+    match verdict {
+        HealthVerdict::Good => "badge badge-success",
+        HealthVerdict::Warning => "badge badge-warning",
+        HealthVerdict::Critical => "badge badge-danger",
+        HealthVerdict::Unavailable => "badge",
+    }
+}
+
+fn verdict_label(verdict: HealthVerdict, txt: &HardwareStrings) -> &'static str {
+    match verdict {
+        HealthVerdict::Good => txt.health_verdict_good,
+        HealthVerdict::Warning => txt.health_verdict_warning,
+        HealthVerdict::Critical => txt.health_verdict_critical,
+        HealthVerdict::Unavailable => txt.health_verdict_unavailable,
+    }
+}
+
+fn explain_verdict(rule: &VerdictRule, txt: &HardwareStrings) -> String {
+    match rule {
+        VerdictRule::HealthyNvme => txt.rule_healthy_nvme.to_string(),
+        VerdictRule::HealthySata => txt.rule_healthy_sata.to_string(),
+        VerdictRule::NvmeCriticalWarning(code) => {
+            let hex = format!("{code:02X}");
+            (txt.rule_nvme_crit_warn)(&hex)
+        }
+        VerdictRule::NvmeMediaErrors(n) => (txt.rule_nvme_media_err)(n),
+        VerdictRule::NvmeLowSpare { spare, threshold } => {
+            (txt.rule_nvme_low_spare)(spare, threshold)
+        }
+        VerdictRule::NvmeEnduranceReached(pct) => (txt.rule_nvme_endurance)(pct),
+        VerdictRule::NvmeHighWear(pct) => (txt.rule_nvme_high_wear)(pct),
+        VerdictRule::NvmeSpareNearThreshold { spare, threshold } => {
+            (txt.rule_nvme_spare_near)(spare, threshold)
+        }
+        VerdictRule::SataPredictFailure => txt.rule_sata_predict.to_string(),
+        VerdictRule::SataUncorrectableSectors(n) => (txt.rule_sata_uncorr)(n),
+        VerdictRule::SataPendingSectors(n) => (txt.rule_sata_pending)(n),
+        VerdictRule::SataReallocatedCritical(n) => (txt.rule_sata_realloc_crit)(n),
+        VerdictRule::SataReallocatedWarning(n) => (txt.rule_sata_realloc_warn)(n),
+        VerdictRule::SataReallocationEvents(n) => (txt.rule_sata_events)(n),
+        VerdictRule::SataCrcErrors(n) => (txt.rule_sata_crc)(n),
+        VerdictRule::UnavailableRequiresAdmin => txt.rule_unavail_admin.to_string(),
+        VerdictRule::UnavailableUnsupportedBus => txt.rule_unavail_bus.to_string(),
+        VerdictRule::UnavailableNoData => txt.rule_unavail_nodata.to_string(),
+    }
+}
+
+fn sata_attribute_name(id: u8) -> &'static str {
+    match id {
+        0x05 => "Reallocated Sectors Count",
+        0x09 => "Power-On Hours",
+        0x0C => "Power Cycle Count",
+        0xBE => "Airflow Temperature",
+        0xC2 => "Temperature",
+        0xC4 => "Reallocation Event Count",
+        0xC5 => "Current Pending Sector Count",
+        0xC6 => "Offline Uncorrectable Sector Count",
+        0xC7 => "UltraDMA CRC Error Count",
+        0xE7 => "SSD Life Left",
+        0xF1 => "Total LBAs Written",
+        0xF2 => "Total LBAs Read",
+        _ => "S.M.A.R.T.",
+    }
+}
+
+fn trigger_health_scan(
+    mut reports: Signal<Option<Vec<DiskHealthReport>>>,
+    mut loading: Signal<bool>,
+) {
+    loading.set(true);
+    spawn(async move {
+        let res = tokio::task::spawn_blocking(smart::collect_disks_health).await;
+        if let Ok(data) = res {
+            reports.set(Some(data));
+        }
+        loading.set(false);
+    });
+}
+
 #[component]
 pub fn HardwareView(props: HardwareViewProps) -> Element {
     let lang = use_context::<Signal<Lang>>();
@@ -26,6 +113,12 @@ pub fn HardwareView(props: HardwareViewProps) -> Element {
     let mut status_msg = use_signal(|| None::<Msg>);
     // Tono del aviso: verde si copió o guardó, rojo si la exportación falló.
     let mut status_ok = use_signal(|| true);
+
+    let health_reports = use_signal(|| None::<Vec<DiskHealthReport>>);
+    let health_loading = use_signal(|| false);
+    let mut expanded_disks = use_signal(HashSet::<u32>::new);
+
+    use_hook(move || trigger_health_scan(health_reports, health_loading));
 
     let Some(specs) = props.specs.clone() else {
         if let Some(err) = props.error {
@@ -74,7 +167,7 @@ pub fn HardwareView(props: HardwareViewProps) -> Element {
                             Ok(path) => {
                                 let path = path.display().to_string();
                                 status_ok.set(true);
-                                status_msg.set(Some(Msg::new(move |en| (strings(en).hardware.saved)(&path))));
+                                status_msg.set(Some(Msg::new(move |is_en| (strings(is_en).hardware.saved)(&path))));
                             }
                             Err(e) => {
                                 status_ok.set(false);
@@ -93,7 +186,7 @@ pub fn HardwareView(props: HardwareViewProps) -> Element {
                         let script = format!("navigator.clipboard.writeText({escaped});");
                         document::eval(&script);
                         status_ok.set(true);
-                        status_msg.set(Some(Msg::new(|en| strings(en).hardware.copied.to_string())));
+                        status_msg.set(Some(Msg::new(|is_en| strings(is_en).hardware.copied.to_string())));
                     },
                     span { class: "fluent-icon", "aria-hidden": "true", "\u{E8C8}" }
                     "{txt.copy_summary}"
@@ -218,6 +311,46 @@ pub fn HardwareView(props: HardwareViewProps) -> Element {
                 }
             }
 
+            div { class: "row-between wrap",
+                div { class: "section-title", "{txt.health_title}" }
+                button {
+                    class: "btn btn-sm",
+                    disabled: *health_loading.read(),
+                    onclick: move |_| trigger_health_scan(health_reports, health_loading),
+                    span { class: "fluent-icon", "aria-hidden": "true", "\u{E72C} " }
+                    "{txt.health_reload}"
+                }
+            }
+            if *health_loading.read() && health_reports.read().is_none() {
+                LoadingState { message: txt.health_loading.to_string() }
+            } else if let Some(reports) = health_reports.read().as_ref() {
+                if reports.is_empty() {
+                    EmptyState {
+                        title: txt.storage.to_string(),
+                        description: txt.rule_unavail_nodata.to_string(),
+                    }
+                } else {
+                    div { class: "stack-2",
+                        for r in reports {
+                            DiskHealthCard {
+                                key: "{r.drive_index}",
+                                report: r.clone(),
+                                en: en,
+                                expanded: expanded_disks.read().contains(&r.drive_index),
+                                on_toggle: move |idx| {
+                                    let mut set = expanded_disks.write();
+                                    if set.contains(&idx) {
+                                        set.remove(&idx);
+                                    } else {
+                                        set.insert(idx);
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+
             div { class: "section-title", "RAM (SMBIOS)" }
             div { class: "stack-1",
                 SpecRow {
@@ -274,6 +407,142 @@ fn SpecRow(
                 span { "{value}" }
                 if !detail.is_empty() {
                     span { class: "text-xs text-muted hw-detail", "{detail}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DiskHealthCard(
+    report: DiskHealthReport,
+    en: bool,
+    expanded: bool,
+    on_toggle: EventHandler<u32>,
+) -> Element {
+    let txt = strings(en).hardware;
+    let v_badge = verdict_badge_class(report.verdict);
+    let v_text = verdict_label(report.verdict, txt);
+    let rule_desc = explain_verdict(&report.rule, txt);
+    let idx = report.drive_index;
+    let size_mb = u32::try_from(report.size_bytes / (1024 * 1024)).unwrap_or(u32::MAX);
+    let size_text = capacity_mb(size_mb);
+
+    rsx! {
+        section { class: "hw-panel stack-2",
+            div { class: "row-between wrap",
+                div { class: "row wrap",
+                    span { class: "fluent-icon text-muted", "aria-hidden": "true", "\u{EDA2}" }
+                    span { class: "fw-semibold", "{report.model}" }
+                    span { class: "badge", "{report.bus_type}" }
+                    if report.size_bytes > 0 {
+                        span { class: "text-xs text-muted", "{size_text}" }
+                    }
+                }
+                span { class: "{v_badge}", "{v_text}" }
+            }
+
+            p { class: "text-xs text-muted", "{rule_desc}" }
+
+            if let Some(ref nvme) = report.nvme {
+                NvmeMetricsRow { m: nvme.clone(), en: en }
+            }
+
+            if let Some(ref sata) = report.sata {
+                SataMetricsRow {
+                    m: sata.clone(),
+                    en: en,
+                    has_attrs: !sata.attributes.is_empty(),
+                    expanded: expanded,
+                    on_toggle_details: move |_| on_toggle.call(idx),
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn NvmeMetricsRow(m: NvmeHealthMetrics, en: bool) -> Element {
+    let txt = strings(en).hardware;
+    rsx! {
+        div { class: "row wrap text-xs",
+            span { class: "badge", "{(txt.metric_percentage_used)(&m.percentage_used)}" }
+            span { class: "badge", "{(txt.metric_available_spare)(&m.available_spare_pct, &m.spare_threshold_pct)}" }
+            span { class: "badge", "{(txt.metric_media_errors)(&m.media_errors)}" }
+            span { class: "badge", "{(txt.metric_power_on_hours)(&m.power_on_hours)}" }
+            span { class: "badge", "{(txt.metric_power_cycles)(&m.power_cycles)}" }
+            if let Some(temp) = m.temperature_c {
+                span { class: "badge", "{(txt.metric_temperature)(&temp)}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn SataMetricsRow(
+    m: SataHealthMetrics,
+    en: bool,
+    has_attrs: bool,
+    expanded: bool,
+    on_toggle_details: EventHandler<()>,
+) -> Element {
+    let txt = strings(en).hardware;
+    rsx! {
+        div { class: "row wrap text-xs",
+            if let Some(r) = m.reallocated_sectors {
+                span { class: "badge", "{(txt.metric_reallocated)(&r)}" }
+            }
+            if let Some(p) = m.pending_sectors {
+                span { class: "badge", "{(txt.metric_pending)(&p)}" }
+            }
+            if let Some(u) = m.uncorrectable_sectors {
+                span { class: "badge", "{(txt.metric_uncorrectable)(&u)}" }
+            }
+            if let Some(c) = m.crc_errors {
+                span { class: "badge", "{(txt.metric_crc)(&c)}" }
+            }
+            if let Some(h) = m.power_on_hours {
+                span { class: "badge", "{(txt.metric_power_on_hours)(&h)}" }
+            }
+            if let Some(cy) = m.power_cycles {
+                span { class: "badge", "{(txt.metric_power_cycles)(&cy)}" }
+            }
+            if let Some(temp) = m.temperature_c {
+                span { class: "badge", "{(txt.metric_temperature)(&temp)}" }
+            }
+        }
+
+        if has_attrs {
+            div { class: "stack-1",
+                button {
+                    class: "btn btn-sm btn-ghost",
+                    onclick: move |_| on_toggle_details.call(()),
+                    span { class: "fluent-icon", "aria-hidden": "true",
+                        if expanded { "\u{E70D} " } else { "\u{E70E} " }
+                    }
+                    "{txt.smart_details_toggle}"
+                }
+                if expanded {
+                    SmartAttributesList { attrs: m.attributes, en: en }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SmartAttributesList(attrs: Vec<SmartAttribute>, en: bool) -> Element {
+    let txt = strings(en).hardware;
+    rsx! {
+        div { class: "stack-1",
+            for a in attrs {
+                div { key: "{a.id}", class: "item-row dash-row",
+                    span { class: "dash-label mono",
+                        "0x{a.id:02X} — {sata_attribute_name(a.id)}"
+                    }
+                    span { class: "dash-value text-xs text-muted mono",
+                        "{(txt.smart_attr_line)(&a.current, &a.worst, &a.threshold.map_or_else(|| \"-\".to_string(), |t| t.to_string()), &a.raw_value)}"
+                    }
                 }
             }
         }

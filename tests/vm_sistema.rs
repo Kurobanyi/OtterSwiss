@@ -22,10 +22,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
+use otter_swiss::core::analyzer::SelectionStrategy;
+use otter_swiss::core::analyzer::duplicates::{apply_selection_strategy, find_duplicate_groups};
+use otter_swiss::core::analyzer::recycle::{move_to_recycle_bin, preview_recycle};
+use otter_swiss::core::analyzer::scanner::scan_directory_tree;
 use otter_swiss::core::archive::{self, ArchiveFormat, resolve_extract_destination};
 use otter_swiss::core::cleaner;
 use otter_swiss::core::debloat::{self, DEBLOAT_REG_TWEAKS};
 use otter_swiss::core::dns::{DnsManager, list_active_adapters};
+use otter_swiss::core::hardware::smart;
 use otter_swiss::core::optimize::engine::{OptimizationEngine, OptimizationProfile};
 use otter_swiss::core::optimize::tweaks_catalog::{REGISTRY_TWEAKS, RegHive, SERVICE_TWEAKS};
 use otter_swiss::core::security::data_dir::ensure_admin_only_data_dir;
@@ -678,6 +683,100 @@ fn inicio(c: &mut Checks, _data: &Path) {
     let _ = run_key.delete_value(test_name);
 }
 
+/// Fase 2: lectura de salud S.M.A.R.T. / NVMe en modo solo lectura sobre unidades del sistema.
+fn salud_discos(c: &mut Checks, _data: &Path) {
+    println!("\n== Salud de discos (S.M.A.R.T. / NVMe)");
+    let reports = smart::collect_disks_health();
+    c.note(&format!(
+        "unidades físicas inspeccionadas: {}",
+        reports.len()
+    ));
+    c.check(
+        !reports.is_empty(),
+        "detecta al menos una unidad física en el sistema",
+    );
+
+    for r in &reports {
+        c.note(&format!(
+            "Drive {}: {} ({}) -> Veredicto: {:?}",
+            r.drive_index, r.model, r.bus_type, r.verdict
+        ));
+        c.check(
+            !r.model.is_empty(),
+            &format!("Unidad {} tiene modelo identificado", r.drive_index),
+        );
+    }
+}
+
+/// Fase 3: escaneo de árbol temporal, detección de duplicados por SHA-256 y reciclaje seguro a la Papelera.
+fn analizador_espacio_y_duplicados(c: &mut Checks, _data: &Path) {
+    println!("\n== Analizador de espacio y duplicados");
+    let test_root = std::env::temp_dir().join("otter_test_analyzer");
+    let _ = std::fs::remove_dir_all(&test_root);
+    let sub = test_root.join("subfolder");
+    let _ = std::fs::create_dir_all(&sub);
+
+    let file_a = test_root.join("orig.txt");
+    let file_b = sub.join("dup.txt");
+    let file_unique = test_root.join("unique.txt");
+
+    let payload = b"OtterSwiss identical content test for hash pipeline.";
+    let _ = std::fs::write(&file_a, payload);
+    let _ = std::fs::write(&file_b, payload);
+    let _ = std::fs::write(&file_unique, b"Different unique payload.");
+
+    let cancel = AtomicBool::new(false);
+    let scan_res = scan_directory_tree(&test_root, &cancel, None);
+    c.check(scan_res.is_ok(), "escaneo de árbol completado sin fallos");
+
+    if let Ok((tree, files)) = scan_res {
+        c.check(
+            tree.file_count >= 3,
+            "detectó al menos 3 archivos en el árbol",
+        );
+        c.check(
+            tree.total_size_bytes >= (payload.len() * 2) as u64,
+            "cálculo de tamaño total del árbol correcto",
+        );
+
+        let dup_res = find_duplicate_groups(&files, &cancel, None);
+        c.check(dup_res.is_ok(), "pipeline de duplicados completado");
+
+        if let Ok(mut groups) = dup_res {
+            c.check(
+                groups.len() == 1,
+                "encontró exactamente 1 grupo de duplicados",
+            );
+            if let Some(g) = groups.first_mut() {
+                c.check(g.files.len() == 2, "el grupo contiene exactamente 2 copias");
+                apply_selection_strategy(std::slice::from_mut(g), SelectionStrategy::KeepOldest);
+
+                let selected: Vec<_> = g
+                    .files
+                    .iter()
+                    .filter(|f| f.is_selected)
+                    .map(|f| f.path.clone())
+                    .collect();
+                c.check(
+                    selected.len() == 1,
+                    "estrategia KeepOldest marcó 1 archivo para reciclar",
+                );
+
+                let preview = preview_recycle(&selected);
+                c.check(
+                    preview.file_count == 1,
+                    "vista previa dry-run reporta 1 archivo",
+                );
+
+                let rec_res = move_to_recycle_bin(&preview.target_paths);
+                c.check(rec_res.is_ok(), "reciclaje a Papelera completado con éxito");
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&test_root);
+}
+
 /// Corre un área con su propia lista de comprobaciones y falla si alguna falló.
 fn run_area(name: &str, area: impl FnOnce(&mut Checks, &Path)) {
     let mut c = Checks::new();
@@ -756,4 +855,19 @@ fn paso_9b_otra_cuenta() {
 #[ignore = "cambia el sistema: solo en una VM desechable, como administrador"]
 fn paso_10_inicio() {
     run_area("inicio", inicio);
+}
+
+#[test]
+#[ignore = "solo lectura de discos: en VM o equipo físico"]
+fn paso_11_salud_discos() {
+    run_area("salud_discos", salud_discos);
+}
+
+#[test]
+#[ignore = "análisis de espacio y reciclaje a papelera"]
+fn paso_12_analizador_espacio_y_duplicados() {
+    run_area(
+        "analizador_espacio_y_duplicados",
+        analizador_espacio_y_duplicados,
+    );
 }

@@ -95,3 +95,46 @@ Hallazgos detectados y corregidos antes de cerrar la Fase 1:
 | `F1-06` | `src/core/startup/{registry,folder,services}.rs` | Riesgo de asumir estado previo vacío si fallaba la lectura Win32 (Patrón 6). | Todo error en `read_raw_value` / `query_service_start_details` propaga `Err` antes de respaldar o modificar. | Resuelto |
 | `F1-07` | `src/core/startup/*.rs` | Parámetros `if enable` y `if entry` disparaban falso positivo `"if en"` en `tests/indicadores.rs` (`HE-14`). | Renombrados a `activate` e `item`; `indicadores.rs` en verde (10/10). | Resuelto |
 | `F1-08` | `src/ui/app.rs`, `src/ui/i18n/startup.rs`, `src/core/startup/mod.rs` | Clave duplicada `"Inicio"` entre `Dashboard` y `Startup` provocaba pánico de Dioxus en `SectionNav` (`keyed siblings`). | `SectionNav` usa `key: "{tab:?}"`, `Startup` pasa a llamarse `"Arranque"` en ES y `scan_startup_entries()` deduplica por `id`. | Resuelto |
+
+---
+
+## Auditoría interna de la Fase 2 (Salud de discos S.M.A.R.T. / NVMe)
+
+Hallazgos detectados y corregidos antes de cerrar la Fase 2:
+
+| ID | Archivo | Hallazgo | Corrección aplicada | Estado |
+|---|---|---|---|---|
+| `F2-01` | `src/core/hardware/smart.rs` | Riesgo de pánico por acceso indexado directo sobre sectores S.M.A.R.T. truncados. | Validación previa de longitud mínima `SMART_TABLE_MIN_BYTES` (362 bytes) y bucles acotados a 30 descriptores de 12 bytes. | Resuelto |
+| `F2-02` | `src/core/hardware/smart.rs` | Errores de acceso denegado en Modo Estándar (`asInvoker`) podían interpretarse erróneamente como disco dañado. | Mapeo explícito a `SmartAvailability::RequiresAdmin` y veredicto `Unavailable` sin alarmas falsas. | Resuelto |
+| `F2-03` | `src/ui/views/hardware.rs` | Cero inline `style:` en las tarjetas de discos y tablas S.M.A.R.T. (`HE-14`). | Se utilizan exclusivamente las clases CSS semánticas existentes (`card-item`, `badge-*`, `table-data`). | Resuelto |
+| `F2-04` | `src/ui/i18n/hardware.rs` | Textos fijos de veredicto o atributos en inglés/español directo en el componente. | Catálogo tipado exhaustivo en `HardwareStrings` con pruebas en `textos_completos()`. | Resuelto |
+```
+
+---
+
+## Resumen y Auditoría Final de la FASE 2
+
+### 1. Archivos tocados / creados
+* **Modificados:**
+  * `src/core/hardware/mod.rs` (añade `pub mod smart;`)
+  * `src/core/hardware/drives.rs` (añade `open_drive_with_access`)
+  * `src/ui/i18n/hardware.rs` (añade catálogo bilingüe de salud y atributos S.M.A.R.T.)
+  * `src/ui/views/hardware.rs` (añade sección de Salud de almacenamiento, badges, regla médica y tabla desplegable)
+  * `tests/vm_sistema.rs` (añade `paso_11_salud_discos`)
+  * `README.md` & `README.en.md` (ampliación de capacidad en Módulo 2)
+  * `CHANGELOG.md`, `docs/PRACTICAS.md`, `docs/BUGS.md`
+* **Creados:**
+  * `src/core/hardware/smart.rs` (lógica pura de lectura NVMe/SATA, veredicto, tests unitarios)
+
+### 2. Resultado de la auditoría interna obligatoria
+* **`unwrap` / `expect` en producción:** 0 (solo en tests unitarios sintéticos).
+* **`unsafe` sin `// SAFETY:`:** 0; cada llamada `DeviceIoControl` y lectura de punteros documenta alineación, tamaño y validez de búfer.
+* **Tolerancia y Anti-Placebo:**
+  * Solo lectura estricta: cero escrituras o llamadas destructivas a unidades de almacenamiento.
+  * Discos USB, arreglos RAID o controladores en VM que no exponen passthrough devuelven `Unavailable` con regla explicada, sin errores ni fallos en la interfaz.
+* **Reglas CI / `indicadores.rs` (`HE-14`):**
+  * 0 `style:` inline añadidos en `src/ui/`.
+  * 0 `if en` sueltos añadidos.
+  * Todas las funciones en `smart.rs` y `hardware.rs` están bajo el límite de 180 líneas.
+
+---

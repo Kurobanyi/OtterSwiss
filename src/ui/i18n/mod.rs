@@ -1,3 +1,4 @@
+pub mod analyzer;
 pub mod archiver;
 pub mod cleaner;
 pub mod core_text;

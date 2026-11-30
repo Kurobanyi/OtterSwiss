@@ -31,11 +31,11 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * **Mandatory atomic backup (`backup.json`):** Every change to the Registry or services is stored beforehand with `sync_all()`. Allows full rollback at any time or via the `--rollback` parameter.
 * **Pending reboot detection:** Native notification if Windows requires a reboot to consolidate changes.
 
-### 2. 🔍 Native Hardware Inspector
+### 2. 🔍 Native Hardware Inspector & Drive Health (S.M.A.R.T. / NVMe)
 * **CPU:** Brand, model, family, stepping, instruction sets, and physical distinction of **P-Cores vs. E-Cores** using the `__cpuid` intrinsic and `GetLogicalProcessorInformationEx`.
 * **Motherboard / BIOS / RAM:** Direct parsing of the SMBIOS (`RSMB`) table via `GetSystemFirmwareTable` (slot-by-slot readout: capacity, manufacturer, speed in MT/s, and voltage).
 * **GPU:** Physical adapter enumeration via DXGI (`IDXGIFactory1`), filtering out virtual or emulated adapters.
-* **Storage:** Physical drive queries via `IOCTL_STORAGE_QUERY_PROPERTY`.
+* **Native S.M.A.R.T. / NVMe Health:** Direct queries of NVMe Health Log (`Log Page 0x02` — wear %, available spare, media errors, power-on hours, cycles) and ATA S.M.A.R.T. attributes (reallocated, pending, uncorrectable, and UltraDMA CRC errors). Simple health verdict (`Good` / `Warning` / `Critical` / `Unavailable`) with clear rule explanation and full resilience against USB, RAID, and VMs.
 * JSON export and quick copy of the spec sheet to the clipboard.
 
 ### 3. 🌡️ Real-Time Thermal Monitor
@@ -84,6 +84,12 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * Enabling and disabling without deleting entries (`StartupApproved` in Registry/Folders, `IRegisteredTask::SetEnabled`, `ChangeServiceConfigW`, and full backup for `RunOnce`).
 * Informational Authenticode publisher signature inspection, *"Not recommended to touch"* warning on critical system services, drivers, or security software, dry-run preview before applying, and scoped rollback.
 
+### 12. 📊 Disk Space Analyzer & Duplicate Finder
+* **Cancelable scan without symlinks:** Fast directory traversal via `FindFirstFileExW` / `FindNextFileW` strictly ignoring NTFS junctions and reparse points (`FILE_ATTRIBUTE_REPARSE_POINT`).
+* **Space visualization:** Hierarchical folder tree sorted by descending size with interactive drill-down navigation and relative proportion indicators.
+* **3-Stage Duplicate Pipeline:** Instant exact size grouping → fast partial prefix hash (16 KB) → full SHA-256 verification (`sha2`).
+* **Safe Recycle Bin Deletion:** Sends files exclusively to the Windows Recycle Bin via `SHFileOperationW` (`FOF_ALLOWUNDO`) with dry-run preview and modal confirmation (zero direct raw deletion on disk).
+
 ---
 
 ## 🛡️ Anti-Placebo Philosophy
@@ -107,3 +113,47 @@ OtterSwiss rejects misleading practices common in "optimization" tools. **By sec
 ```powershell
 git clone https://github.com/Kurobanyi/OtterSwiss.git
 cd OtterSwiss
+```
+
+### 2. Build and test:
+```powershell
+cargo build --release
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+The executable starts with user privileges (`asInvoker` manifest); actions that modify the system request administrator rights and the window offers to relaunch elevated. To test those actions with `cargo run`, open the terminal as administrator. The MSVC CRT is statically linked (`.cargo/config.toml`), so the `.exe` does not require the Visual C++ Redistributable.
+
+Actions that modify the system are tested separately, **only inside a disposable virtual machine** and as administrator:
+
+```powershell
+cargo test --release --test vm_sistema -- --ignored --nocapture --test-threads=1
+```
+
+### 3. Generate the installer (optional):
+```powershell
+cargo build --release
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
+```
+
+The installer is output to `dist\` and reads its version from the executable. Releases are published automatically when pushing a `vX.Y.Z` tag matching the version in `Cargo.toml` (`.github/workflows/release.yml`).
+
+---
+
+## 📁 Structure
+
+```text
+src/
+  main.rs        CLI dispatch and window startup
+  startup.rs     native dialogs, WebView2 check, and unexpected error handling
+  core/          UI-free logic, layered:
+    platform/    Windows primitives (handles, verified files, processes, registry, services)
+    security/    admin-only data folder, ACLs, verified HTTPS downloads, and Authenticode
+    hardware/    specifications, S.M.A.R.T./NVMe health, and thermal sensors
+    optimize/    optimization profile, backup, and power plans
+    analyzer/    disk space analyzer and duplicate pipeline
+    debloat/ uninstall/ archive/ store/ startup/   app features
+  ui/            Dioxus interface: app, components, views, themes, and languages
+assets/          main.css and logos
+installer/       Inno Setup script
+docs/            bug tracker (BUGS.md) and best practices log (PRACTICAS.md)

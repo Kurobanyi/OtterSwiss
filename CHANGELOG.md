@@ -1,5 +1,20 @@
 # Changelog — OtterSwiss
 
+## [5.2.0] — 2026-11-30
+
+### Novedades
+- **Salud de discos físicos (`src/core/hardware/smart`, pestaña `Hardware`):**
+  - Lectura nativa de registros de salud NVMe (`Log Page 0x02`: porcentaje de vida usada, espacio de reserva disponible vs. umbral, errores de medio, horas de encendido, ciclos y temperatura).
+  - Lectura de atributos ATA S.M.A.R.T. (`SMART_RCV_DRIVE_DATA` / `IOCTL_STORAGE_PREDICT_FAILURE`) con tabla desplegable de atributos (sectores reasignados, pendientes, incorregibles y errores CRC UltraDMA).
+  - Veredicto simple (`Bien`, `Atención`, `Crítico`, `No disponible`) con la regla aplicada explicada y tolerancia total a unidades USB, RAID y VMs sin fallos ni cuelgues.
+- **Analizador de espacio y buscador de duplicados (`src/core/analyzer`, pestaña `Espacio` / `Disk Space`):**
+  - Escaneo paralelo y cancelable mediante `std::thread::scope` + `FindFirstFileExW` / `FindNextFileW` omitiendo estrictamente symlinks y junctions (`FILE_ATTRIBUTE_REPARSE_POINT`), con progreso en tiempo real.
+  - Vista de carpetas ordenable (por tamaño, nombre o cantidad de archivos), navegación jerárquica y vista **Treemap** proporcional interactiva.
+  - Buscador de duplicados por etapas: tamaño exacto → hash parcial (16 KB) → hash completo SHA-256 (`sha2`), con selección rápida (*Conservar más antiguos* / *Conservar más nuevos*).
+  - Eliminación exclusiva a la Papelera de reciclaje de Windows (`SHFileOperationW` con `FOF_ALLOWUNDO`), nunca borrado directo, con modal de vista previa (*dry run*).
+
+---
+
 ## [5.1.0] — 2026-11-29
 
 ### Novedades
