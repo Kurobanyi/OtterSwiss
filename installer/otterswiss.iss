@@ -42,6 +42,10 @@ MinVersion=10.0.17763
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+spanish.RollbackPrompt=¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?
+english.RollbackPrompt=Do you want to revert optimization settings before uninstalling OtterSwiss?
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "videomenu"; Description: "Integrar 'Reproducir con OtterSwiss (Interpolado)' en el menú contextual de videos"; GroupDescription: "{cm:AdditionalIcons}"
@@ -70,13 +74,18 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--rollback"; RunOnceId: "OtterSw
 
 [Code]
 function IsRollbackConfirmed: Boolean;
+var
+  Prompt: String;
 begin
   if WizardSilent then
   begin
     Result := False;
     exit;
   end;
-  if ActiveLanguage = 'spanish' then
-    Result := MsgBox('¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES
-  else
-    Result := MsgBox('Do you want to revert optimization settings before uninstalling OtterSwiss?', mbCon
+  Prompt := CustomMessage('RollbackPrompt');
+  Result := MsgBox(
+    Prompt,
+    mbConfirmation,
+    MB_YESNO or MB_DEFBUTTON2
+  ) = IDYES;
+end;
