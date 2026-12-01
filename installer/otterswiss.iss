@@ -1,11 +1,16 @@
 ; Script de Inno Setup para OtterSwiss. Compilar desde Inno Setup Compiler (Ctrl+F9)
-; o con: "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
+; o con: iscc installer\otterswiss.iss
 
 #define MyAppName "OtterSwiss"
 #define MyAppExeName "otter_swiss.exe"
 #define MyPlayerExeName "otterswiss-player.exe"
 #define SourceExe "..\target\release\" + MyAppExeName
-#define MyAppVersion GetVersionNumbersString(SourceExe)
+#define VerMajor 0
+#define VerMinor 0
+#define VerRev 0
+#define VerBuild 0
+#expr ParseVersion(SourceExe, VerMajor, VerMinor, VerRev, VerBuild)
+#define MyAppVersion Str(VerMajor) + "." + Str(VerMinor) + "." + Str(VerRev)
 #define MyAppPublisher "OtterSwiss"
 #define MyAppURL "https://github.com/Kurobanyi/OtterSwiss"
 
@@ -33,7 +38,7 @@ WizardStyle=modern
 SetupIconFile=..\assets\brand\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-VersionInfoVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}.0
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 MinVersion=10.0.17763
@@ -41,10 +46,6 @@ MinVersion=10.0.17763
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
-
-[CustomMessages]
-spanish.RollbackPrompt=¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?
-english.RollbackPrompt=Do you want to revert optimization settings before uninstalling OtterSwiss?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -54,6 +55,7 @@ Name: "videomenu"; Description: "Integrar 'Reproducir con OtterSwiss (Interpolad
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\{#MyPlayerExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -74,18 +76,14 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--rollback"; RunOnceId: "OtterSw
 
 [Code]
 function IsRollbackConfirmed: Boolean;
-var
-  Prompt: String;
 begin
   if WizardSilent then
   begin
     Result := False;
     exit;
   end;
-  Prompt := CustomMessage('RollbackPrompt');
-  Result := MsgBox(
-    Prompt,
-    mbConfirmation,
-    MB_YESNO or MB_DEFBUTTON2
-  ) = IDYES;
+  if ActiveLanguage = 'spanish' then
+    Result := MsgBox('¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES
+  else
+    Result := MsgBox('Do you want to revert optimization settings before uninstalling OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;

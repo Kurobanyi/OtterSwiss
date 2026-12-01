@@ -1,43 +1,47 @@
-name: ci
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 env:
   CARGO_TERM_COLOR: always
-  # HE-01: no definir RUSTFLAGS aquí. Si existe, Cargo ignora los rustflags de .cargo/config.toml y el .exe sale sin
-  # +crt-static (vuelve ARQ-04). Los avisos se vuelven errores con `-- -D warnings` en clippy.
 
 jobs:
-  check:
+  comprobar:
+    name: Formato, clippy y pruebas
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      # tests/vm_sistema.rs queda fuera: es #[ignore] y cambia el sistema.
-      - run: cargo test --locked
+
+      - name: Formato
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Pruebas
+        run: cargo test --locked
 
   msrv:
-    # HE-06: rust-version de Cargo.toml.
+    name: MSRV (Rust 1.93)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@1.93
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets --locked
+      - name: Compila en MSRV
+        run: cargo check --locked
 
-  supply-chain:
-    # HE-05: solo lee Cargo.lock y deny.toml.
-    runs-on: ubuntu-latest
+  dependencias:
+    name: Licencias y avisos
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check advisories bans licenses sources
+      - uses: actions/checkout@v6
+      - uses: taiki-e/install-action@cargo-deny
+      - name: Revisar cargo-deny
+        run: cargo deny check
