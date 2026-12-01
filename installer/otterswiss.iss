@@ -30,7 +30,7 @@ OutputBaseFilename=OtterSwiss-Setup-v{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=..\assets\brand\app.ico
+SetupIconFile=..\assets\brand\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 VersionInfoVersion={#MyAppVersion}
@@ -79,5 +79,4 @@ begin
   if ActiveLanguage = 'spanish' then
     Result := MsgBox('¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES
   else
-    Result := MsgBox('Do you want to revert optimization settings before uninstalling OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
-end;
+    Result := MsgBox('Do you want to revert optimization settings before uninstalling OtterSwiss?', mbCon
