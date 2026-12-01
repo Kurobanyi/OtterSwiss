@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss</h1>
-  <p><strong>Portable optimization, diagnostics, and native utilities suite for Windows 10 / 11 (x64)</strong></p>
+  <h1>OtterSwiss v6.0</h1>
+  <p><strong>Portable optimization, diagnostics, native utilities, and GPU media player suite for Windows 10 / 11 (x64)</strong></p>
 
   <p>
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
@@ -18,7 +18,7 @@
 
 ## ⚡ What is OtterSwiss?
 
-**OtterSwiss** is a Windows maintenance and optimization suite built entirely in **Rust** with a modern frameless desktop UI in **Dioxus 0.7**.
+**OtterSwiss** is a Windows maintenance, diagnostics, and multimedia suite built entirely in **Rust** (2024 Edition) with a modern frameless desktop UI in **Dioxus 0.7**.
 
 Unlike conventional tools built on opaque PowerShell scripts or utilities that apply counterproductive tweaks ("placebos"), OtterSwiss operates through **native Win32 API calls**, atomic transactions with mandatory **Rollback**, and race-condition-safe architectures (anti-TOCTOU).
 
@@ -36,11 +36,11 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * **Motherboard / BIOS / RAM:** Direct parsing of the SMBIOS (`RSMB`) table via `GetSystemFirmwareTable` (slot-by-slot readout: capacity, manufacturer, speed in MT/s, and voltage).
 * **GPU:** Physical adapter enumeration via DXGI (`IDXGIFactory1`), filtering out virtual or emulated adapters.
 * **Native S.M.A.R.T. / NVMe Health:** Direct queries of NVMe Health Log (`Log Page 0x02` — wear %, available spare, media errors, power-on hours, cycles) and ATA S.M.A.R.T. attributes (reallocated, pending, uncorrectable, and UltraDMA CRC errors). Simple health verdict (`Good` / `Warning` / `Critical` / `Unavailable`) with clear rule explanation and full resilience against USB, RAID, and VMs.
-* JSON export and quick copy of the spec sheet to the clipboard.
 
 ### 3. 🌡️ Real-Time Thermal Monitor
 * Dedicated thread with persistent session and cooperative cancellation via `AtomicBool`.
-* **NVMe / SSD:** Physical drive temperature reading via `STORAGE_TEMPERATURE_DATA_DESCRIPTOR`.\n* **NVIDIA GPU:** Live query via `nvml.dll` (`nvmlInit_v2`).
+* **NVMe / SSD:** Physical drive temperature reading via `STORAGE_TEMPERATURE_DATA_DESCRIPTOR`.
+* **NVIDIA GPU:** Live query via `nvml.dll` (`nvmlInit_v2`).
 * **AMD GPU:** Query via `atiadlxx.dll` with `ADL2_New_QueryPMLogData_Get` (Edge, Hotspot, and VRAM temperatures) with dynamic fallbacks to OverdriveN/OD5.
 * **ACPI Zones:** Platform telemetry via system counters and WMI.
 
@@ -89,13 +89,17 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * **3-Stage Duplicate Pipeline:** Instant exact size grouping → fast partial prefix hash (16 KB) → full SHA-256 verification (`sha2`).
 * **Safe Recycle Bin Deletion:** Sends files exclusively to the Windows Recycle Bin via `SHFileOperationW` (`FOF_ALLOWUNDO`) with dry-run preview and modal confirmation (zero direct raw deletion on disk).
 
-### 13. 📈 Live Process Monitor & Network Connections (Phase 4)
+### 13. 📈 Live Process Monitor & Network Connections
 * **Zero-Overhead Differential Sampling:** Real-time metrics for CPU %, RAM Working Set, and disk I/O transfer rates (`bytes/sec`) calculated via native system deltas (`GetProcessTimes`, `GetProcessIoCounters`, `GetSystemTimes`) without generating background load while idle.
 * **Anti-BSoD Termination Protection:** Automatic recognition of critical Windows kernel and subsystem processes (`is_critical_system_process`). Protected processes display a distinct *Protected System* badge and have termination disabled to prevent accidental crashes.
-* **Non-Critical Process Termination:** Safe process ending through a destructive confirmation modal dialog, handling elevation errors and notifying status via interactive banners.
-* **Extended Network Connection Table:** Active IPv4 and IPv6 socket inspection for TCP and UDP via `GetExtendedTcpTable` and `GetExtendedUdpTable`, automatically resolving socket owners to their process name and PID.
-* **Fast State Filters:** Filter network sockets by `All`, `TCP`, `UDP`, `Listening` (LISTEN), or `Established` (ESTABLISHED), with instant search by process name, PID, IP address, or port.
-* **Lifecycle-Aware Component:** Automatically unmounts when navigating away to cease background polling immediately.
+* **Extended Network Connection Table:** Active IPv4 and IPv6 socket inspection for TCP and UDP via `GetExtendedTcpTable` and `GetExtendedUdpTable`, automatically resolving socket owners to their process name and PID with fast filters (`All`, `TCP`, `UDP`, `Listening`, `Established`).
+
+### 14. 🎬 Satellite GPU Media Player, Shaders, EQ & FLAC Extractor (`otterswiss-player.exe`)
+* **Decoupled satellite binary:** Launches directly from the Windows video context menu without loading the main OtterSwiss utility suite.
+* **Dioxus 0.7 frameless shell + Win32 GPU stage (`--wid`):** Dynamically loads `libmpv-2.dll` (`vo=gpu-next,gpu`, `hwdec=auto-safe`) with custom OtterSwiss controls, auto-hiding fullscreen dock (`F` / `Esc`), and persisted volume in `player_prefs.json`.
+* **60–120 Hz SmoothMotion (No AI):** 5 live GPU temporal interpolation modes (`Off`, `GPU Linear`, `GPU Mitchell`, `GPU Bicubic`, and `GPU Ultra Sphinx` with `tscale-clamp=0.0` and `display-resample`).
+* **GPU Upscaler & Built-in GLSL Shaders:** Spatial scaling (`Lanczos`, `Spline36`, `Catmull-Rom`) and live shader presets for **AMD FSR (EASU + CAS)** and **Anime4K (Fast / HQ / +FSR)**, with automatic override if external `.glsl` shaders exist in `<exe_dir>\shaders\`.
+* **10-Band Vertical Equalizer (`G`) & FLAC Audio Extractor (`E`):** Isolated floating panels communicating over a PID-scoped Named Pipe secured with owner+SYSTEM SDDL. Range-accurate FLAC extraction powered by `symphonia` + `hound` (with `libmpv` PCM fallback) and `flacx` encoding.
 
 ---
 
@@ -114,6 +118,7 @@ OtterSwiss rejects misleading practices common in "optimization" tools. **By sec
 
 ### Prerequisites:
 * [Rust](https://rustup.rs/) (version 1.93 or higher, `stable-x86_64-pc-windows-msvc` toolchain).
+* `libmpv-2.dll` (**LGPL x64** build from [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake)) placed beside the executable (`target\debug\` or `target\release\`) to run `otterswiss-player.exe`.
 * [Inno Setup 6+](https://jrsoftware.org/isdl.php) (optional, only to generate the final installer).
 
 ### 1. Clone the repository:

@@ -1,71 +1,83 @@
-; Script de instalación Inno Setup 6+ para OtterSwiss
-; La versión sale del ejecutable (`Cargo.toml`), así no hace falta tocar este archivo en cada release.
+; Script de Inno Setup para OtterSwiss. Compilar desde Inno Setup Compiler (Ctrl+F9)
+; o con: "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\otterswiss.iss
 
 #define MyAppName "OtterSwiss"
 #define MyAppExeName "otter_swiss.exe"
-#define MyAppExePath "..\target\release\" + MyAppExeName
-#define MyAppFullVersion GetVersionNumbersString(MyAppExePath)
-#define MyAppVersion() GetVersionComponents(MyAppExePath, Local[0], Local[1], Local[2], Local[3]), Str(Local[0]) + "." + Str(Local[1]) + "." + Str(Local[2])
-#define MyAppPublisher "OtterSwiss Project"
+#define MyPlayerExeName "otterswiss-player.exe"
+#define SourceExe "..\target\release\" + MyAppExeName
+#define MyAppVersion GetVersionNumbersString(SourceExe)
+#define MyAppPublisher "OtterSwiss"
 #define MyAppURL "https://github.com/Kurobanyi/OtterSwiss"
 
 [Setup]
-AppId={{8E9F4C2A-3B1D-4E7A-9C8B-2D5F6A1E3B4C}
+AppId={{8E92D6E1-4F2A-4D8B-A10F-3B57C9F6E2A1}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} v{#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppSupportURL={#MyAppURL}/issues
-AppUpdatesURL={#MyAppURL}/releases
+AppSupportURL={#MyAppURL}
+AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
-LicenseFile=..\LICENSE
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
 OutputBaseFilename=OtterSwiss-Setup-v{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-; El instalador sí pide administrador (escribe en Program Files y registra la desinstalación);
-; la app arrancada después corre asInvoker y solo eleva las acciones que lo necesitan.
-PrivilegesRequired=admin
+SetupIconFile=..\assets\brand\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
-VersionInfoVersion={#MyAppFullVersion}
-VersionInfoCompany={#MyAppPublisher}
-VersionInfoDescription=Instalador de {#MyAppName}
+VersionInfoVersion={#MyAppVersion}
 VersionInfoProductName={#MyAppName}
+VersionInfoCompany={#MyAppPublisher}
+MinVersion=10.0.17763
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[CustomMessages]
-spanish.LaunchApp=Ejecutar {#MyAppName} ahora
-english.LaunchApp=Launch {#MyAppName} now
-spanish.CreateDesktop=Crear icono en el escritorio
-english.CreateDesktop=Create desktop shortcut
-
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktop}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "videomenu"; Description: "Integrar 'Reproducir con OtterSwiss (Interpolado)' en el menú contextual de videos"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#MyAppExePath}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\{#MyPlayerExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueData: "Reproducir con OtterSwiss (Interpolado)"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyPlayerExeName},0"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer\command"; ValueType: string; ValueData: """{app}\{#MyPlayerExeName}"" ""%1"""; Tasks: videomenu; Flags: uninsdeletekey
+
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Al desinstalar, revertir las optimizaciones y restaurar los backups antes de borrar el programa.
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--rollback"; Flags: runhidden waituntilterminated
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--rollback"; RunOnceId: "OtterSwissRollback"; Flags: runhidden skipifdoesntexist; Check: IsRollbackConfirmed
+
+[Code]
+function IsRollbackConfirmed: Boolean;
+begin
+  if WizardSilent then
+  begin
+    Result := False;
+    exit;
+  end;
+  if ActiveLanguage = 'spanish' then
+    Result := MsgBox('¿Quieres revertir los ajustes de optimización antes de desinstalar OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES
+  else
+    Result := MsgBox('Do you want to revert optimization settings before uninstalling OtterSwiss?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;

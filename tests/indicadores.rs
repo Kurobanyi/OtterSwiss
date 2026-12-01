@@ -28,7 +28,11 @@ const INDICADORES: &[(&str, usize, &str)] = &[
 const EXENCION_PROHIBIDA: &str = "undocumented_unsafe_blocks";
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap().flatten() {
+    let entries = match fs::read_dir(dir) {
+        Ok(list) => list,
+        Err(e) => panic!("no se pudo leer {}: {e}", dir.display()),
+    };
+    for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
@@ -47,7 +51,10 @@ fn sources() -> Vec<(PathBuf, String)> {
     files
         .into_iter()
         .map(|p| {
-            let text = fs::read_to_string(&p).unwrap();
+            let text = match fs::read_to_string(&p) {
+                Ok(content) => content,
+                Err(e) => panic!("no se pudo leer {}: {e}", p.display()),
+            };
             (p, text)
         })
         .collect()

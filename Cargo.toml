@@ -1,6 +1,6 @@
 [package]
 name = "otter_swiss"
-version = "5.3.0"
+version = "6.0.0"
 edition = "2024"
 rust-version = "1.93"
 description = "OtterSwiss — Suite portable de optimización y utilidades nativas para Windows"
@@ -18,6 +18,11 @@ name = "otter_swiss"
 path = "src/main.rs"
 test = false
 
+[[bin]]
+name = "otterswiss-player"
+path = "src/bin/player.rs"
+test = false
+
 [dependencies]
 base64 = "0.22"
 dirs = "7"
@@ -33,6 +38,11 @@ winreg = "0.56"
 zip = { version = "9.5", default-features = false, features = ["deflate", "time"] }
 dioxus = { version = "0.7", features = ["desktop"] }
 webview2-com = "0.38"
+symphonia = { version = "0.5", default-features = false, features = [
+    "isomp4", "mkv", "aac", "mp3", "vorbis", "flac", "alac", "pcm"
+] }
+hound = "3.5"
+flacx = { version = "0.11.0", default-features = false, features = ["wav", "progress"] }
 
 [dependencies.windows]
 version = "0.61"
@@ -61,6 +71,7 @@ features = [
     "Win32_System_Ioctl",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_RemoteDesktop",

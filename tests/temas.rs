@@ -11,7 +11,11 @@ const AA: f64 = 4.5;
 fn hex_luminance(hex: &str) -> f64 {
     let h = hex.trim_start_matches('#');
     let channel = |i: usize| {
-        let c = f64::from(u8::from_str_radix(&h[i..i + 2], 16).unwrap()) / 255.0;
+        let byte = match u8::from_str_radix(&h[i..i + 2], 16) {
+            Ok(v) => v,
+            Err(e) => panic!("color hexadecimal inválido `{hex}`: {e}"),
+        };
+        let c = f64::from(byte) / 255.0;
         if c <= 0.039_28 {
             c / 12.92
         } else {
@@ -32,10 +36,18 @@ fn themes() -> Vec<(String, HashMap<String, String>)> {
     let mut rest = CSS;
     while let Some(start) = rest.find("[data-theme=\"") {
         let after = &rest[start + 13..];
-        let name_end = after.find('"').unwrap();
+        let Some(name_end) = after.find('"') else {
+            panic!("selector [data-theme] sin comilla de cierre en main.css");
+        };
         let name = after[..name_end].to_string();
-        let body_start = after.find('{').unwrap() + 1;
-        let body_end = after[body_start..].find('}').unwrap() + body_start;
+        let Some(brace_pos) = after.find('{') else {
+            panic!("selector [data-theme=\"{name}\"] sin llave de apertura en main.css");
+        };
+        let body_start = brace_pos + 1;
+        let Some(body_rel_end) = after[body_start..].find('}') else {
+            panic!("bloque [data-theme=\"{name}\"] sin llave de cierre en main.css");
+        };
+        let body_end = body_rel_end + body_start;
         let tokens = after[body_start..body_end]
             .lines()
             .filter_map(|line| {

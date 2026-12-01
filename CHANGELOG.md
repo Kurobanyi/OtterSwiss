@@ -1,22 +1,32 @@
 # Changelog — OtterSwiss
 
+## [6.0.0] — 2026-12-01
+
+### Novedades
+- **Reproductor Satélite Independiente (`otterswiss-player.exe`, `src/bin/player.rs`, `src/core/player`):**
+  - **Ventana propia Dioxus 0.7 frameless + lienzo Win32 (`WS_CHILD` / `--wid`):** Interfaz nativa de OtterSwiss con barra superior arrastrable, icono oficial incrustado en `build.rs` (barra de tareas, Alt+Tab y explorador) y temas sincronizados WCAG AA.
+  - **Carga dinámica de `libmpv-2.dll` (`src/core/player/mpv_ffi.rs`):** Resolución en tiempo de ejecución vía `LoadLibraryExW` + `GetProcAddress` sin requerir SDK en compilación (`ytdl=no`, `load-scripts=no`, `vo=gpu-next,gpu`, `hwdec=auto-safe`).
+  - **SmoothMotion 60–120 Hz 100% GPU (sin IA):** 5 niveles seleccionables en vivo (`Off`, `GPU Linear`, `GPU Mitchell`, `GPU Bicubic` y `GPU Ultra Sphinx` con `tscale-clamp=0.0` y `display-resample`).
+  - **Resolution Upscaler por GPU y Shaders GLSL integrados (`src/core/player/shaders.rs`):** Escalado nativo (`bilinear`, `ewa_lanczossharp`, `spline36`, `catmull_rom`) y soporte de shaders en vivo para **AMD FSR (EASU + CAS)**, **Anime4K Fast**, **Anime4K HQ** y **Anime4K + FSR**, priorizando automáticamente archivos `.glsl` externos si existen en `<carpeta_exe>\shaders\`.
+  - **Controles completos y Pantalla Completa interactiva:** Barra de progreso, `-10s` / `+10s`, volumen y silencio persistentes en `%APPDATA%\OtterSwiss\player_prefs.json`, controles auto-ocultables al mover el ratón en pantalla completa y salida segura con `F`, doble clic o `Esc`.
+- **Ecualizador Vertical de 10 Bandas (`--eq-panel`, `src/ui/views/eq_panel.rs`):**
+  - Ventana flotante dedicada (`470×275`, WebView2 aislado) con 10 deslizadores verticales (`31 Hz`–`16 kHz`, `±12 dB`), guía de `0 dB`, 4 presets (`Plano`, `Bass`, `Cine`, `Voz`), persistencia en `%APPDATA%\OtterSwiss\eq_profile.json` y aplicación en vivo mediante filtros paramétricos calibrados (`width_type=q:width=1.41` + `alimiter=limit=0.95`).
+- **Extractor de Audio a FLAC (`--extract-panel`, `src/core/player/extractor.rs` y `src/ui/views/extract_panel.rs`):**
+  - Extracción por rango de tiempo con estimación de peso y salida `.flac` sin colisiones de nombre.
+  - Motor principal puro en Rust con `symphonia` + `hound` (MP4/M4V/MOV/MKV/WEBM), respaldo automático PCM vía `libmpv` para códecs propietarios o contenedores AVI/FLV/WMV, codificación mediante `flacx` y limpieza garantizada del `.wav` temporal.
+- **IPC y Menú Contextual de Video (`src/core/player/ipc.rs`, `shell.rs`, `installer/otterswiss.iss`):**
+  - Comunicación por Named Pipe exclusivo por PID (`\\.\pipe\otterswiss_eq_<PID>`) protegido con SDDL de dueño+SYSTEM, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` y lectura acotada.
+  - Integración limpia en `HKCU\Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer` y empaquetado conjunto en Inno Setup (`otter_swiss.exe`, `otterswiss-player.exe`, `libmpv-2.dll`).
+
+---
+
 ## [5.3.0] — 2026-11-30
 
 ### Novedades
 - **Monitor de procesos y conexiones en vivo (`src/core/monitor`, pestaña `Procesos` / `Processes`):**
-  - Muestreo diferencial de alto rendimiento para porcentaje de CPU %, memoria de trabajo (*Working Set*) y tasas de transferencia I/O de disco (`bytes/s`) calculadas por deltas de tiempo del kernel (`GetProcessTimes`, `GetProcessIoCounters`, `GetSystemTimes`), sin generar sobrecarga ni consumo en reposo.
-  - Protección estricta contra terminación accidental de procesos críticos del kernel y subsistema de Windows (`is_critical_system_process` / prevención de BSoD), con distintivo visual (*Sistema protegido*) y botón de finalización deshabilitado.
-  - Diálogo modal destructivo de confirmación previa para terminar procesos no críticos con reporte de éxito o error en banner interactivo.
-  - Enumeración y mapeo de conexiones de red activas IPv4 e IPv6 vía `GetExtendedTcpTable` y `GetExtendedUdpTable`, cruzando automáticamente cada socket con el PID y nombre del proceso propietario.
-  - Filtros instantáneos por protocolo y estado (`Todos`, `TCP`, `UDP`, `Escuchando`, `Establecidas`) y barra de búsqueda reactiva por nombre, PID, dirección IP o puerto.
-  - Desmontaje reactivo de la vista al cambiar de pestaña para detener inmediatamente el sondeo en segundo plano sin consumir ciclos innecesarios.
-- **Navegación e integración en el Shell:**
-  - Registro de `ActiveTab::Monitor` en la navegación superior horizontal (`Top`) y en la barra lateral contraíble (`Side`), restableciendo el orden exacto de descripciones en el encabezado.
-
-### Calidad de código y Win32
-- **Seguridad de memoria:** Incorporación de comentarios de invariante `// SAFETY:` documentados en bloques Win32 de lectura de cadenas UTF-16 terminadas en NUL (`from_wide_ptr`) y verificación con la suite de pruebas de seguridad (`ningun_modulo_se_exime_de_safety`).
-- **Lints y Clippy:** Cero advertencias (`-D warnings`) con `cargo clippy`. Comparación determinista de punteros de formato en internacionalización mediante `std::ptr::fn_addr_eq` para resolver `unpredictable-function-pointer-comparisons` y optimización de clonaciones redundantes en componentes reactivos de Dioxus 0.7.
-- **Pruebas:** 124 pruebas automáticas pasando al 100% (unitarias, contratos de seguridad, contrastes de temas y VM).
+  - Muestreo diferencial de CPU %, RAM de trabajo (*Working Set*) y tasa de I/O de disco (`bytes/s`) mediante `GetProcessTimes`, `GetProcessIoCounters` y `GetSystemTimes` sin consumo apreciable en reposo.
+  - Protección anti-BSoD contra terminación accidental de procesos críticos de Windows y diálogo modal de confirmación para procesos comunes.
+  - Listado de conexiones TCP/UDP IPv4/IPv6 (`GetExtendedTcpTable` / `GetExtendedUdpTable`) con cruce de proceso propietario y filtros rápidos (`Todos`, `TCP`, `UDP`, `Escuchando`, `Establecidas`).
 
 ---
 

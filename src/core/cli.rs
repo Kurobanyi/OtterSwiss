@@ -10,6 +10,11 @@ pub const INSTALL_CONTEXT_MENU: &str = "--install-context-menu";
 pub const UNINSTALL_CONTEXT_MENU: &str = "--uninstall-context-menu";
 pub const EXTRACT: &str = "--extract";
 pub const COMPRESS_ZIP: &str = "--compress-zip";
+pub const EQ_PANEL: &str = "--eq-panel";
+pub const EXTRACT_PANEL: &str = "--extract-panel";
+pub const PIPE_ARG: &str = "--pipe";
+pub const VIDEO_ARG: &str = "--video";
+pub const DURATION_MS_ARG: &str = "--duration-ms";
 
 /// Flags que se pueden pedir al relanzar la app como administrador. Cada uno tiene su rama en `CliCommand::parse`.
 pub const RELAUNCH_FLAGS: &[&str] = &[
@@ -32,6 +37,16 @@ pub enum CliCommand {
     Extract(PathBuf),
     /// Comprimir la ruta indicada a .zip en la mini ventana.
     CompressZip(PathBuf),
+    /// Ventana flotante del ecualizador de 10 bandas para el reproductor satélite.
+    EqPanel {
+        pipe: Option<String>,
+    },
+    /// Ventana flotante del extractor de audio a FLAC para el reproductor satélite.
+    ExtractPanel {
+        pipe: Option<String>,
+        video: Option<PathBuf>,
+        duration_ms: u64,
+    },
     /// Abrir la ventana principal (también con `--elevated`, que solo marca un relanzamiento).
     Gui,
 }
@@ -40,11 +55,12 @@ impl CliCommand {
     /// `args` sin el nombre del ejecutable. Las rutas llegan del menú contextual entre comillas.
     pub fn parse(args: &[String]) -> Self {
         let has = |flag: &str| args.iter().any(|a| a == flag);
-        let path_after = |flag: &str| {
+        let value_after = |flag: &str| -> Option<String> {
             let pos = args.iter().position(|a| a == flag)?;
             args.get(pos + 1)
-                .map(|p| PathBuf::from(p.trim().trim_matches('"')))
+                .map(|p| p.trim().trim_matches('"').to_string())
         };
+        let path_after = |flag: &str| value_after(flag).map(PathBuf::from);
 
         if has(ROLLBACK) {
             Self::Rollback
@@ -52,6 +68,19 @@ impl CliCommand {
             Self::InstallContextMenu
         } else if has(UNINSTALL_CONTEXT_MENU) {
             Self::UninstallContextMenu
+        } else if has(EQ_PANEL) {
+            Self::EqPanel {
+                pipe: value_after(PIPE_ARG),
+            }
+        } else if has(EXTRACT_PANEL) {
+            let duration_ms = value_after(DURATION_MS_ARG)
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0);
+            Self::ExtractPanel {
+                pipe: value_after(PIPE_ARG),
+                video: path_after(VIDEO_ARG),
+                duration_ms,
+            }
         } else if let Some(src) = path_after(EXTRACT) {
             Self::Extract(src)
         } else if let Some(src) = path_after(COMPRESS_ZIP) {
@@ -94,6 +123,32 @@ mod tests {
         assert_eq!(
             CliCommand::parse(&args(&["--apply-profile"])),
             CliCommand::Gui
+        );
+    }
+
+    #[test]
+    fn paneles_satelite_parsean_sus_parametros() {
+        assert_eq!(
+            CliCommand::parse(&args(&[EQ_PANEL, PIPE_ARG, r"\\.\pipe\otterswiss_eq_1"])),
+            CliCommand::EqPanel {
+                pipe: Some(r"\\.\pipe\otterswiss_eq_1".to_string())
+            }
+        );
+        assert_eq!(
+            CliCommand::parse(&args(&[
+                EXTRACT_PANEL,
+                PIPE_ARG,
+                r"\\.\pipe\otterswiss_eq_1",
+                VIDEO_ARG,
+                r#""C:\video\clip.mkv""#,
+                DURATION_MS_ARG,
+                "90000",
+            ])),
+            CliCommand::ExtractPanel {
+                pipe: Some(r"\\.\pipe\otterswiss_eq_1".to_string()),
+                video: Some(PathBuf::from(r"C:\video\clip.mkv")),
+                duration_ms: 90_000,
+            }
         );
     }
 }

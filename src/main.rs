@@ -8,14 +8,25 @@ use otter_swiss::core::cli::CliCommand;
 use otter_swiss::core::context_menu;
 use otter_swiss::core::rollback::revert_all_changes;
 use otter_swiss::ui::App;
-use otter_swiss::ui::document::document_head;
+use otter_swiss::ui::document::{document_head, player_document_head};
 use otter_swiss::ui::i18n::{Lang, strings};
 use otter_swiss::ui::theme::Theme;
+use otter_swiss::ui::views::eq_panel::EqPanelView;
+use otter_swiss::ui::views::extract_panel::ExtractPanelView;
 use otter_swiss::ui::views::mini_archive::{MiniArchiveJob, MiniArchiveView};
 
+enum SatelliteLaunch {
+    MiniArchive(MiniArchiveJob),
+    EqPanel(CliCommand),
+    ExtractPanel(CliCommand),
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let job = match CliCommand::parse(&args) {
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let launch = match CliCommand::parse(&args) {
         CliCommand::Rollback => {
             let code = match revert_all_changes() {
                 Ok(report) if report.is_complete() => 0,
@@ -32,8 +43,14 @@ fn main() {
             let _ = context_menu::uninstall();
             return;
         }
-        CliCommand::Extract(src) => Some(MiniArchiveJob::extract(src)),
-        CliCommand::CompressZip(src) => Some(MiniArchiveJob::compress_zip(src)),
+        CliCommand::Extract(src) => {
+            Some(SatelliteLaunch::MiniArchive(MiniArchiveJob::extract(src)))
+        }
+        CliCommand::CompressZip(src) => Some(SatelliteLaunch::MiniArchive(
+            MiniArchiveJob::compress_zip(src),
+        )),
+        cmd @ CliCommand::EqPanel { .. } => Some(SatelliteLaunch::EqPanel(cmd)),
+        cmd @ CliCommand::ExtractPanel { .. } => Some(SatelliteLaunch::ExtractPanel(cmd)),
         CliCommand::Gui => None,
     };
 
@@ -46,37 +63,72 @@ fn main() {
     }
 
     let window_icon = icon_from_memory(include_bytes!("../assets/brand/logo.png")).ok();
-    let config = |window: WindowBuilder| {
-        Config::new()
+    let base_config = |window: WindowBuilder, data_dir: Option<&str>, use_player_css: bool| {
+        let head = if use_player_css {
+            player_document_head()
+        } else {
+            document_head()
+        };
+        let cfg = Config::new()
             .with_menu(None)
             .with_disable_context_menu(true)
             .with_background_color(theme.background_rgba())
-            .with_custom_head(document_head())
-            .with_window(
-                window
-                    .with_decorations(false)
-                    .with_window_icon(window_icon.clone()),
-            )
+            .with_custom_head(head)
+            .with_window(window.with_window_icon(window_icon.clone()));
+        match data_dir {
+            Some(name) => cfg.with_data_directory(std::env::temp_dir().join(name)),
+            None => cfg,
+        }
     };
 
-    if let Some(job) = job {
-        let window = WindowBuilder::new()
-            .with_title(strings(en).shell.window_title_archiver)
-            .with_inner_size(LogicalSize::new(460.0, 235.0))
-            .with_resizable(false);
-        dioxus::LaunchBuilder::desktop()
-            .with_cfg(config(window))
-            .with_context(job)
-            .launch(MiniArchiveView);
-        return;
+    match launch {
+        Some(SatelliteLaunch::MiniArchive(job)) => {
+            let window = WindowBuilder::new()
+                .with_title(strings(en).shell.window_title_archiver)
+                .with_decorations(false)
+                .with_inner_size(LogicalSize::new(460.0, 235.0))
+                .with_resizable(false);
+            dioxus::LaunchBuilder::desktop()
+                .with_cfg(base_config(window, None, false))
+                .with_context(job)
+                .launch(MiniArchiveView);
+        }
+        Some(SatelliteLaunch::EqPanel(cmd)) => {
+            let window = WindowBuilder::new()
+                .with_title("OtterSwiss — EQ")
+                .with_always_on_top(true)
+                .with_inner_size(LogicalSize::new(470.0, 275.0))
+                .with_resizable(false);
+            dioxus::LaunchBuilder::desktop()
+                .with_cfg(base_config(window, Some("otterswiss-eq-webview"), true))
+                .with_context(cmd)
+                .launch(EqPanelView);
+        }
+        Some(SatelliteLaunch::ExtractPanel(cmd)) => {
+            let window = WindowBuilder::new()
+                .with_title("OtterSwiss — FLAC")
+                .with_always_on_top(true)
+                .with_inner_size(LogicalSize::new(430.0, 235.0))
+                .with_resizable(false);
+            dioxus::LaunchBuilder::desktop()
+                .with_cfg(base_config(
+                    window,
+                    Some("otterswiss-extract-webview"),
+                    true,
+                ))
+                .with_context(cmd)
+                .launch(ExtractPanelView);
+        }
+        None => {
+            let window = WindowBuilder::new()
+                .with_title(strings(en).shell.window_title)
+                .with_decorations(false)
+                .with_inner_size(LogicalSize::new(1180.0, 760.0))
+                .with_min_inner_size(LogicalSize::new(960.0, 600.0))
+                .with_resizable(true);
+            dioxus::LaunchBuilder::desktop()
+                .with_cfg(base_config(window, None, false))
+                .launch(App);
+        }
     }
-
-    let window = WindowBuilder::new()
-        .with_title(strings(en).shell.window_title)
-        .with_inner_size(LogicalSize::new(1180.0, 760.0))
-        .with_min_inner_size(LogicalSize::new(960.0, 600.0))
-        .with_resizable(true);
-    dioxus::LaunchBuilder::desktop()
-        .with_cfg(config(window))
-        .launch(App);
 }
