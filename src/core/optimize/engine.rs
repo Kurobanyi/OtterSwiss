@@ -18,12 +18,28 @@ use crate::core::optimize::registry_tweaks::{
 use crate::core::optimize::service_tweaks::{
     ServiceOpOutcome, apply_service_tweak, capture_service_tweak, restore_service_snapshot,
 };
-use crate::core::optimize::tweaks_catalog::{profile_registry_tweaks, profile_service_tweaks};
+use crate::core::optimize::tweaks_catalog::{
+    REGISTRY_TWEAKS, RegHive, RegTargetValue, RegistryTweakSpec, profile_registry_tweaks,
+    profile_service_tweaks,
+};
 use crate::core::platform::elevation;
 use crate::core::platform::mutex::NamedMutex;
+use crate::core::platform::registry::{
+    RegLocation, delete_value_if_present, read_raw_value, reg_type_to_u32, write_raw_value,
+};
 use crate::core::progress::{StepProgress, report_step};
 
 const ENGINE_MUTEX_NAME: &str = r"Global\OtterSwiss_Engine_Execution";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptionalTweakState {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    pub hive: RegHive,
+    pub requires_relogon: bool,
+    pub is_active: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OptimizationProfile {
@@ -113,6 +129,61 @@ impl OptimizationEngine {
         Ok(Self::new(
             &crate::core::security::data_dir::ensure_admin_only_data_dir()?,
         ))
+    }
+
+    /// Lee el estado en vivo en el Registro de los ajustes opt-in (funciona incluso sin UAC).
+    pub fn list_optional_tweaks_live() -> Vec<OptionalTweakState> {
+        REGISTRY_TWEAKS
+            .iter()
+            .filter(|t| !t.in_profile && !matches!(t.id, "mouse_threshold_1" | "mouse_threshold_2"))
+            .map(|spec| OptionalTweakState {
+                id: spec.id,
+                label: spec.label,
+                description: spec.description,
+                hive: spec.hive,
+                requires_relogon: spec.requires_relogon,
+                is_active: is_tweak_active_in_registry(spec),
+            })
+            .collect()
+    }
+
+    /// Activa o revierte un ajuste individual opt-in guardando respaldo previo cuando se aplica.
+    pub fn toggle_optional_tweak(&self, tweak_id: &str, activate: bool) -> CoreResult<bool> {
+        elevation::require_elevated("Aplicar o revertir ajuste individual")?;
+        let _guard = NamedMutex::acquire(ENGINE_MUTEX_NAME)?;
+
+        let specs = resolve_optional_group(tweak_id)?;
+        let mut requires_relogon = false;
+
+        if activate {
+            for spec in specs {
+                let snap = capture_registry_tweak(spec)?;
+                self.backup_mgr
+                    .record_registry_before_apply("OptIn", snap)?;
+                apply_registry_tweak(spec)?;
+                requires_relogon |= spec.requires_relogon;
+            }
+            return Ok(requires_relogon);
+        }
+
+        let (backup_opt, _) = self.backup_mgr.load_tolerant()?;
+        for spec in specs {
+            let saved = backup_opt.as_ref().and_then(|b| {
+                b.registry.iter().find(|r| {
+                    r.hive == spec.hive
+                        && r.subkey.eq_ignore_ascii_case(spec.subkey)
+                        && r.value_name.eq_ignore_ascii_case(spec.value_name)
+                })
+            });
+            match saved {
+                Some(snap) => {
+                    let _ = restore_registry_snapshot(snap, true)?;
+                }
+                None => revert_to_windows_default(spec)?,
+            }
+            requires_relogon |= spec.requires_relogon;
+        }
+        Ok(requires_relogon)
     }
 
     pub fn preview_plan(
@@ -215,8 +286,6 @@ impl OptimizationEngine {
             (profile_registry_tweaks().count() + profile_service_tweaks().count() + 1).max(1),
         );
 
-        // Si un respaldo no se puede guardar, no se aplica nada más: un cambio sin respaldo no se podría
-        // revertir. El informe parcial se devuelve igual.
         let backup_ok = self
             .apply_registry_tweaks(&mut rec, tier, &profile_name)
             .is_continue()
@@ -429,7 +498,6 @@ impl OptimizationEngine {
             });
         match recorded.and_then(|()| activate_prepared_power_scheme(&prep.snapshot)) {
             Err(e @ CoreError::Backup { .. }) => {
-                // Sin respaldo no se activa: se borra el esquema duplicado que no se usará.
                 if let Some(ref created) = prep.snapshot.created_scheme_guid {
                     discard_unused_scheme(created);
                 }
@@ -550,6 +618,69 @@ impl OptimizationEngine {
     }
 }
 
+fn is_tweak_active_in_registry(spec: &RegistryTweakSpec) -> bool {
+    let Ok(Some(raw)) =
+        read_raw_value(RegLocation::native(spec.hive), spec.subkey, spec.value_name)
+    else {
+        return false;
+    };
+    reg_type_to_u32(&raw.vtype) == spec.value.kind().win32_type()
+        && raw.bytes == spec.value.to_bytes()
+}
+
+fn resolve_optional_group(tweak_id: &str) -> CoreResult<Vec<&'static RegistryTweakSpec>> {
+    if tweak_id == "mouse_no_acceleration" {
+        let list: Vec<_> = REGISTRY_TWEAKS
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.id,
+                    "mouse_no_acceleration" | "mouse_threshold_1" | "mouse_threshold_2"
+                )
+            })
+            .collect();
+        return Ok(list);
+    }
+    let spec = REGISTRY_TWEAKS
+        .iter()
+        .find(|t| t.id == tweak_id && !t.in_profile)
+        .ok_or_else(|| CoreError::Validation(format!("Ajuste opcional '{tweak_id}' no válido")))?;
+    Ok(vec![spec])
+}
+
+fn revert_to_windows_default(spec: &RegistryTweakSpec) -> CoreResult<()> {
+    let loc = RegLocation::native(spec.hive);
+    let default_val: Option<RegTargetValue> = match spec.id {
+        "mmcss_network_throttling" => Some(RegTargetValue::Dword(10)),
+        "mouse_no_acceleration" => Some(RegTargetValue::Sz("1")),
+        "mouse_threshold_1" => Some(RegTargetValue::Sz("6")),
+        "mouse_threshold_2" => Some(RegTargetValue::Sz("10")),
+        "explorer_show_extensions" => Some(RegTargetValue::Dword(1)),
+        "explorer_show_hidden" => Some(RegTargetValue::Dword(2)),
+        "explorer_open_this_pc" => Some(RegTargetValue::Dword(2)),
+        "taskbar_align_left" | "taskbar_chat_off" | "taskbar_animations_off" => {
+            Some(RegTargetValue::Dword(1))
+        }
+        "ntfs_memory_usage" => Some(RegTargetValue::Dword(1)),
+        "ntfs_disable_8dot3" => Some(RegTargetValue::Dword(2)),
+        "dns_negative_cache_off" => Some(RegTargetValue::Dword(300)),
+        _ => None,
+    };
+    match default_val {
+        Some(val) => {
+            let bytes = val.to_bytes();
+            write_raw_value(
+                loc,
+                spec.subkey,
+                spec.value_name,
+                val.kind().win32_type(),
+                &bytes,
+            )
+        }
+        None => delete_value_if_present(loc, spec.subkey, spec.value_name),
+    }
+}
+
 /// CL-05: lleva la cuenta de un perfil en curso (aplicados, omitidos, fallos y avisos), los resultados por paso y
 /// el progreso que ve la UI. Cada paso empieza con `begin` y termina con un solo resultado.
 struct StepRecorder<'a> {
@@ -645,7 +776,6 @@ impl<'a> StepRecorder<'a> {
         );
     }
 
-    /// Un paso falló: va a `failed_items` con su etiqueta (`[Registro: id]`) y al informe como fallido.
     fn fail(&mut self, category: &str, label: &str, tag: String, err: CoreError) {
         let detail = err.to_string();
         self.failed_items.push(format!("{tag} {detail}"));
@@ -659,7 +789,6 @@ impl<'a> StepRecorder<'a> {
         );
     }
 
-    /// El plan de energía no se aplicó: es un aviso (no cuenta como omitido ni como fallo).
     fn power_warning(&mut self, category: &str, label: &str, progress_label: &str, msg: String) {
         self.warnings.push(msg.clone());
         self.finish(
@@ -692,10 +821,6 @@ impl<'a> StepRecorder<'a> {
     }
 }
 
-/// Decide si un ajuste entra en el perfil para el nivel de hardware efectivo (una sola regla para el
-/// plan que se muestra y para lo que se aplica).
-/// SYS-12: el respaldo solo se borra si se restauró todo. Con fallos o con ítems omitidos (cambiados después por el
-/// usuario) se conserva: el usuario todavía puede reintentar o forzar su restauración.
 fn rollback_can_delete_backup(failed: usize, skipped_user_modified: usize) -> bool {
     failed == 0 && skipped_user_modified == 0
 }
@@ -716,7 +841,6 @@ pub fn tweak_is_eligible(
 mod tests {
     use super::*;
 
-    /// SYS-12: un rollback con fallos o con ítems omitidos no borra el respaldo.
     #[test]
     fn rollback_conserva_el_respaldo_si_no_restauro_todo() {
         assert!(rollback_can_delete_backup(0, 0));

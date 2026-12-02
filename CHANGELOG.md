@@ -1,5 +1,25 @@
 # Changelog — OtterSwiss
 
+## [6.3.0] — 2026-12-02
+
+### Novedades
+- **Panel de Salud y Reparación del Sistema (`Herramientas` / `src/core/repair.rs`):**
+  - **Puntos de restauración nativos Win32:** Creación directa con `srclient.dll` (`SRSetRestorePointW`) sin ventanas de PowerShell emergentes ni retrasos, alertando si la Protección del sistema está desactivada en Windows.
+  - **Reparación de imagen y archivos del sistema:** Comprobación y restauración con `DISM /CheckHealth`, `DISM /RestoreHealth` y `SFC /scannow` con consola de salida integrada en tiempo real.
+  - **Restablecimiento de red y diagnóstico:** Ejecución de `netsh winsock reset` + `ipconfig /flushdns` y diagnóstico de reposo con `powercfg /requests` para detectar qué programas o controladores impiden que el equipo se suspenda.
+- **Ajustes Opcionales (*Opt-in*) en el Dashboard (`src/core/optimize`):**
+  - Nueva sección interactiva en el Dashboard con lectura de estado en vivo desde el Registro de Windows.
+  - Activación y reversión individualizada con respaldo automático en `backup.json`:
+    - **Explorador y Windows 11:** Menú contextual clásico de Windows 11 sin pulsar «Mostrar más opciones», ver extensiones de archivo, ver archivos ocultos, abrir en «Este equipo», alinear barra de tareas a la izquierda y ocultar el botón de Chat.
+    - **Rendimiento visual:** Desactivar animaciones de la barra de tareas en equipos modestos.
+    - **Privacidad y Windows Update:** Desactivar Windows Recall / análisis de datos de IA, ocultar recomendaciones patrocinadas en Inicio y excluir drivers automáticos en actualizaciones de calidad de Windows Update (`ExcludeWUDriversInQualityUpdate`).
+    - **Almacenamiento y Red:** Ampliar caché de tabla MFT en RAM (`NtfsMemoryUsage=2`), desactivar nombres cortos 8.3 heredados (`NtfsDisable8dot3NameCreation=1`), no cachear fallos temporales de DNS (`NegativeCacheTime=0`), limitar Delivery Optimization a red local (LAN) y desactivar estrangulamiento energético EcoQoS en equipos de escritorio (`PowerThrottlingOff=1`).
+- **Limpieza de Interfaz y Catálogo:**
+  - Ocultada la pestaña de compresión/descompresión de la barra de navegación principal: la funcionalidad de archivo se mantiene de forma limpia y exclusiva desde el menú contextual de Windows (`MiniArchiveView`).
+  - Eliminado `TreeSize Free` del catálogo de la tienda de aplicaciones al estar completamente reemplazado por el módulo nativo de análisis de espacio en disco de OtterSwiss.
+
+---
+
 ## [6.2.1] — 2026-12-02
 
 ### Correcciones
@@ -75,90 +95,3 @@
 - **Extractor de Audio a FLAC (`--extract-panel`, `src/core/player/extractor.rs` y `src/ui/views/extract_panel.rs`):**
   - Extracción por rango de tiempo con estimación de peso y salida `.flac` sin colisiones de nombre.
   - Motor principal puro en Rust con `symphonia` + `hound` (MP4/M4V/MOV/MKV/WEBM), respaldo automático PCM vía `libmpv` para códecs propietarios o contenedores AVI/FLV/WMV, codificación mediante `flacx` y limpieza garantizada del `.wav` temporal.
-- **IPC y Menú Contextual de Video (`src/core/player/ipc.rs`, `shell.rs`, `installer/otterswiss.iss`):**
-  - Comunicación por Named Pipe exclusivo por PID (`\\.\pipe\otterswiss_eq_<PID>`) protegido con SDDL de dueño+SYSTEM, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS` y lectura acotada.
-  - Integración limpia en `HKCU\Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer` y empaquetado conjunto en Inno Setup (`otter_swiss.exe`, `otterswiss-player.exe`, `libmpv-2.dll`).
-
----
-
-## [5.3.0] — 2026-11-30
-
-### Novedades
-- **Monitor de procesos y conexiones en vivo (`src/core/monitor`, pestaña `Procesos` / `Processes`):**
-  - Muestreo diferencial de CPU %, RAM de trabajo (*Working Set*) y tasa de I/O de disco (`bytes/s`) mediante `GetProcessTimes`, `GetProcessIoCounters` y `GetSystemTimes` sin consumo apreciable en reposo.
-  - Protección anti-BSoD contra terminación accidental de procesos críticos de Windows y diálogo modal de confirmación para procesos comunes.
-  - Listado de conexiones TCP/UDP IPv4/IPv6 (`GetExtendedTcpTable` / `GetExtendedUdpTable`) con cruce de proceso propietario y filtros rápidos (`Todos`, `TCP`, `UDP`, `Escuchando`, `Establecidas`).
-
----
-
-## [5.2.0] — 2026-11-30
-
-### Novedades
-- **Salud de discos físicos (`src/core/hardware/smart`, pestaña `Hardware`):**
-  - Lectura nativa de registros de salud NVMe (`Log Page 0x02`: porcentaje de vida usada, espacio de reserva disponible vs. umbral, errores de medio, horas de encendido, ciclos y temperatura).
-  - Lectura de atributos ATA S.M.A.R.T. (`SMART_RCV_DRIVE_DATA` / `IOCTL_STORAGE_PREDICT_FAILURE`) con tabla desplegable de atributos (sectores reasignados, pendientes, incorregibles y errores CRC UltraDMA).
-  - Veredicto simple (`Bien`, `Atención`, `Crítico`, `No disponible`) con la regla aplicada explicada y tolerancia total a unidades USB, RAID y VMs sin fallos ni cuelgues.
-- **Analizador de espacio y buscador de duplicados (`src/core/analyzer`, pestaña `Espacio` / `Disk Space`):**
-  - Escaneo paralelo y cancelable mediante `std::thread::scope` + `FindFirstFileExW` / `FindNextFileW` omitiendo estrictamente symlinks y junctions (`FILE_ATTRIBUTE_REPARSE_POINT`), con progreso en tiempo real.
-  - Vista de carpetas ordenable (por tamaño, nombre o cantidad de archivos), navegación jerárquica y vista **Treemap** proporcional interactiva.
-  - Buscador de duplicados por etapas: tamaño exacto → hash parcial (16 KB) → hash completo SHA-256 (`sha2`), con selección rápida (*Conservar más antiguos* / *Conservar más nuevos*).
-  - Eliminación exclusiva a la Papelera de reciclaje de Windows (`SHFileOperationW` con `FOF_ALLOWUNDO`), nunca borrado directo, con modal de vista previa (*dry run*).
-
----
-
-## [5.1.0] — 2026-11-29
-
-### Novedades
-- **Gestor de programas de inicio (`src/core/startup`, pestaña `Arranque` / `Startup`):**
-  - Enumeración nativa de claves `Run`/`RunOnce` (`HKCU`, `HKLM` 64 bits y vista de 32 bits `WOW6432Node`), carpetas Startup (usuario y común) resolviendo accesos directos `.lnk` vía COM (`IShellLinkW` + `IPersistFile`), tareas programadas con disparadores de arranque/inicio de sesión vía COM (`ITaskService`) y servicios automáticos vía SCM.
-  - Inspección informativa de firma Authenticode del editor (`inspect_authenticode_on_handle`, encadenado a raíces del equipo sin peticiones de red) y clasificación automática de elementos críticos de Windows/seguridad como «No recomendado tocar».
-  - Activación y desactivación no destructiva mediante `StartupApproved` (Registro y StartupFolder), `IRegisteredTask::SetEnabled`, `ChangeServiceConfigW` y respaldo íntegro para `RunOnce`.
-  - Modal de vista previa (*dry run*) antes de aplicar cambios y reversión completa con respaldos atómicos separados por ámbito (usuario en `%LOCALAPPDATA%` sin UAC y equipo en `%ProgramData%` solo-admin validado antes de restaurar), integrada en `--rollback`.
-- **Documentación:** Añadido `README.en.md` completo en inglés con selector de idioma en ambos README.
-
----
-
-## [5.0.0] — 2026-11-26
-
-### Novedades
-- **Interfaz nueva:** encabezado por sección, estilo abierto sin una caja por elemento, portada de Inicio con la nutria y el equipo, iconos de Windows y logos reales de las apps de la tienda (Simple Icons, CC0).
-- **Configuración:** navegación arriba (predeterminada) o barra lateral contraíble, tema con vista previa de cada uno e idioma.
-- **Arranca sin administrador:** avisa del modo estándar y ofrece «Reabrir como administrador»; cada acción que lo necesita lo pide.
-- **Tienda por winget** (corre con la cuenta del usuario), detección de apps de la Store y avisos claros si winget está viejo.
-- **Drivers:** Catálogo de Microsoft verificado, respeto de la política del equipo, confirmación con respaldo, historial para quitar lo instalado y búsqueda cancelable. Sale la fuente Intel.
-- Confirmación antes de revertir el perfil, el registro del Debloater y de quitar el menú contextual; Archivos muestra el destino con «Abrir carpeta».
-
-### Seguridad
-- Descargas por el proxy de la máquina (nunca el del usuario), firmas encadenadas a las raíces del equipo y paquetes de fabricante verificados; con otra cuenta de administrador no se tocan los ajustes del usuario.
-
-### Calidad
-- 107 pruebas automáticas y pruebas de sistema en VM (optimizar, Debloater, DNS, limpiador, archivador, desinstalador, tienda, proxy y otra cuenta). 131 hallazgos de auditoría resueltos.
-
-### Buenas prácticas (rama `auditoria/buenas-practicas`, detalle en [`docs/PRACTICAS.md`](docs/PRACTICAS.md))
-- Defectos: el build falla si no puede incrustar el manifiesto de administrador; `--apply-profile` fuera de los flags de relanzamiento elevado; spinner de carga visible y error distinto de «sin datos»; textos de estado con contraste AA.
-- Código ordenado por capas (`core/platform`, `security`, `hardware`, `optimize`, `debloat`, `uninstall`, `archive`, `store`), sin dependencias de una capa hacia la de encima, y módulos de más de 900 líneas partidos.
-- Un solo cliente HTTPS, un solo camino para descargar y ejecutar instaladores, un solo lanzador de herramientas con timeout (el escaneo de Appx ya no puede colgarse) y un solo lector de respaldos JSON.
-- Tema «Según Windows» y selector de tema; idioma inicial según Windows; `color-scheme` (barras y casillas oscuras en temas oscuros); `prefers-reduced-motion`; icono de 5 KB en lugar del GIF de 1,7 MB; catálogo de textos con plurales.
-- CI (formato, clippy, tests, MSRV, `cargo-deny`), lints del proyecto, edición 2024, `.gitattributes` y publicación por tag; la versión del instalador sale del ejecutable.
-- Sale `sysinfo`; `thiserror` 2 y `dirs` 6.
-
-### Auditoría del 24/11/2026 (PR #1)
-- Arreglos de seguridad y robustez (detalle en [`docs/BUGS.md`](docs/BUGS.md) y [`docs/BUGS-detalle.md`](docs/BUGS-detalle.md)).
-
-## [4.2.0] — 2026-04-20
-
-### Novedades
-- **Tienda y restaurador UWP:** catálogo de 50 aplicaciones (35 de escritorio y 15 UWP con `winget msstore`) con instalación desatendida, detección de ya instaladas y apertura directa en segundo plano sin consolas emergentes.
-- **Perfiles y rollback:** detección automática de hardware (`LowEnd`, `MidRange`, `HighEnd`), respaldo atómico en `backup.json` y reversión completa al desinstalar (`--rollback`).
-
-## [4.0.0] — 2026-04-06
-
-### Novedades
-- **Gestor de drivers:** inventario PnP con SetupAPI/CfgMgr32, respaldo OEM, búsqueda en Windows Update Agent y Microsoft Update Catalog (`.cab`).
-- **Desinstalador profundo:** escaneo de restos en disco y registro con respaldo automático previo en `RegBackups`.
-- **Archivador:** compresión y extracción nativa de ZIP, 7Z y TAR.GZ con progreso en vivo.
-
-## [3.x] — 2026-03
-
-- Inspector de hardware (`CPUID`, `RSMB`, `DXGI`, discos) y monitor térmico (NVIDIA NVML, AMD ADL2, zonas ACPI, puente WMI LibreHardwareMonitor/OpenHardwareMonitor).
-- Limpiador seguro con apertura por `HANDLE` contra TOCTOU, Debloater y optimizador DNS.

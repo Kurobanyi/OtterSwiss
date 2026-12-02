@@ -57,6 +57,12 @@ pub struct DashboardStrings {
     pub results: fn(&dyn std::fmt::Display) -> String,
     pub applied_skipped_errors:
         fn(&dyn std::fmt::Display, &dyn std::fmt::Display, &dyn std::fmt::Display) -> String,
+    pub optional_tweaks_title: &'static str,
+    pub optional_tweaks_desc: &'static str,
+    pub state_active: &'static str,
+    pub state_inactive: &'static str,
+    pub action_enable: &'static str,
+    pub action_revert: &'static str,
 }
 
 pub static ES: DashboardStrings = DashboardStrings {
@@ -117,6 +123,12 @@ pub static ES: DashboardStrings = DashboardStrings {
     applied_skipped_errors: |a0, a1, a2| {
         format!("Aplicados: {a0} • Omitidos: {a1} • Errores: {a2}")
     },
+    optional_tweaks_title: "Ajustes opcionales (Opt-in)",
+    optional_tweaks_desc: "Lectura de estado en vivo desde el Registro. Puedes activar o revertir cada ajuste de forma independiente.",
+    state_active: "Activo",
+    state_inactive: "Inactivo",
+    action_enable: "Activar",
+    action_revert: "Revertir",
 };
 
 pub static EN: DashboardStrings = DashboardStrings {
@@ -175,6 +187,12 @@ pub static EN: DashboardStrings = DashboardStrings {
     failed: |a0| format!("Failed: {a0}"),
     results: |a0| format!("Results — {a0}"),
     applied_skipped_errors: |a0, a1, a2| format!("Applied: {a0} • Skipped: {a1} • Errors: {a2}"),
+    optional_tweaks_title: "Optional tweaks (Opt-in)",
+    optional_tweaks_desc: "Live Registry status readout. You can enable or revert each tweak individually.",
+    state_active: "Active",
+    state_inactive: "Inactive",
+    action_enable: "Enable",
+    action_revert: "Revert",
 };
 
 #[cfg(test)]
@@ -229,6 +247,12 @@ mod tests {
                 s.sign_out_or_restart_to,
                 s.skipped,
                 s.some_changes_take_effect_after,
+                s.optional_tweaks_title,
+                s.optional_tweaks_desc,
+                s.state_active,
+                s.state_inactive,
+                s.action_enable,
+                s.action_revert,
             ] {
                 assert!(!f.trim().is_empty());
             }

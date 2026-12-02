@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use crate::core::context_menu;
 use crate::core::error::CoreError;
 use crate::core::platform::elevation;
+use crate::core::repair::{self, RepairAction, RepairReport};
 use crate::core::store::app_store::{self, AppCategory, CuratedPackage, InstallSource};
 use crate::core::store::dependencies;
 use crate::ui::components::{
@@ -113,6 +114,7 @@ pub fn ToolsView() -> Element {
             }
             BatchAppStoreCard {}
             RuntimesCard { any_busy }
+            RepairCard { any_busy, local_working }
             ContextMenuCard { any_busy, local_working }
         }
     }
@@ -153,6 +155,97 @@ fn InstallProgressCard() -> Element {
                     div { class: "text-xs text-muted", "{lbl} ({state.progress_percent}%)" }
                 }
                 ProgressBar { percent: state.progress_percent }
+            }
+        }
+    }
+}
+
+fn trigger_repair(
+    mut working: Signal<bool>,
+    mut running_action: Signal<Option<RepairAction>>,
+    mut repair_report: Signal<Option<RepairReport>>,
+    mut repair_error: Signal<Option<Msg>>,
+    action: RepairAction,
+) {
+    working.set(true);
+    running_action.set(Some(action));
+    repair_report.set(None);
+    repair_error.set(None);
+    spawn(async move {
+        let res = tokio::task::spawn_blocking(move || repair::run_repair_action(action))
+            .await
+            .unwrap_or_else(|e| {
+                Err(CoreError::SystemTool {
+                    message: e.to_string(),
+                    source: Some(Box::new(e)),
+                })
+            });
+        match res {
+            Ok(report) => repair_report.set(Some(report)),
+            Err(e) => repair_error.set(Some(Msg::from(e))),
+        }
+        running_action.set(None);
+        working.set(false);
+    });
+}
+
+#[component]
+fn RepairCard(any_busy: bool, local_working: Signal<bool>) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let working = local_working;
+    let running_action = use_signal(|| None::<RepairAction>);
+    let repair_report = use_signal(|| None::<RepairReport>);
+    let repair_error = use_signal(|| None::<Msg>);
+
+    let buttons = [
+        (RepairAction::RestorePoint, txt.action_restore_point),
+        (RepairAction::DismCheck, txt.action_dism_check),
+        (RepairAction::DismRestore, txt.action_dism_restore),
+        (RepairAction::SfcScan, txt.action_sfc),
+        (RepairAction::NetworkReset, txt.action_net_reset),
+        (RepairAction::PowerRequests, txt.action_power_requests),
+    ];
+
+    let report_data = repair_report.read().clone();
+    let err_msg = repair_error.read().clone();
+
+    rsx! {
+        ToolsGroup {
+            title: txt.repair_title.to_string(),
+            note: Some(txt.repair_note.to_string()),
+            div { class: "tl-panel stack-2",
+                div { class: "tl-toolbar wrap",
+                    for (act, label) in buttons {
+                        button {
+                            key: "{label}",
+                            class: "btn btn-sm",
+                            disabled: any_busy,
+                            onclick: move |_| trigger_repair(working, running_action, repair_report, repair_error, act),
+                            "{label}"
+                        }
+                    }
+                }
+
+                if running_action.read().is_some() {
+                    StatusBanner { tone: Tone::Info, text: txt.repair_running.to_string() }
+                }
+                if let Some(err) = err_msg {
+                    StatusBanner { tone: Tone::Danger, text: err.text(en) }
+                }
+                if let Some(rep) = report_data {
+                    StatusBanner {
+                        tone: if rep.success { Tone::Success } else { Tone::Warning },
+                        text: if rep.success {
+                            txt.repair_done_ok.to_string()
+                        } else {
+                            txt.repair_done_warn.to_string()
+                        },
+                    }
+                    if !rep.output.is_empty() {
+                        div { class: "modal-list mono pre-wrap", "{rep.output}" }
+                    }
+                }
             }
         }
     }

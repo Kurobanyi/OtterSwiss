@@ -418,23 +418,6 @@ static CURATED_CATALOG: &[CuratedPackage] = &[
         uninstall_display_prefix: "PowerToys",
     },
     CuratedPackage {
-        id: "treesize_free",
-        name: "TreeSize Free",
-        category: AppCategory::Utilities,
-        icon: AppIcon::Disk,
-        copyright_holder: "JAM Software GmbH",
-        license: "Freeware",
-        official_site: "https://www.jam-software.com/treesize_free",
-        description_es: "Analizador visual de espacio en disco rápido y eficiente",
-        description_en: "Powerful hard disk space manager and visualizer",
-        source: InstallSource::Winget {
-            id: "JAMSoftware.TreeSize.Free",
-            id_es: None,
-            scope: WingetScope::Machine,
-        },
-        uninstall_display_prefix: "TreeSize Free",
-    },
-    CuratedPackage {
         id: "bleachbit",
         name: "BleachBit",
         category: AppCategory::Utilities,

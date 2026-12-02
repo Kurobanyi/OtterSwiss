@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::core::hardware::profile::{HardwareProfile, HardwareTier};
 use crate::core::optimize::engine::{
     EngineExecutionReport, EngineProgress, OptimizationEngine, OptimizationProfile,
-    OptimizationStepStatus, PlannedOptimizationItem, RollbackReport,
+    OptimizationStepStatus, OptionalTweakState, PlannedOptimizationItem, RollbackReport,
 };
 use crate::core::optimize::power_plan::{
     GUID_BALANCED, GUID_HIGH_PERFORMANCE, GUID_ULTIMATE_PERFORMANCE, get_active_scheme_guid,
@@ -27,6 +27,7 @@ struct DashboardSignals {
     last_rollback: Signal<Option<RollbackReport>>,
     error_banner: Signal<Option<Msg>>,
     active_scheme: Signal<String>,
+    optional_tweaks: Signal<Vec<OptionalTweakState>>,
 }
 
 /// Vuelve a leer el plan de energía activo (el motor puede haberlo cambiado).
@@ -34,6 +35,10 @@ fn refresh_active_scheme(mut active_scheme: Signal<String>) {
     if let Ok(g) = get_active_scheme_guid() {
         active_scheme.set(format_guid(&g));
     }
+}
+
+fn refresh_optional_tweaks(mut optional_tweaks: Signal<Vec<OptionalTweakState>>) {
+    optional_tweaks.set(OptimizationEngine::list_optional_tweaks_live());
 }
 
 /// Aplica el perfil de optimización detectado, con respaldo previo y progreso.
@@ -47,6 +52,7 @@ fn start_optimize(sig: DashboardSignals, en: bool) {
         mut last_rollback,
         mut error_banner,
         active_scheme,
+        optional_tweaks,
     } = sig;
     is_running.set(true);
     active_action_label.set(Msg::new(|en| {
@@ -80,6 +86,7 @@ fn start_optimize(sig: DashboardSignals, en: bool) {
                 let need_reboot = report.requires_relogon;
                 last_report.set(Some(report));
                 refresh_active_scheme(active_scheme);
+                refresh_optional_tweaks(optional_tweaks);
                 if need_reboot {
                     show_reboot_modal.set(true);
                 }
@@ -100,6 +107,7 @@ fn start_rollback(sig: DashboardSignals, en: bool) {
         mut last_rollback,
         mut error_banner,
         active_scheme,
+        optional_tweaks,
         ..
     } = sig;
     is_running.set(true);
@@ -130,8 +138,46 @@ fn start_rollback(sig: DashboardSignals, en: bool) {
             Ok(rb) => {
                 last_rollback.set(Some(rb));
                 refresh_active_scheme(active_scheme);
+                refresh_optional_tweaks(optional_tweaks);
             }
             Err(err) => error_banner.set(Some(err)),
+        }
+        is_running.set(false);
+    });
+}
+
+fn toggle_single_optional(sig: DashboardSignals, tweak_id: &'static str, activate: bool) {
+    let DashboardSignals {
+        mut is_running,
+        mut show_reboot_modal,
+        mut error_banner,
+        optional_tweaks,
+        ..
+    } = sig;
+    is_running.set(true);
+    error_banner.set(None);
+
+    spawn(async move {
+        let res = tokio::task::spawn_blocking(move || {
+            let engine = OptimizationEngine::open_default()?;
+            engine.toggle_optional_tweak(tweak_id, activate)
+        })
+        .await
+        .unwrap_or_else(|e| {
+            Err(crate::core::error::CoreError::SystemTool {
+                message: e.to_string(),
+                source: Some(Box::new(e)),
+            })
+        });
+
+        match res {
+            Ok(needs_relogon) => {
+                refresh_optional_tweaks(optional_tweaks);
+                if needs_relogon {
+                    show_reboot_modal.set(true);
+                }
+            }
+            Err(e) => error_banner.set(Some(Msg::from(e))),
         }
         is_running.set(false);
     });
@@ -233,7 +279,6 @@ fn HomeHero(
         HardwareTier::LowEnd => ("badge badge-warning", txt.tier_low),
     };
     let gpu = hw.gpu_names.first().cloned().unwrap_or_default();
-    // Logo de 192 px (unos 30 KB), no el PNG de 512 px.
     let otter = use_hook(|| {
         format!(
             "data:image/png;base64,{}",
@@ -267,7 +312,6 @@ fn HomeHero(
             div { class: "home-action",
                 div { class: "stack-1 grow-wide",
                     span { class: "fw-semibold", "{txt.optimizer_title}" }
-                    // UI-01: sin «transaccional»; el respaldo permite revertir, pero no garantiza todo o nada.
                     span { class: "text-muted text-sm", "{txt.optimizer_desc}" }
                 }
                 div { class: "row",
@@ -448,7 +492,6 @@ fn EngineReportCard(report: EngineExecutionReport) -> Element {
         div { class: "text-muted",
             "{(txt.applied_skipped_errors)(&report.applied_count, &report.skipped_count, &report.failed_items.len())}"
         }
-        // UI-01: fallos y advertencias del motor, no solo los contadores.
         if !report.failed_items.is_empty() {
             StatusBanner { text: report.failed_items.join("\n"), tone: Tone::Danger }
         }
@@ -510,12 +553,66 @@ fn PlannedTweaksGroups(items: Vec<PlannedOptimizationItem>, tier: HardwareTier) 
                         };
                         rsx! {
                             TweakRow {
-                        key: "{item.category}:{item.label}",
-                        // UI-12: cada ajuste explica qué hace.
-                        label: tr(&item.label, en).to_string(),
-                        detail: tr(&item.detail, en).to_string(),
-                        badge_class,
-                        badge_text: badge_text.to_string(),
+                                key: "{item.category}:{item.label}",
+                                label: tr(&item.label, en).to_string(),
+                                detail: tr(&item.detail, en).to_string(),
+                                badge_class,
+                                badge_text: badge_text.to_string(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn OptionalTweaksSection(sig: DashboardSignals) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).dashboard;
+    let busy = *sig.is_running.read();
+    let items = sig.optional_tweaks.read();
+
+    rsx! {
+        div { class: "section-title", "{txt.optional_tweaks_title}" }
+        div { class: "text-muted", "{txt.optional_tweaks_desc}" }
+        div { class: "stack-1",
+            for item in items.iter() {
+                {
+                    let tweak_id = item.id;
+                    let active = item.is_active;
+                    let hive_lbl = item.hive.as_str();
+                    let label_txt = tr(item.label, en).to_string();
+                    let desc_txt = tr(item.description, en).to_string();
+                    let (badge_cls, badge_txt) = if active {
+                        ("badge badge-success", txt.state_active)
+                    } else {
+                        ("badge badge-neutral", txt.state_inactive)
+                    };
+                    let btn_txt = if active {
+                        txt.action_revert
+                    } else {
+                        txt.action_enable
+                    };
+                    let btn_cls = if active { "btn btn-sm" } else { "btn btn-sm btn-primary" };
+                    rsx! {
+                        div { key: "{tweak_id}", class: "item-row dash-row",
+                            div { class: "grow stack-1",
+                                div { class: "row",
+                                    span { class: "fw-semibold", "{label_txt}" }
+                                    span { class: "badge badge-info", "{hive_lbl}" }
+                                }
+                                div { class: "text-xs text-muted", "{desc_txt}" }
+                            }
+                            div { class: "row",
+                                span { class: "{badge_cls}", "{badge_txt}" }
+                                button {
+                                    class: "{btn_cls}",
+                                    disabled: busy,
+                                    onclick: move |_| toggle_single_optional(sig, tweak_id, !active),
+                                    "{btn_txt}"
+                                }
                             }
                         }
                     }
@@ -554,6 +651,7 @@ pub fn DashboardView() -> Element {
                 .map(|g| format_guid(&g))
                 .unwrap_or_else(|_| "N/A".to_string())
         }),
+        optional_tweaks: use_signal(OptimizationEngine::list_optional_tweaks_live),
     };
 
     let hw_guard = hw_profile.read();
@@ -630,6 +728,8 @@ pub fn DashboardView() -> Element {
             } else {
                 PlannedTweaksGroups { items: planned_items, tier: hw.tier }
             }
+
+            OptionalTweaksSection { sig }
         }
     }
 }

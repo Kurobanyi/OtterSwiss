@@ -23,6 +23,7 @@ pub mod monitor;
 pub mod optimize;
 pub mod player;
 pub(crate) mod progress;
+pub mod repair;
 pub mod rollback;
 pub mod startup;
 pub mod store;

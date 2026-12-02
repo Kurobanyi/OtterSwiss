@@ -91,6 +91,8 @@ fn english(es: &str) -> Option<&'static str> {
         "Omitido por perfil de hardware" => "Skipped for this hardware profile",
         "Activar esquema energético óptimo" => "Enable the best power scheme",
         "Aplicar optimizaciones del sistema" => "Apply system optimizations",
+        "Aplicar o revertir ajuste individual" => "Apply or revert individual tweak",
+        "Reparación y diagnóstico del sistema" => "System repair & diagnostics",
         "Instalar drivers de Windows Update" => "Install Windows Update drivers",
         "Instalar un driver del Catálogo de Microsoft" => {
             "Install a Microsoft Update Catalog driver"
@@ -156,6 +158,71 @@ fn english(es: &str) -> Option<&'static str> {
         "Reducir nivel de telemetría diagnóstica" => "Lower the diagnostic telemetry level",
         "Establece AllowTelemetry=1 (mínimo efectivo en ediciones Home/Pro; 0 solo aplica en Enterprise/Education)." => {
             "Sets AllowTelemetry=1 (the effective minimum on Home/Pro; 0 only applies to Enterprise/Education)."
+        }
+        // Nuevos ajustes opt-in
+        "Menú contextual clásico de Windows 11" => "Windows 11 classic context menu",
+        "Restaura el menú contextual completo al hacer clic derecho sin pulsar «Mostrar más opciones» (requiere reiniciar Explorador o sesión)." => {
+            "Restores the full right-click menu without clicking 'Show more options' (requires Explorer or session restart)."
+        }
+        "Mostrar extensiones de archivos conocidas" => "Show known file extensions",
+        "Fija HideFileExt=0 en el Explorador para ver siempre .exe, .mp4, .flac o .zip reales." => {
+            "Sets HideFileExt=0 in File Explorer so real .exe, .mp4, .flac or .zip extensions are visible."
+        }
+        "Mostrar archivos y carpetas ocultos" => "Show hidden files and folders",
+        "Fija Hidden=1 en el Explorador de Windows." => "Sets Hidden=1 in Windows File Explorer.",
+        "Abrir el Explorador en «Este equipo»" => "Open File Explorer to 'This PC'",
+        "Fija LaunchTo=1 para abrir directamente las unidades en lugar de Acceso rápido/Inicio." => {
+            "Sets LaunchTo=1 to open directly to drives instead of Quick Access/Home."
+        }
+        "Alinear barra de tareas a la izquierda (Windows 11)" => {
+            "Align taskbar to the left (Windows 11)"
+        }
+        "Fija TaskbarAl=0 en Explorer\\Advanced." => "Sets TaskbarAl=0 in Explorer\\Advanced.",
+        "Ocultar botón de Chat en la barra de tareas" => "Hide Chat button on taskbar",
+        "Fija TaskbarMn=0 en Explorer\\Advanced." => "Sets TaskbarMn=0 in Explorer\\Advanced.",
+        "Desactivar animaciones de la barra de tareas" => "Disable taskbar animations",
+        "Fija TaskbarAnimations=0 para respuesta visual instantánea en equipos modestos." => {
+            "Sets TaskbarAnimations=0 for instant visual feedback on modest PCs."
+        }
+        "Desactivar Windows Recall / análisis AI" => "Disable Windows Recall / AI analysis",
+        "Fija DisableAIDataAnalysis=1 mediante política local de WindowsAI." => {
+            "Sets DisableAIDataAnalysis=1 via local WindowsAI policy."
+        }
+        "Ocultar recomendaciones en el Menú Inicio" => "Hide recommendations in Start Menu",
+        "Fija Start_IrisRecommendations=0 para evitar sugerencias patrocinadas en Inicio." => {
+            "Sets Start_IrisRecommendations=0 to remove sponsored suggestions in Start."
+        }
+        "Excluir drivers de Windows Update" => "Exclude drivers from Windows Update",
+        "Fija ExcludeWUDriversInQualityUpdate=1 para que Windows Update no sobrescriba tus drivers." => {
+            "Sets ExcludeWUDriversInQualityUpdate=1 so Windows Update does not overwrite your drivers."
+        }
+        "Ampliar caché de tabla NTFS en RAM (NtfsMemoryUsage)" => {
+            "Expand NTFS table RAM cache (NtfsMemoryUsage)"
+        }
+        "Fija NtfsMemoryUsage=2 (equivalente a fsutil behavior set memoryusage 2) para acelerar accesos a disco." => {
+            "Sets NtfsMemoryUsage=2 (equivalent to fsutil behavior set memoryusage 2) to speed up disk access."
+        }
+        "Desactivar nombres cortos 8.3 heredados en NTFS" => "Disable legacy NTFS 8.3 short names",
+        "Fija NtfsDisable8dot3NameCreation=1 para reducir escrituras de metadatos al crear archivos." => {
+            "Sets NtfsDisable8dot3NameCreation=1 to reduce metadata writes when creating files."
+        }
+        "No cachear fallos temporales de DNS (NegativeCacheTime)" => {
+            "Do not cache temporary DNS failures (NegativeCacheTime)"
+        }
+        "Fija NegativeCacheTime=0 para evitar bloqueos de 5 minutos tras micro-cortes o cambios de DNS." => {
+            "Sets NegativeCacheTime=0 to avoid 5-minute lockouts after brief drops or DNS changes."
+        }
+        "Desactivar estrangulamiento energético EcoQoS (PowerThrottlingOff)" => {
+            "Disable EcoQoS power throttling (PowerThrottlingOff)"
+        }
+        "Fija PowerThrottlingOff=1 para evitar caída de frecuencia en segundo plano (recomendado solo en escritorio)." => {
+            "Sets PowerThrottlingOff=1 to prevent background frequency throttling (recommended on desktop only)."
+        }
+        "Limitar Delivery Optimization a red local (LAN)" => {
+            "Limit Delivery Optimization to local network (LAN)"
+        }
+        "Fija DODownloadMode=1 para evitar compartir parches de Windows Update por internet (P2P)." => {
+            "Sets DODownloadMode=1 to stop sharing Windows Update patches over the internet (P2P)."
         }
         "Experiencias del usuario y telemetría conectadas" => {
             "Connected user experiences and telemetry"
@@ -374,7 +441,6 @@ mod tests {
             check(t.label);
         }
         for a in DEBLOAT_APP_CATALOG {
-            // Los nombres de marca (Microsoft Clipchamp, Cortana…) se escriben igual en los dos idiomas.
             if !BRAND_NAMES.contains(&a.display_name) {
                 check(a.display_name);
             }
