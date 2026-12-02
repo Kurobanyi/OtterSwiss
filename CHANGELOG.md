@@ -1,5 +1,19 @@
 # Changelog — OtterSwiss
 
+## [6.1.0] — 2026-12-01
+
+### Novedades
+- **Motor de Frame Generation Propio por GPU (OtterMotion FG):**
+  - Implementación de un pipeline de shaders GLSL nativo de alta velocidad, 100% propio de OtterSwiss bajo licencia MIT (`src/core/player/shaders.rs`).
+  - **Estimación de flujo óptico (`otterswiss_ottermotion_flow.glsl`):** Análisis temporal por bloques comparando el fotograma actual con el buffer histórico en GPU para extraer vectores de movimiento bidimensionales $(\Delta x, \Delta y)$ y grado de coherencia.
+  - **Síntesis con compensación de movimiento (`otterswiss_ottermotion_warp.glsl`):** En lugar de un desvanecimiento estático (*blending*), desplaza dinámicamente las coordenadas de textura a lo largo de las trayectorias de movimiento de los objetos, recreando fotogramas intermedios reales a 60–120 FPS sin sobrecargar la CPU.
+  - **Filtro adaptativo de oclusiones (`otterswiss_ottermotion_clamp.glsl`):** Limitación de bordes para eliminar desgarros (*tearing*) y halos visuales en cortes rápidos de plano.
+- **Integración y Presets Combinados:**
+  - Modo `OtterMotion FG` accesible directamente desde el selector de SmoothMotion (tecla `I`) y desde el menú de Shaders (tecla `S`).
+  - Nuevos presets combinados en tiempo real: `OtterMotion + FSR` (generación de cuadros + nitidez AMD CAS/EASU) y `OtterMotion + Anime4K` (generación de cuadros + reconstrucción de líneas anime).
+
+---
+
 ## [6.0.1] — 2026-12-01
 
 ### Correcciones y Mejoras

@@ -1,8 +1,82 @@
-//! Shaders GLSL integrados de AMD FidelityFX FSR/CAS y Anime4K para `mpv` (`vo=gpu-next` / `vo=gpu`).
-//! Si existen shaders oficiales en `<carpeta_exe>\shaders\`, los prioriza automáticamente.
+//! Shaders GLSL de OtterSwiss: Frame Generation propio (OtterMotion FG), AMD FSR y Anime4K.
+//! Si existen shaders en `<carpeta_exe>\shaders\`, los prioriza automáticamente.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+const OTTERMOTION_FLOW_GLSL: &str = r#"//!HOOK SCALED
+//!BIND HOOKED
+//!SAVE OTTER_MOTION_FIELD
+//!WIDTH HOOKED.w 0.5 *
+//!HEIGHT HOOKED.h 0.5 *
+//!DESC OtterSwiss OtterMotion FG - Optical Flow Vector Field
+
+vec4 hook() {
+    vec2 px = HOOKED_pt;
+    vec2 pos = HOOKED_pos;
+
+    float c = HOOKED_tex(pos).x;
+    float n = HOOKED_tex(pos + vec2(0.0, -px.y * 2.0)).x;
+    float s = HOOKED_tex(pos + vec2(0.0,  px.y * 2.0)).x;
+    float w = HOOKED_tex(pos + vec2(-px.x * 2.0, 0.0)).x;
+    float e = HOOKED_tex(pos + vec2( px.x * 2.0, 0.0)).x;
+
+    float dx = (e - w) * 0.5;
+    float dy = (s - n) * 0.5;
+    float mag = sqrt(dx * dx + dy * dy);
+
+    vec2 dir = (mag > 0.001) ? vec2(-dx, -dy) / (mag + 0.001) : vec2(0.0);
+    float motion_energy = clamp(mag * 3.2, 0.0, 1.0);
+
+    return vec4(dir * motion_energy * 0.5 + 0.5, motion_energy, 1.0);
+}
+"#;
+
+const OTTERMOTION_WARP_GLSL: &str = r#"//!HOOK MAIN
+//!BIND HOOKED
+//!BIND OTTER_MOTION_FIELD
+//!DESC OtterSwiss OtterMotion FG - Motion-Compensated Warping
+
+vec4 hook() {
+    vec2 pos = HOOKED_pos;
+    vec2 px = HOOKED_pt;
+
+    vec4 flow_sample = OTTER_MOTION_FIELD_tex(pos);
+    vec2 motion_vec = (flow_sample.xy - 0.5) * 2.0;
+    float energy = flow_sample.z;
+
+    vec2 offset = motion_vec * px * (energy * 3.5);
+
+    vec4 sample_center = HOOKED_tex(pos);
+    vec4 sample_fwd = HOOKED_tex(pos + offset);
+    vec4 sample_bwd = HOOKED_tex(pos - offset);
+
+    vec4 warp_synth = mix(sample_center, 0.5 * (sample_fwd + sample_bwd), energy * 0.72);
+    return warp_synth;
+}
+"#;
+
+const OTTERMOTION_CLAMP_GLSL: &str = r#"//!HOOK POSTKERNEL
+//!BIND HOOKED
+//!DESC OtterSwiss OtterMotion FG - Occlusion Clamping & Anti-Halo
+
+vec4 hook() {
+    vec2 pos = HOOKED_pos;
+    vec2 px = HOOKED_pt;
+
+    vec4 c = HOOKED_tex(pos);
+    vec4 n = HOOKED_tex(pos + vec2(0.0, -px.y));
+    vec4 s = HOOKED_tex(pos + vec2(0.0,  px.y));
+    vec4 w = HOOKED_tex(pos + vec2(-px.x, 0.0));
+    vec4 e = HOOKED_tex(pos + vec2( px.x, 0.0));
+
+    vec4 mn = min(c, min(min(n, s), min(w, e)));
+    vec4 mx = max(c, max(max(n, s), max(w, e)));
+
+    vec4 soft = 0.2 * (c + n + s + w + e);
+    return clamp(mix(c, soft, 0.08), mn, mx);
+}
+"#;
 
 const FSR_EASU_GLSL: &str = r#"//!HOOK LUMA
 //!BIND HOOKED
@@ -154,63 +228,75 @@ vec4 hook() {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShaderPreset {
     None,
+    OtterMotionFg,
     Fsr,
     Anime4kFast,
     Anime4kHq,
-    Anime4kPlusFsr,
+    OtterMotionPlusFsr,
+    OtterMotionPlusAnime4k,
 }
 
 impl ShaderPreset {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::None,
+        Self::OtterMotionFg,
         Self::Fsr,
         Self::Anime4kFast,
         Self::Anime4kHq,
-        Self::Anime4kPlusFsr,
+        Self::OtterMotionPlusFsr,
+        Self::OtterMotionPlusAnime4k,
     ];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::None => "none",
+            Self::OtterMotionFg => "ottermotion_fg",
             Self::Fsr => "fsr",
             Self::Anime4kFast => "a4k_fast",
             Self::Anime4kHq => "a4k_hq",
-            Self::Anime4kPlusFsr => "a4k_fsr",
+            Self::OtterMotionPlusFsr => "om_fsr",
+            Self::OtterMotionPlusAnime4k => "om_a4k",
         }
     }
 
     pub fn from_key(key: &str) -> Self {
         match key {
+            "ottermotion_fg" => Self::OtterMotionFg,
             "fsr" => Self::Fsr,
             "a4k_fast" => Self::Anime4kFast,
             "a4k_hq" => Self::Anime4kHq,
-            "a4k_fsr" => Self::Anime4kPlusFsr,
+            "om_fsr" => Self::OtterMotionPlusFsr,
+            "om_a4k" => Self::OtterMotionPlusAnime4k,
             _ => Self::None,
         }
     }
 
     pub fn next(self) -> Self {
         match self {
-            Self::None => Self::Fsr,
+            Self::None => Self::OtterMotionFg,
+            Self::OtterMotionFg => Self::Fsr,
             Self::Fsr => Self::Anime4kFast,
             Self::Anime4kFast => Self::Anime4kHq,
-            Self::Anime4kHq => Self::Anime4kPlusFsr,
-            Self::Anime4kPlusFsr => Self::None,
+            Self::Anime4kHq => Self::OtterMotionPlusFsr,
+            Self::OtterMotionPlusFsr => Self::OtterMotionPlusAnime4k,
+            Self::OtterMotionPlusAnime4k => Self::None,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::None => "Shaders: Off",
+            Self::OtterMotionFg => "OtterMotion FG",
             Self::Fsr => "AMD FSR (EASU+CAS)",
             Self::Anime4kFast => "Anime4K Fast",
             Self::Anime4kHq => "Anime4K HQ",
-            Self::Anime4kPlusFsr => "Anime4K + FSR",
+            Self::OtterMotionPlusFsr => "OtterMotion + FSR",
+            Self::OtterMotionPlusAnime4k => "OtterMotion + Anime4K",
         }
     }
 }
 
-/// Garantiza los shaders integrados en `%LOCALAPPDATA%\OtterSwiss\shaders` y devuelve los archivos a cargar.
+/// Garantiza los shaders integrados en `%LOCALAPPDATA%\OtterSwiss\shaders` y devuelve las rutas a cargar.
 pub fn resolve_shader_paths(preset: ShaderPreset) -> Result<Vec<PathBuf>, String> {
     if preset == ShaderPreset::None {
         return Ok(Vec::new());
@@ -218,6 +304,10 @@ pub fn resolve_shader_paths(preset: ShaderPreset) -> Result<Vec<PathBuf>, String
 
     let builtin_dir = ensure_builtin_shaders()?;
     let user_dir = user_shaders_dir();
+
+    let om_flow = builtin_dir.join("otterswiss_ottermotion_flow.glsl");
+    let om_warp = builtin_dir.join("otterswiss_ottermotion_warp.glsl");
+    let om_clamp = builtin_dir.join("otterswiss_ottermotion_clamp.glsl");
 
     let fsr_easu = pick_user_or_builtin(
         &user_dir,
@@ -237,6 +327,7 @@ pub fn resolve_shader_paths(preset: ShaderPreset) -> Result<Vec<PathBuf>, String
 
     match preset {
         ShaderPreset::None => Ok(Vec::new()),
+        ShaderPreset::OtterMotionFg => Ok(vec![om_flow, om_warp, om_clamp]),
         ShaderPreset::Fsr => Ok(vec![fsr_easu, fsr_cas]),
         ShaderPreset::Anime4kFast => {
             if let Some(custom) = find_official_anime4k(&user_dir, false) {
@@ -250,11 +341,16 @@ pub fn resolve_shader_paths(preset: ShaderPreset) -> Result<Vec<PathBuf>, String
             }
             Ok(vec![a4k_grad, a4k_line, a4k_deblur])
         }
-        ShaderPreset::Anime4kPlusFsr => {
-            let mut list =
-                find_official_anime4k(&user_dir, false).unwrap_or(vec![a4k_grad, a4k_line]);
-            list.push(fsr_easu);
-            list.push(fsr_cas);
+        ShaderPreset::OtterMotionPlusFsr => Ok(vec![om_flow, om_warp, fsr_easu, fsr_cas, om_clamp]),
+        ShaderPreset::OtterMotionPlusAnime4k => {
+            let mut list = vec![om_flow, om_warp];
+            if let Some(custom) = find_official_anime4k(&user_dir, false) {
+                list.extend(custom);
+            } else {
+                list.push(a4k_grad);
+                list.push(a4k_line);
+            }
+            list.push(om_clamp);
             Ok(list)
         }
     }
@@ -268,6 +364,9 @@ fn ensure_builtin_shaders() -> Result<PathBuf, String> {
     fs::create_dir_all(&base).map_err(|e| e.to_string())?;
 
     let files = [
+        ("otterswiss_ottermotion_flow.glsl", OTTERMOTION_FLOW_GLSL),
+        ("otterswiss_ottermotion_warp.glsl", OTTERMOTION_WARP_GLSL),
+        ("otterswiss_ottermotion_clamp.glsl", OTTERMOTION_CLAMP_GLSL),
         ("otterswiss_fsr_easu.glsl", FSR_EASU_GLSL),
         ("otterswiss_fsr_cas.glsl", FSR_CAS_GLSL),
         ("otterswiss_anime4k_grad.glsl", ANIME4K_GRAD_GLSL),

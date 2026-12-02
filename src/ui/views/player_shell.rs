@@ -41,15 +41,17 @@ pub enum SmoothMode {
     GpuFluid,
     GpuBicubic,
     GpuSphinx,
+    OtterMotion,
 }
 
 impl SmoothMode {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Off,
         Self::GpuLinear,
         Self::GpuFluid,
         Self::GpuBicubic,
         Self::GpuSphinx,
+        Self::OtterMotion,
     ];
 
     pub fn key(self) -> &'static str {
@@ -59,6 +61,7 @@ impl SmoothMode {
             Self::GpuFluid => "gpu_fluid",
             Self::GpuBicubic => "gpu_bicubic",
             Self::GpuSphinx => "gpu_sphinx",
+            Self::OtterMotion => "ottermotion_fg",
         }
     }
 
@@ -68,7 +71,8 @@ impl SmoothMode {
             "gpu_linear" => Self::GpuLinear,
             "gpu_fluid" => Self::GpuFluid,
             "gpu_bicubic" => Self::GpuBicubic,
-            _ => Self::GpuSphinx,
+            "gpu_sphinx" => Self::GpuSphinx,
+            _ => Self::OtterMotion,
         }
     }
 
@@ -78,7 +82,8 @@ impl SmoothMode {
             Self::GpuLinear => Self::GpuFluid,
             Self::GpuFluid => Self::GpuBicubic,
             Self::GpuBicubic => Self::GpuSphinx,
-            Self::GpuSphinx => Self::Off,
+            Self::GpuSphinx => Self::OtterMotion,
+            Self::OtterMotion => Self::Off,
         }
     }
 
@@ -88,7 +93,8 @@ impl SmoothMode {
             Self::GpuLinear => "GPU Linear",
             Self::GpuFluid => "GPU Mitchell",
             Self::GpuBicubic => "GPU Bicubic",
-            Self::GpuSphinx => "GPU Ultra (Sphinx)",
+            Self::GpuSphinx => "GPU Sphinx",
+            Self::OtterMotion => "OtterMotion FG",
         }
     }
 }
@@ -174,9 +180,9 @@ impl Default for PlayerSnapshot {
             duration_secs: 0.0,
             volume: 100.0,
             muted: false,
-            smooth: SmoothMode::GpuSphinx,
+            smooth: SmoothMode::OtterMotion,
             upscale: UpscaleMode::Balanced,
-            shader: ShaderPreset::None,
+            shader: ShaderPreset::OtterMotionFg,
             toast: String::new(),
             is_fullscreen: false,
             wake_seq: 0,
@@ -281,7 +287,7 @@ impl EngineRuntime {
             ("interpolation-threshold", "-1.0"),
             ("interpolation-preserve", "no"),
             ("tscale", "sphinx"),
-            ("tscale-blur", "0.72"),
+            ("tscale-blur", "0.68"),
             ("tscale-clamp", "0.0"),
             ("scale", UpscaleMode::Balanced.filter_name()),
             ("cscale", UpscaleMode::Balanced.filter_name()),
@@ -297,6 +303,8 @@ impl EngineRuntime {
         let saved_eq = load_eq_profile();
         apply_eq_filter(&mpv, &saved_eq);
 
+        apply_shader_preset(&mpv, ShaderPreset::OtterMotionFg);
+
         let (pipe_tx, pipe_rx) = mpsc::channel();
         let pipe_server = PipeServer::start(pipe_tx)?;
         let (extract_done_tx, extract_done_rx) = mpsc::channel();
@@ -304,6 +312,8 @@ impl EngineRuntime {
         let state = PlayerSnapshot {
             volume: prefs.volume,
             muted: prefs.muted,
+            smooth: SmoothMode::OtterMotion,
+            shader: ShaderPreset::OtterMotionFg,
             ..PlayerSnapshot::default()
         };
 
@@ -556,18 +566,37 @@ impl EngineRuntime {
             SmoothMode::Off => {
                 let _ = self.mpv.set_property_string("interpolation", "no");
                 let _ = self.mpv.set_property_string("video-sync", "audio");
+                if self.state.shader == ShaderPreset::OtterMotionFg {
+                    self.set_shader(ShaderPreset::None);
+                }
             }
             SmoothMode::GpuLinear => {
                 self.apply_gpu_tscale("linear", "0.0", "0.0");
+                if self.state.shader == ShaderPreset::OtterMotionFg {
+                    self.set_shader(ShaderPreset::None);
+                }
             }
             SmoothMode::GpuFluid => {
                 self.apply_gpu_tscale("mitchell", "0.0", "0.0");
+                if self.state.shader == ShaderPreset::OtterMotionFg {
+                    self.set_shader(ShaderPreset::None);
+                }
             }
             SmoothMode::GpuBicubic => {
                 self.apply_gpu_tscale("bicubic", "0.0", "0.0");
+                if self.state.shader == ShaderPreset::OtterMotionFg {
+                    self.set_shader(ShaderPreset::None);
+                }
             }
             SmoothMode::GpuSphinx => {
                 self.apply_gpu_tscale("sphinx", "0.72", "0.0");
+                if self.state.shader == ShaderPreset::OtterMotionFg {
+                    self.set_shader(ShaderPreset::None);
+                }
+            }
+            SmoothMode::OtterMotion => {
+                self.apply_gpu_tscale("sphinx", "0.68", "0.0");
+                self.set_shader(ShaderPreset::OtterMotionFg);
             }
         }
 
@@ -605,21 +634,9 @@ impl EngineRuntime {
 
     fn set_shader(&mut self, preset: ShaderPreset) {
         self.state.shader = preset;
-        let _ = self
-            .mpv
-            .command(&["change-list", "glsl-shaders", "clr", ""]);
-        match resolve_shader_paths(preset) {
-            Ok(paths) => {
-                for path in paths {
-                    let s = path.to_string_lossy();
-                    let _ =
-                        self.mpv
-                            .command(&["change-list", "glsl-shaders", "append", s.as_ref()]);
-                }
-                self.show_toast(preset.label());
-            }
-            Err(e) => self.show_toast(&format!("Shader error: {e}")),
-        }
+        apply_shader_preset(&self.mpv, preset);
+        self.show_toast(preset.label());
+        self.publish_snapshot();
     }
 
     fn open_eq_panel(&mut self) {
@@ -678,6 +695,16 @@ impl EngineRuntime {
             busy.store(false, Ordering::Release);
             let _ = done_tx.send(result);
         });
+    }
+}
+
+fn apply_shader_preset(mpv: &MpvHandle, preset: ShaderPreset) {
+    let _ = mpv.command(&["change-list", "glsl-shaders", "clr", ""]);
+    if let Ok(paths) = resolve_shader_paths(preset) {
+        for path in paths {
+            let s = path.to_string_lossy();
+            let _ = mpv.command(&["change-list", "glsl-shaders", "append", s.as_ref()]);
+        }
     }
 }
 
