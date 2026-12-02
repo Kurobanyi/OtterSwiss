@@ -23,7 +23,7 @@ fn main() {
         // SEC-17: `asInvoker`; la app pide elevación solo para lo que la necesita (`relaunch_as_admin`). Solo los
         // ejecutables llevan el manifiesto: con `compile()` también lo heredaban los binarios de `cargo test`.
         // ERR-14: si esto falla, el .exe saldría sin manifiesto ni icono; mejor que el build falle.
-        for bin_name in ["otter_swiss", "otterswiss-player"] {
+        for bin_name in ["otter_swiss", "otterswiss-player", "otterswiss-audio"] {
             if let Err(e) = res.compile_for(bin_name) {
                 panic!(
                     "no se pudo incrustar el manifiesto y el icono en {bin_name} (¿falta el SDK de Windows?): {e}"

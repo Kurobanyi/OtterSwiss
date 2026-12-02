@@ -1,5 +1,6 @@
 pub mod analyzer;
 pub mod archiver;
+pub mod audio_player;
 pub mod cleaner;
 pub mod dashboard;
 pub mod debloater;

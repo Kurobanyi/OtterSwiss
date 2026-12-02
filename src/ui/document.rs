@@ -20,7 +20,6 @@ document.addEventListener('keydown', function (e) {
 });
 </script>"#;
 
-/// Mantiene el foco de teclado dentro de `.player-shell` aunque el dock esté oculto en pantalla completa.
 const PLAYER_KEY_BRIDGE_SCRIPT: &str = r#"<script>
 document.addEventListener('keydown', function (e) {
   var shell = document.querySelector('.player-shell');
@@ -43,9 +42,7 @@ const PLAYER_CSS: &str = r#"
     color: var(--text);
     outline: none;
 }
-.player-titlebar {
-    border-bottom: 1px solid var(--stroke);
-}
+.player-titlebar { border-bottom: 1px solid var(--stroke); }
 .player-file-pill {
     max-width: 340px;
     padding: 2px 10px;
@@ -58,11 +55,7 @@ const PLAYER_CSS: &str = r#"
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.player-stage {
-    flex: 1;
-    min-height: 0;
-    background: #000000;
-}
+.player-stage { flex: 1; min-height: 0; background: #000000; }
 .player-dock {
     flex-shrink: 0;
     height: 94px;
@@ -75,20 +68,14 @@ const PLAYER_CSS: &str = r#"
     gap: 6px;
     user-select: none;
 }
-.player-seek-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
+.player-seek-row { display: flex; align-items: center; gap: 10px; }
 .player-time {
     min-width: 46px;
     font-family: var(--font-mono);
     font-size: var(--font-size-xs);
     color: var(--text-muted);
 }
-.player-time-end {
-    text-align: right;
-}
+.player-time-end { text-align: right; }
 .player-seek {
     flex: 1;
     height: 6px;
@@ -101,28 +88,15 @@ const PLAYER_CSS: &str = r#"
     justify-content: space-between;
     gap: 8px;
 }
-.player-group {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
+.player-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .player-btn {
     min-height: 30px;
     padding: 4px 10px;
     border-radius: var(--radius-lg);
     font-size: var(--font-size-xs);
 }
-.player-play-btn {
-    width: 36px;
-    padding: 0;
-    border-radius: var(--radius-pill);
-}
-.player-vol-range {
-    width: 78px;
-    cursor: pointer;
-    accent-color: var(--accent);
-}
+.player-play-btn { width: 36px; padding: 0; border-radius: var(--radius-pill); }
+.player-vol-range { width: 78px; cursor: pointer; accent-color: var(--accent); }
 .player-select {
     height: 30px;
     padding: 0 8px;
@@ -133,10 +107,7 @@ const PLAYER_CSS: &str = r#"
     font-size: var(--font-size-xs);
     cursor: pointer;
 }
-.player-select option {
-    background: var(--surface);
-    color: var(--text);
-}
+.player-select option { background: var(--surface); color: var(--text); }
 .player-toast {
     font-size: var(--font-size-xs);
     color: var(--accent-text);
@@ -145,15 +116,10 @@ const PLAYER_CSS: &str = r#"
     text-overflow: ellipsis;
     max-width: 240px;
 }
-.player-fs-controls .top-titlebar {
-    display: none;
-}
+.player-fs-controls .top-titlebar { display: none; }
 .player-fullscreen .top-titlebar,
-.player-fullscreen .player-dock {
-    display: none;
-}
+.player-fullscreen .player-dock { display: none; }
 
-/* Consola flotante del Ecualizador de 10 bandas */
 .eq-shell {
     display: flex;
     flex-direction: column;
@@ -174,24 +140,9 @@ const PLAYER_CSS: &str = r#"
     gap: 8px;
     flex-shrink: 0;
 }
-.eq-title-group {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-}
-.eq-title {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--text);
-    white-space: nowrap;
-}
-.eq-range-hint {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-muted);
-    white-space: nowrap;
-}
+.eq-title-group { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.eq-title { font-size: var(--font-size-sm); font-weight: 600; color: var(--text); white-space: nowrap; }
+.eq-range-hint { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
 .eq-rack {
     flex: 1;
     min-height: 0;
@@ -219,10 +170,7 @@ const PLAYER_CSS: &str = r#"
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
-.eq-db[data-active="true"] {
-    color: var(--accent-text);
-    font-weight: 600;
-}
+.eq-db[data-active="true"] { color: var(--accent-text); font-weight: 600; }
 .eq-slider-wrap {
     position: relative;
     flex: 1;
@@ -257,14 +205,8 @@ const PLAYER_CSS: &str = r#"
     accent-color: var(--accent);
     cursor: ns-resize;
 }
-.eq-freq {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    line-height: 1;
-    color: var(--text-muted);
-}
+.eq-freq { font-family: var(--font-mono); font-size: 10px; line-height: 1; color: var(--text-muted); }
 
-/* Ventana flotante del Extractor FLAC */
 .extract-shell {
     display: flex;
     flex-direction: column;
@@ -288,21 +230,205 @@ const PLAYER_CSS: &str = r#"
     border: 1px solid var(--stroke);
     border-radius: var(--radius-lg);
 }
-.extract-row {
-    display: grid;
-    grid-template-columns: 44px 1fr 48px;
-    align-items: center;
-    gap: 10px;
-}
-.extract-slider {
-    width: 100%;
-    margin: 0;
-    cursor: pointer;
-    accent-color: var(--accent);
-}
+.extract-row { display: grid; grid-template-columns: 44px 1fr 48px; align-items: center; gap: 10px; }
+.extract-slider { width: 100%; margin: 0; cursor: pointer; accent-color: var(--accent); }
 "#;
 
-/// TE-22: los estilos van una sola vez en el `<head>` de cada ventana, con el script de foco de los diálogos.
+const AUDIO_RETRO_CSS: &str = r#"
+.retro-audio-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+    box-sizing: border-box;
+    background: #0f1012;
+    color: #e5e5e5;
+    user-select: none;
+    overflow: hidden;
+    border: 1px solid #2d3036;
+    border-radius: var(--radius-lg);
+}
+.retro-titlebar {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(180deg, #262930 0%, #1a1c21 100%);
+    border-bottom: 1px solid #000;
+    padding: 0 10px;
+}
+.retro-brand { display: flex; align-items: center; gap: 8px; cursor: move; }
+.retro-brand-icon { width: 18px; height: 18px; }
+.retro-brand-text { font-size: 11px; font-weight: 700; color: #ffb000; letter-spacing: 0.5px; }
+
+/* Display Ámbar Cálido Retro */
+.amber-display {
+    margin: 8px 10px 6px;
+    padding: 8px 10px;
+    background: #140e00;
+    border: 2px solid #2a1a00;
+    box-shadow: inset 0 0 10px rgba(255, 176, 0, 0.22);
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.amber-marquee-box {
+    height: 20px;
+    overflow: hidden;
+    position: relative;
+    border-bottom: 1px dashed rgba(255, 176, 0, 0.35);
+    display: flex;
+    align-items: center;
+}
+.amber-marquee-text {
+    position: absolute;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffb000;
+    text-shadow: 0 0 6px rgba(255, 176, 0, 0.65);
+    animation: marquee-scroll 18s linear infinite;
+}
+@keyframes marquee-scroll {
+    0% { transform: translateX(100%); }
+    100% { transform: translateX(-100%); }
+}
+
+.amber-metrics-grid {
+    display: grid;
+    grid-template-columns: 88px 1fr 100px;
+    align-items: center;
+    gap: 8px;
+}
+.amber-clock {
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffb000;
+    line-height: 1;
+    text-shadow: 0 0 8px rgba(255, 176, 0, 0.75);
+    letter-spacing: 1px;
+}
+.amber-status-lbl { font-size: 9px; font-weight: 700; color: #cc8800; letter-spacing: 0.5px; }
+
+.amber-spec-tags {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+.amber-spec-badge {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    color: #ffb000;
+    background: rgba(255, 176, 0, 0.12);
+    padding: 1px 4px;
+    border-radius: 2px;
+}
+
+/* Analizador de Espectro Ámbar Cálido (SVG) */
+.amber-spectrum-svg {
+    width: 100%;
+    height: 38px;
+    display: block;
+}
+.spectrum-bar { fill: #ffb000; opacity: 0.88; }
+.spectrum-peak { fill: #ffe680; }
+
+/* Deck de Controles Clásicos */
+.retro-deck {
+    padding: 4px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.retro-seek-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.retro-slider {
+    flex: 1;
+    height: 5px;
+    accent-color: #ffb000;
+    cursor: pointer;
+}
+.retro-btn-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.retro-transport {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.retro-btn {
+    height: 26px;
+    min-width: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 700;
+    background: linear-gradient(180deg, #323640 0%, #1f2228 100%);
+    border: 1px solid #454a55;
+    color: #ddd;
+    border-radius: 3px;
+    cursor: pointer;
+}
+.retro-btn:active { background: #15171b; border-color: #ffb000; color: #ffb000; }
+.retro-btn[data-active="true"] { background: #261d08; border-color: #ffb000; color: #ffb000; }
+
+.retro-dials {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.retro-dial-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    color: #aaa;
+}
+.dial-range { width: 48px; accent-color: #ffb000; }
+
+/* Drawers acoplables de EQ y Playlist */
+.retro-drawer {
+    flex: 1;
+    min-height: 0;
+    margin: 0 10px 8px;
+    background: #14161a;
+    border: 1px solid #282b33;
+    border-radius: 4px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.retro-playlist-items {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.playlist-row {
+    padding: 3px 6px;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    border-radius: 2px;
+    cursor: pointer;
+}
+.playlist-row:hover { background: #22262e; }
+.playlist-row[data-active="true"] { background: #261d08; color: #ffb000; font-weight: 700; }
+"#;
+
 pub fn document_head() -> String {
     format!(
         "<style>{}</style>{}",
@@ -311,7 +437,6 @@ pub fn document_head() -> String {
     )
 }
 
-/// Cabecera HTML dedicada para la ventana satélite del reproductor multimedia y sus paneles flotantes.
 pub fn player_document_head() -> String {
     format!(
         "<style>{}\n{}</style>{}{}",
@@ -322,8 +447,16 @@ pub fn player_document_head() -> String {
     )
 }
 
-/// TE-04 e IN-07: copia el tema y el idioma a `<html>` (color-scheme, scrollbars, lectores de pantalla); la raíz de
-/// la app ya los lleva desde el primer render.
+pub fn audio_document_head() -> String {
+    format!(
+        "<style>{}\n{}\n{}</style>{}",
+        include_str!("../../assets/main.css"),
+        PLAYER_CSS,
+        AUDIO_RETRO_CSS,
+        FOCUS_TRAP_SCRIPT
+    )
+}
+
 pub fn sync_document_attrs(css_theme: &'static str, html_lang: &'static str) {
     document::eval(&format!(
         "document.documentElement.dataset.theme = '{css_theme}'; document.documentElement.lang = '{html_lang}';"

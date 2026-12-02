@@ -11,6 +11,7 @@ pub const UNINSTALL_CONTEXT_MENU: &str = "--uninstall-context-menu";
 pub const EXTRACT: &str = "--extract";
 pub const COMPRESS_ZIP: &str = "--compress-zip";
 pub const PLAY: &str = "--play";
+pub const PLAY_AUDIO: &str = "--music";
 pub const EQ_PANEL: &str = "--eq-panel";
 pub const EXTRACT_PANEL: &str = "--extract-panel";
 pub const PIPE_ARG: &str = "--pipe";
@@ -19,6 +20,11 @@ pub const DURATION_MS_ARG: &str = "--duration-ms";
 
 /// Extensiones de video soportadas para redirección automática al reproductor satélite.
 pub const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "m4v"];
+
+/// Extensiones de audio soportadas para redirección automática al reproductor retro de sonido.
+pub const AUDIO_EXTENSIONS: [&str; 10] = [
+    "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma", "alac", "ape",
+];
 
 /// Flags que se pueden pedir al relanzar la app como administrador. Cada uno tiene su rama en `CliCommand::parse`.
 pub const RELAUNCH_FLAGS: &[&str] = &[
@@ -43,6 +49,8 @@ pub enum CliCommand {
     CompressZip(PathBuf),
     /// Abrir el video indicado en el reproductor satélite.
     Play(PathBuf),
+    /// Abrir la canción o carpeta en el reproductor retro de audio.
+    PlayAudio(PathBuf),
     /// Ventana flotante del ecualizador de 10 bandas para el reproductor satélite.
     EqPanel {
         pipe: Option<String>,
@@ -93,6 +101,10 @@ impl CliCommand {
             Self::CompressZip(src)
         } else if let Some(src) = path_after(PLAY) {
             Self::Play(src)
+        } else if let Some(src) = path_after(PLAY_AUDIO) {
+            Self::PlayAudio(src)
+        } else if let Some(audio_arg) = args.iter().find(|a| is_audio_path(a)) {
+            Self::PlayAudio(PathBuf::from(audio_arg.trim().trim_matches('"')))
         } else if let Some(video_arg) = args.iter().find(|a| is_video_path(a)) {
             Self::Play(PathBuf::from(video_arg.trim().trim_matches('"')))
         } else {
@@ -102,6 +114,28 @@ impl CliCommand {
 }
 
 fn is_video_path(raw: &str) -> bool {
+    check_ext(raw, &VIDEO_EXTENSIONS)
+}
+
+fn is_audio_path(raw: &str) -> bool {
+    let clean = raw.trim().trim_matches('"');
+    if clean.starts_with('-') || clean.contains("://") {
+        return false;
+    }
+    let p = Path::new(clean);
+    if p.is_dir() {
+        return true;
+    }
+    p.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            let lower = ext.to_ascii_lowercase();
+            AUDIO_EXTENSIONS.contains(&lower.as_str())
+        })
+        .unwrap_or(false)
+}
+
+fn check_ext(raw: &str, valid_exts: &[&str]) -> bool {
     let clean = raw.trim().trim_matches('"');
     if clean.starts_with('-') || clean.contains("://") {
         return false;
@@ -111,7 +145,7 @@ fn is_video_path(raw: &str) -> bool {
         .and_then(|e| e.to_str())
         .map(|ext| {
             let lower = ext.to_ascii_lowercase();
-            VIDEO_EXTENSIONS.contains(&lower.as_str())
+            valid_exts.contains(&lower.as_str())
         })
         .unwrap_or(false)
 }
@@ -186,6 +220,18 @@ mod tests {
         assert_eq!(
             CliCommand::parse(&args(&["pelicula.mkv"])),
             CliCommand::Play(PathBuf::from("pelicula.mkv"))
+        );
+    }
+
+    #[test]
+    fn archivo_de_audio_detecta_modo_reproductor_retro() {
+        assert_eq!(
+            CliCommand::parse(&args(&[r#""C:\musica\track.mp3""#])),
+            CliCommand::PlayAudio(PathBuf::from(r"C:\musica\track.mp3"))
+        );
+        assert_eq!(
+            CliCommand::parse(&args(&["album.flac"])),
+            CliCommand::PlayAudio(PathBuf::from("album.flac"))
         );
     }
 }

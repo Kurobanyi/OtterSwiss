@@ -47,7 +47,11 @@ fn main() {
             return;
         }
         CliCommand::Play(video_path) => {
-            delegate_to_player(&video_path);
+            delegate_to_binary("otterswiss-player.exe", &video_path);
+            return;
+        }
+        CliCommand::PlayAudio(audio_path) => {
+            delegate_to_binary("otterswiss-audio.exe", &audio_path);
             return;
         }
         CliCommand::Extract(src) => {
@@ -140,11 +144,11 @@ fn main() {
     }
 }
 
-fn delegate_to_player(video_path: &PathBuf) {
+fn delegate_to_binary(bin_name: &str, file_path: &PathBuf) {
     if let Ok(current) = std::env::current_exe()
         && let Some(dir) = current.parent()
     {
-        let player_exe = dir.join("otterswiss-player.exe");
-        let _ = Command::new(player_exe).arg(video_path).spawn();
+        let target_exe = dir.join(bin_name);
+        let _ = Command::new(target_exe).arg(file_path).spawn();
     }
 }

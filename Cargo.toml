@@ -1,6 +1,6 @@
 [package]
 name = "otter_swiss"
-version = "6.1.0"
+version = "6.2.0"
 edition = "2024"
 rust-version = "1.93"
 description = "OtterSwiss — Suite portable de optimización y utilidades nativas para Windows"
@@ -23,6 +23,11 @@ name = "otterswiss-player"
 path = "src/bin/player.rs"
 test = false
 
+[[bin]]
+name = "otterswiss-audio"
+path = "src/bin/audio.rs"
+test = false
+
 [dependencies]
 base64 = "0.22"
 dirs = "7"
@@ -38,6 +43,7 @@ winreg = "0.56"
 zip = { version = "9.5", default-features = false, features = ["deflate", "time"] }
 dioxus = { version = "0.7", features = ["desktop"] }
 webview2-com = "0.38"
+rfd = "0.17"
 symphonia = { version = "0.5", default-features = false, features = [
     "isomp4", "mkv", "aac", "mp3", "vorbis", "flac", "alac", "pcm"
 ] }
