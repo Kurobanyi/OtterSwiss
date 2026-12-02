@@ -1,5 +1,24 @@
 # Changelog — OtterSwiss
 
+## [6.0.1] — 2026-12-01
+
+### Correcciones y Mejoras
+- **Redirección Inteligente al Reproductor Satélite:**
+  - `otter_swiss.exe` ahora inspecciona los argumentos de entrada: si recibe un archivo de video compatible (`.mp4`, `.mkv`, etc.), delega la apertura de forma inmediata y transparente a `otterswiss-player.exe` y se cierra sin abrir la suite pesada de herramientas.
+- **Experiencia de Usuario en Pantalla Completa:**
+  - Salida limpia del modo pantalla completa con la tecla `F`, doble clic izquierdo o `Esc`.
+  - Controles inferiores auto-ocultables: reaparecen suavemente al mover el ratón en pantalla completa y se ocultan a los 2,5 segundos de inactividad, recalculando la geometría de la subventana Win32 sin parpadeos.
+- **Persistencia de Audio y Preferencias:**
+  - El volumen y el estado de silencio ahora se guardan automáticamente en `%APPDATA%\OtterSwiss\player_prefs.json` y se restauran al iniciar cualquier video.
+- **Consola Vertical de Ecualizador (10 Bandas):**
+  - Rediseño del panel flotante (`--eq-panel`): las 10 bandas ahora se muestran lado a lado como controles verticales (`31 Hz` a `16 kHz`), con línea de referencia visual de 0 dB y botones de presets reactivos (`Plano`, `Bass`, `Cine`, `Voz`).
+- **Integración Profunda en el Sistema (Windows 11 / 10):**
+  - Registro de asociaciones directas por extensión y clave `Applications\otterswiss-player.exe` con `OpenWithList` para que el reproductor aparezca directamente en el menú principal **«Abrir con»** de Windows 11 sin tener que pulsar «Mostrar más opciones».
+- **Automatización del Instalador y CI:**
+  - Corrección en Inno Setup (`ParseVersion`) para garantizar el nombre exacto de la versión (`OtterSwiss-Setup-v6.0.1.exe`) en los artefactos de GitHub Releases.
+
+---
+
 ## [6.0.0] — 2026-12-01
 
 ### Novedades

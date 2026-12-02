@@ -3,6 +3,9 @@
 
 mod startup;
 
+use std::path::PathBuf;
+use std::process::Command;
+
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder, icon_from_memory};
 use otter_swiss::core::cli::CliCommand;
 use otter_swiss::core::context_menu;
@@ -41,6 +44,10 @@ fn main() {
         }
         CliCommand::UninstallContextMenu => {
             let _ = context_menu::uninstall();
+            return;
+        }
+        CliCommand::Play(video_path) => {
+            delegate_to_player(&video_path);
             return;
         }
         CliCommand::Extract(src) => {
@@ -130,5 +137,14 @@ fn main() {
                 .with_cfg(base_config(window, None, false))
                 .launch(App);
         }
+    }
+}
+
+fn delegate_to_player(video_path: &PathBuf) {
+    if let Ok(current) = std::env::current_exe()
+        && let Some(dir) = current.parent()
+    {
+        let player_exe = dir.join("otterswiss-player.exe");
+        let _ = Command::new(player_exe).arg(video_path).spawn();
     }
 }
