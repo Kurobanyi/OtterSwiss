@@ -1,4 +1,4 @@
-//! Motor de audio de alta fidelidad vía `libmpv` en modo headless (`vo=null`, `ao=wasapi`).
+//! Motor de audio de alta fidelidad vía `libmpv` en modo headless (`vo=null`, `idle=yes`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,7 +19,7 @@ pub struct AudioSnapshot {
     pub position_secs: f64,
     pub duration_secs: f64,
     pub volume: f64,
-    pub balance: f64, // -100.0 (izq) a +100.0 (der)
+    pub balance: f64,
     pub bitrate_kbps: u32,
     pub sample_rate_khz: f64,
     pub channels: u32,
@@ -30,6 +30,7 @@ pub struct AudioSnapshot {
     pub spectrum_peaks: [f32; 16],
     pub eq_enabled: bool,
     pub eq_gains: [f32; 10],
+    pub ended_seq: u64,
     pub should_close: bool,
 }
 
@@ -42,16 +43,17 @@ impl Default for AudioSnapshot {
             duration_secs: 0.0,
             volume: 100.0,
             balance: 0.0,
-            bitrate_kbps: 320,
+            bitrate_kbps: 0,
             sample_rate_khz: 44.1,
             channels: 2,
-            format_name: "MP3".to_string(),
+            format_name: "AUDIO".to_string(),
             title: "OtterSwiss Audio".to_string(),
             artist: "Listo".to_string(),
             spectrum_levels: [0.0; 16],
             spectrum_peaks: [0.0; 16],
             eq_enabled: true,
             eq_gains: [0.0; 10],
+            ended_seq: 0,
             should_close: false,
         }
     }
@@ -69,23 +71,26 @@ pub enum AudioAction {
     Shutdown,
 }
 
-#[derive(Clone)]
-pub struct AudioEngineBridge {
-    pub action_tx: Sender<AudioAction>,
+struct AudioEngineInner {
+    action_tx: Sender<AudioAction>,
     stop_flag: Arc<AtomicBool>,
-    worker: Arc<Mutex<Option<JoinHandle<()>>>>,
+    worker: Option<JoinHandle<()>>,
 }
 
-impl Drop for AudioEngineBridge {
+impl Drop for AudioEngineInner {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
         let _ = self.action_tx.send(AudioAction::Shutdown);
-        if let Ok(mut lock) = self.worker.lock()
-            && let Some(w) = lock.take()
-        {
+        if let Some(w) = self.worker.take() {
             let _ = w.join();
         }
     }
+}
+
+#[derive(Clone)]
+pub struct AudioEngineBridge {
+    pub action_tx: Sender<AudioAction>,
+    _inner: Arc<AudioEngineInner>,
 }
 
 pub fn spawn_audio_engine(snap: Arc<Mutex<AudioSnapshot>>) -> Result<AudioEngineBridge, String> {
@@ -94,19 +99,26 @@ pub fn spawn_audio_engine(snap: Arc<Mutex<AudioSnapshot>>) -> Result<AudioEngine
     let stop_thread = Arc::clone(&stop_flag);
 
     let worker = std::thread::spawn(move || {
-        let Ok(lib) = MpvLibrary::load_from_app_dir() else {
-            return;
+        let lib = match MpvLibrary::load_from_app_dir() {
+            Ok(l) => l,
+            Err(e) => {
+                publish_error(&snap, &e);
+                return;
+            }
         };
-        let Ok(mpv) = lib.create_with_options(&[
+        let mpv = match lib.create_with_options(&[
             ("vo", "null"),
             ("vid", "no"),
-            ("ao", "wasapi"),
+            ("idle", "yes"),
             ("ytdl", "no"),
             ("load-scripts", "no"),
-            ("audio-pitch-correction", "yes"),
             ("volume", "100"),
-        ]) else {
-            return;
+        ]) {
+            Ok(m) => m,
+            Err(e) => {
+                publish_error(&snap, &e);
+                return;
+            }
         };
 
         let mut rt = AudioRuntime {
@@ -115,21 +127,32 @@ pub fn spawn_audio_engine(snap: Arc<Mutex<AudioSnapshot>>) -> Result<AudioEngine
             snap,
             state: AudioSnapshot::default(),
             sim_phase: 0.0,
-            pending_track: None,
+            manual_stop: false,
         };
 
-        let initial_eq = load_eq_profile();
-        rt.state.eq_gains = initial_eq;
-        rt.apply_eq_matrix();
-
+        rt.state.eq_gains = load_eq_profile();
+        rt.apply_audio_filters();
         rt.run_loop(&stop_thread);
+    });
+
+    let inner = Arc::new(AudioEngineInner {
+        action_tx: action_tx.clone(),
+        stop_flag,
+        worker: Some(worker),
     });
 
     Ok(AudioEngineBridge {
         action_tx,
-        stop_flag,
-        worker: Arc::new(Mutex::new(Some(worker))),
+        _inner: inner,
     })
+}
+
+fn publish_error(snap: &Arc<Mutex<AudioSnapshot>>, msg: &str) {
+    if let Ok(mut g) = snap.lock() {
+        g.artist = "ERROR".to_string();
+        g.title = msg.to_string();
+        g.stopped = true;
+    }
 }
 
 struct AudioRuntime {
@@ -138,7 +161,7 @@ struct AudioRuntime {
     snap: Arc<Mutex<AudioSnapshot>>,
     state: AudioSnapshot,
     sim_phase: f32,
-    pending_track: Option<PathBuf>,
+    manual_stop: bool,
 }
 
 impl AudioRuntime {
@@ -148,36 +171,30 @@ impl AudioRuntime {
                 break;
             }
 
-            if let Some(path) = self.pending_track.take() {
-                let s = path.to_string_lossy().into_owned();
-                if self.mpv.command(&["loadfile", &s]).is_ok() {
-                    self.state.stopped = false;
-                    self.state.paused = false;
-                    let item = TrackItem::from_path(&path);
-                    self.state.title = item.title;
-                    self.state.artist = item.artist;
-                } else {
-                    // Reintentar en el siguiente ciclo si libmpv aún estaba inicializando
-                    self.pending_track = Some(path);
-                }
-            }
-
             match self.mpv.wait_event(0.04) {
                 MpvEvent::Shutdown => {
                     self.state.should_close = true;
                     self.publish();
                     break;
                 }
-                MpvEvent::EndFile => {
+                MpvEvent::EndFile(err) => {
                     self.state.stopped = true;
                     self.state.position_secs = 0.0;
                     self.decay_spectrum();
+                    if let Some(msg) = err {
+                        self.state.artist = "ERROR MPV".to_string();
+                        self.state.title = msg;
+                    } else if !self.manual_stop {
+                        self.state.ended_seq = self.state.ended_seq.wrapping_add(1);
+                    }
+                    self.manual_stop = false;
                     self.publish();
                 }
                 MpvEvent::FileLoaded => {
                     self.state.stopped = false;
                     self.state.paused = false;
                     self.refresh_track_metadata();
+                    self.publish();
                 }
                 _ => {
                     self.poll_playback_metrics();
@@ -189,24 +206,14 @@ impl AudioRuntime {
     fn drain_actions(&mut self) -> bool {
         while let Ok(act) = self.action_rx.try_recv() {
             match act {
-                AudioAction::PlayTrack(path) => {
-                    let s = path.to_string_lossy().into_owned();
-                    if self.mpv.command(&["loadfile", &s]).is_ok() {
-                        self.state.stopped = false;
-                        self.state.paused = false;
-                        let item = TrackItem::from_path(&path);
-                        self.state.title = item.title;
-                        self.state.artist = item.artist;
-                    } else {
-                        self.pending_track = Some(path);
-                    }
-                }
+                AudioAction::PlayTrack(path) => self.load_track(&path),
                 AudioAction::TogglePause => {
                     if !self.state.stopped {
                         let _ = self.mpv.command(&["cycle", "pause"]);
                     }
                 }
                 AudioAction::Stop => {
+                    self.manual_stop = true;
                     let _ = self.mpv.command(&["stop"]);
                     self.state.stopped = true;
                     self.state.position_secs = 0.0;
@@ -224,17 +231,16 @@ impl AudioRuntime {
                     self.state.volume = clamped;
                 }
                 AudioAction::SetBalance(bal) => {
-                    let clamped = bal.clamp(-100.0, 100.0);
-                    self.state.balance = clamped;
-                    self.apply_pan_balance(clamped);
+                    self.state.balance = bal.clamp(-100.0, 100.0);
+                    self.apply_audio_filters();
                 }
                 AudioAction::SetEqBands(gains) => {
                     self.state.eq_gains = gains;
-                    self.apply_eq_matrix();
+                    self.apply_audio_filters();
                 }
                 AudioAction::ToggleEq(enabled) => {
                     self.state.eq_enabled = enabled;
-                    self.apply_eq_matrix();
+                    self.apply_audio_filters();
                 }
                 AudioAction::Shutdown => return true,
             }
@@ -242,35 +248,59 @@ impl AudioRuntime {
         false
     }
 
-    fn apply_pan_balance(&self, balance: f64) {
-        let norm = balance / 100.0;
-        let left_gain = if norm > 0.0 { 1.0 - norm } else { 1.0 };
-        let right_gain = if norm < 0.0 { 1.0 + norm } else { 1.0 };
-        let pan_str = format!("pan=stereo|c0={left_gain:.2}*c0|c1={right_gain:.2}*c1");
-        let _ = self.mpv.set_property_string("af-del", "@audio_pan");
-        let _ = self
-            .mpv
-            .command(&["af", "add", &format!("@audio_pan:{pan_str}")]);
+    fn load_track(&mut self, path: &std::path::Path) {
+        self.manual_stop = true;
+        let s = path.to_string_lossy().into_owned();
+        let item = TrackItem::from_path(path);
+        match self.mpv.command(&["loadfile", &s]) {
+            Ok(()) => {
+                self.manual_stop = false;
+                self.state.stopped = false;
+                self.state.paused = false;
+                self.state.position_secs = 0.0;
+                self.state.duration_secs = 0.0;
+                self.state.bitrate_kbps = 0;
+                self.state.title = item.title;
+                self.state.artist = item.artist;
+                self.state.format_name = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_uppercase)
+                    .unwrap_or_else(|| "AUDIO".to_string());
+            }
+            Err(e) => {
+                self.state.stopped = true;
+                self.state.artist = "ERROR".to_string();
+                self.state.title = e;
+            }
+        }
+        self.publish();
     }
 
-    fn apply_eq_matrix(&self) {
-        if !self.state.eq_enabled || self.state.eq_gains.iter().all(|&g| g.abs() < 0.05) {
-            let _ = self.mpv.set_property_string("af-del", "@audio_eq");
-            return;
-        }
-        let mut af = String::new();
-        for (idx, (&freq, &gain)) in EQ_FREQS.iter().zip(self.state.eq_gains.iter()).enumerate() {
-            if idx > 0 {
-                af.push(',');
+    fn apply_audio_filters(&self) {
+        let mut filters: Vec<String> = Vec::new();
+
+        if self.state.eq_enabled && self.state.eq_gains.iter().any(|&g| g.abs() >= 0.05) {
+            for (&freq, &gain) in EQ_FREQS.iter().zip(self.state.eq_gains.iter()) {
+                let g = gain.clamp(-12.0, 12.0);
+                filters.push(format!(
+                    "equalizer=f={freq}:width_type=q:width=1.41:g={g:.1}"
+                ));
             }
-            let g = gain.clamp(-12.0, 12.0);
-            af.push_str(&format!(
-                "equalizer=f={freq}:width_type=q:width=1.41:g={g:.1}"
+            filters.push("alimiter=limit=0.95".to_string());
+        }
+
+        if self.state.balance.abs() >= 1.0 {
+            let norm = self.state.balance / 100.0;
+            let left_gain = if norm > 0.0 { 1.0 - norm } else { 1.0 };
+            let right_gain = if norm < 0.0 { 1.0 + norm } else { 1.0 };
+            filters.push(format!(
+                "pan=stereo|c0={left_gain:.2}*c0|c1={right_gain:.2}*c1"
             ));
         }
-        af.push_str(",alimiter=limit=0.95");
-        let _ = self.mpv.set_property_string("af-del", "@audio_eq");
-        let _ = self.mpv.command(&["af", "add", &format!("@audio_eq:{af}")]);
+
+        let af = filters.join(",");
+        let _ = self.mpv.set_property_string("af", &af);
     }
 
     fn refresh_track_metadata(&mut self) {
@@ -312,7 +342,9 @@ impl AudioRuntime {
         {
             self.state.channels = ch;
         }
-        if let Some(fmt) = self.mpv.get_property_string("file-format") {
+        if let Some(fmt) = self.mpv.get_property_string("file-format")
+            && !fmt.is_empty()
+        {
             self.state.format_name = fmt.to_uppercase();
         }
     }
@@ -327,6 +359,10 @@ impl AudioRuntime {
         }
         if let Some(paused) = self.mpv.get_property_string("pause") {
             self.state.paused = paused == "yes";
+        }
+        if !self.state.stopped && (self.state.duration_secs <= 0.0 || self.state.bitrate_kbps == 0)
+        {
+            self.refresh_track_metadata();
         }
 
         if !self.state.stopped && !self.state.paused {

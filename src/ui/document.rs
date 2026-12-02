@@ -235,34 +235,45 @@ const PLAYER_CSS: &str = r#"
 "#;
 
 const AUDIO_RETRO_CSS: &str = r#"
+.retro-audio-shell,
+.retro-audio-shell * {
+    box-sizing: border-box;
+}
 .retro-audio-shell {
     display: flex;
     flex-direction: column;
     width: 100vw;
     height: 100vh;
-    box-sizing: border-box;
     background: #0f1012;
     color: #e5e5e5;
     user-select: none;
     overflow: hidden;
     border: 1px solid #2d3036;
-    border-radius: var(--radius-lg);
 }
 .retro-titlebar {
     height: 34px;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     background: linear-gradient(180deg, #262930 0%, #1a1c21 100%);
     border-bottom: 1px solid #000;
-    padding: 0 10px;
+    padding: 0 8px 0 10px;
 }
-.retro-brand { display: flex; align-items: center; gap: 8px; cursor: move; }
-.retro-brand-icon { width: 18px; height: 18px; }
+.retro-brand {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: move;
+    min-width: 0;
+}
+.retro-brand-icon { width: 18px; height: 18px; flex-shrink: 0; }
 .retro-brand-text { font-size: 11px; font-weight: 700; color: #ffb000; letter-spacing: 0.5px; }
 
 /* Display Ámbar Cálido Retro */
 .amber-display {
+    flex-shrink: 0;
     margin: 8px 10px 6px;
     padding: 8px 10px;
     background: #140e00;
@@ -272,6 +283,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     display: flex;
     flex-direction: column;
     gap: 6px;
+    overflow: hidden;
 }
 .amber-marquee-box {
     height: 20px;
@@ -289,7 +301,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-weight: 700;
     color: #ffb000;
     text-shadow: 0 0 6px rgba(255, 176, 0, 0.65);
-    animation: marquee-scroll 18s linear infinite;
+    animation: marquee-scroll 16s linear infinite;
 }
 @keyframes marquee-scroll {
     0% { transform: translateX(100%); }
@@ -298,26 +310,34 @@ const AUDIO_RETRO_CSS: &str = r#"
 
 .amber-metrics-grid {
     display: grid;
-    grid-template-columns: 88px 1fr 100px;
+    grid-template-columns: 78px minmax(0, 1fr) 74px;
     align-items: center;
     gap: 8px;
+    width: 100%;
 }
 .amber-clock {
     font-family: var(--font-mono);
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 800;
     color: #ffb000;
     line-height: 1;
     text-shadow: 0 0 8px rgba(255, 176, 0, 0.75);
     letter-spacing: 1px;
 }
-.amber-status-lbl { font-size: 9px; font-weight: 700; color: #cc8800; letter-spacing: 0.5px; }
+.amber-status-lbl {
+    font-size: 9px;
+    font-weight: 700;
+    color: #cc8800;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
 
 .amber-spec-tags {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 2px;
+    min-width: 0;
 }
 .amber-spec-badge {
     font-family: var(--font-mono);
@@ -327,12 +347,12 @@ const AUDIO_RETRO_CSS: &str = r#"
     background: rgba(255, 176, 0, 0.12);
     padding: 1px 4px;
     border-radius: 2px;
+    white-space: nowrap;
 }
 
-/* Analizador de Espectro Ámbar Cálido (SVG) */
 .amber-spectrum-svg {
     width: 100%;
-    height: 38px;
+    height: 40px;
     display: block;
 }
 .spectrum-bar { fill: #ffb000; opacity: 0.88; }
@@ -340,6 +360,7 @@ const AUDIO_RETRO_CSS: &str = r#"
 
 /* Deck de Controles Clásicos */
 .retro-deck {
+    flex-shrink: 0;
     padding: 4px 10px 8px;
     display: flex;
     flex-direction: column;
@@ -351,8 +372,9 @@ const AUDIO_RETRO_CSS: &str = r#"
     gap: 8px;
 }
 .retro-slider {
-    flex: 1;
+    width: 100%;
     height: 5px;
+    margin: 0;
     accent-color: #ffb000;
     cursor: pointer;
 }
@@ -361,16 +383,18 @@ const AUDIO_RETRO_CSS: &str = r#"
     align-items: center;
     justify-content: space-between;
     gap: 6px;
+    width: 100%;
 }
 .retro-transport {
     display: flex;
     align-items: center;
     gap: 4px;
+    flex-shrink: 0;
 }
 .retro-btn {
     height: 26px;
-    min-width: 30px;
-    padding: 0 8px;
+    min-width: 28px;
+    padding: 0 7px;
     font-size: 11px;
     font-weight: 700;
     background: linear-gradient(180deg, #323640 0%, #1f2228 100%);
@@ -378,6 +402,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     color: #ddd;
     border-radius: 3px;
     cursor: pointer;
+    flex-shrink: 0;
 }
 .retro-btn:active { background: #15171b; border-color: #ffb000; color: #ffb000; }
 .retro-btn[data-active="true"] { background: #261d08; border-color: #ffb000; color: #ffb000; }
@@ -386,6 +411,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
 }
 .retro-dial-group {
     display: flex;
@@ -395,12 +421,12 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-weight: 700;
     color: #aaa;
 }
-.dial-range { width: 48px; accent-color: #ffb000; }
+.dial-range { width: 46px; margin: 0; accent-color: #ffb000; cursor: pointer; }
 
 /* Drawers acoplables de EQ y Playlist */
 .retro-drawer {
     flex: 1;
-    min-height: 0;
+    min-height: 110px;
     margin: 0 10px 8px;
     background: #14161a;
     border: 1px solid #282b33;
@@ -409,9 +435,11 @@ const AUDIO_RETRO_CSS: &str = r#"
     display: flex;
     flex-direction: column;
     gap: 6px;
+    overflow: hidden;
 }
 .retro-playlist-items {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -424,6 +452,9 @@ const AUDIO_RETRO_CSS: &str = r#"
     justify-content: space-between;
     border-radius: 2px;
     cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .playlist-row:hover { background: #22262e; }
 .playlist-row[data-active="true"] { background: #261d08; color: #ffb000; font-weight: 700; }

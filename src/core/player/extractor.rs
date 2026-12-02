@@ -314,7 +314,8 @@ fn extract_with_mpv_pcm(
 
     while !cancel.load(Ordering::Relaxed) {
         match mpv.wait_event(0.2) {
-            MpvEvent::EndFile | MpvEvent::Shutdown => return Ok(()),
+            MpvEvent::EndFile(Some(e)) => return Err(e),
+            MpvEvent::EndFile(None) | MpvEvent::Shutdown => return Ok(()),
             _ => {}
         }
     }

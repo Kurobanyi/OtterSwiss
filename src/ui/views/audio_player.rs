@@ -1,9 +1,10 @@
 //! Vista retro inspirada en Winamp con pantalla ámbar cálido, espectro SVG y drawers acoplables.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use dioxus::desktop::use_window;
+use dioxus::desktop::{DesktopContext, LogicalSize, use_window};
 use dioxus::prelude::*;
 
 use crate::core::audio::engine::{AudioAction, AudioSnapshot, spawn_audio_engine};
@@ -11,12 +12,23 @@ use crate::core::audio::playlist::{load_playlist_cache, save_playlist_cache};
 
 #[derive(Debug, Clone)]
 pub struct AudioLaunchContext {
-    pub initial_file: Option<std::path::PathBuf>,
+    pub initial_file: Option<PathBuf>,
+    pub arg_error: Option<String>,
 }
 
 const EQ_BANDS: [&str; 10] = [
     "31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
 ];
+
+fn sync_window_height(desktop: &DesktopContext, eq_open: bool, pl_open: bool) {
+    let h = match (eq_open, pl_open) {
+        (false, false) => 226.0,
+        (true, false) => 388.0,
+        (false, true) => 408.0,
+        (true, true) => 560.0,
+    };
+    desktop.set_inner_size(LogicalSize::new(540.0, h));
+}
 
 #[component]
 pub fn AudioPlayerView() -> Element {
@@ -33,26 +45,40 @@ pub fn AudioPlayerView() -> Element {
     let playlist = use_signal(|| {
         let mut pl = load_playlist_cache();
         if let Some(ref init) = ctx.initial_file {
-            pl.add_path(init);
+            pl.add_and_select(init);
+            save_playlist_cache(&pl);
         }
         pl
     });
 
-    let snap_arc = use_hook(|| Arc::new(Mutex::new(AudioSnapshot::default())));
+    let initial_error = ctx.arg_error.clone();
+    let snap_arc = use_hook(|| {
+        let mut def = AudioSnapshot::default();
+        if let Some(err) = initial_error {
+            def.artist = "AVISO".to_string();
+            def.title = err;
+        }
+        Arc::new(Mutex::new(def))
+    });
     let mut ui_snap = use_signal(AudioSnapshot::default);
 
     let mut show_eq = use_signal(|| false);
     let mut show_playlist = use_signal(|| false);
+    let mut last_ended_seq = use_signal(|| 0u64);
 
     let bridge = use_hook(|| {
         let snap_ref = Arc::clone(&snap_arc);
         spawn_audio_engine(snap_ref).ok()
     });
 
-    let initial_track = playlist
-        .read()
-        .current_idx
-        .and_then(|idx| playlist.read().tracks.get(idx).map(|t| t.path.clone()));
+    let initial_track = if ctx.initial_file.is_some() {
+        playlist
+            .read()
+            .current_idx
+            .and_then(|idx| playlist.read().tracks.get(idx).map(|t| t.path.clone()))
+    } else {
+        None
+    };
 
     let bridge_init = bridge.clone();
     use_hook(move || {
@@ -65,9 +91,12 @@ pub fn AudioPlayerView() -> Element {
 
     let snap_poll = Arc::clone(&snap_arc);
     let desktop_poll = desktop.clone();
+    let bridge_poll = bridge.clone();
+    let mut pl_poll = playlist;
     use_future(move || {
         let snap_poll = Arc::clone(&snap_poll);
         let desktop_poll = desktop_poll.clone();
+        let bridge_poll = bridge_poll.clone();
         async move {
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -76,6 +105,21 @@ pub fn AudioPlayerView() -> Element {
                     if s.should_close {
                         desktop_poll.close();
                         break;
+                    }
+                    if s.ended_seq != *last_ended_seq.peek() {
+                        last_ended_seq.set(s.ended_seq);
+                        let next_opt = pl_poll.read().next_index();
+                        if let Some(next_idx) = next_opt {
+                            pl_poll.write().current_idx = Some(next_idx);
+                            let next_path =
+                                pl_poll.read().tracks.get(next_idx).map(|t| t.path.clone());
+                            if let Some(p) = next_path
+                                && let Some(ref b) = bridge_poll
+                            {
+                                let _ = b.action_tx.send(AudioAction::PlayTrack(p));
+                            }
+                            save_playlist_cache(&pl_poll.peek());
+                        }
                     }
                     ui_snap.set(s);
                 }
@@ -97,8 +141,19 @@ pub fn AudioPlayerView() -> Element {
         "REPRODUCIENDO"
     };
     let full_title = format!("{} — {}", snap.artist, snap.title);
+    let bitrate_txt = if snap.bitrate_kbps > 0 {
+        format!("{} KBPS", snap.bitrate_kbps)
+    } else {
+        "--- KBPS".to_string()
+    };
 
-    let (win_drag, win_min, win_close) = (desktop.clone(), desktop.clone(), desktop);
+    let (win_drag, win_min, win_close, win_eq, win_pl) = (
+        desktop.clone(),
+        desktop.clone(),
+        desktop.clone(),
+        desktop.clone(),
+        desktop,
+    );
 
     let send_act = {
         let br = bridge.as_ref().map(|b| b.action_tx.clone());
@@ -109,12 +164,20 @@ pub fn AudioPlayerView() -> Element {
         }
     };
 
-    let sa_pause = send_act.clone();
+    let sa_play_or_pause = send_act.clone();
     let sa_stop = send_act.clone();
     let sa_seek = send_act.clone();
     let sa_vol = send_act.clone();
     let sa_bal = send_act.clone();
     let sa_eq_toggle = send_act.clone();
+    let sa_prev = send_act.clone();
+    let sa_next = send_act.clone();
+    let sa_open = send_act.clone();
+
+    let pl_state = playlist.read();
+    let shuffle_active = if pl_state.shuffle { "true" } else { "false" };
+    let repeat_active = if pl_state.repeat { "true" } else { "false" };
+    drop(pl_state);
 
     rsx! {
         div { class: "retro-audio-shell",
@@ -184,7 +247,7 @@ pub fn AudioPlayerView() -> Element {
                     }
 
                     div { class: "amber-spec-tags",
-                        span { class: "amber-spec-badge", "{snap.bitrate_kbps} KBPS" }
+                        span { class: "amber-spec-badge", "{bitrate_txt}" }
                         span { class: "amber-spec-badge", "{snap.sample_rate_khz:.1} KHZ" }
                         span { class: "amber-spec-badge", if snap.channels > 1 { "STEREO" } else { "MONO" } }
                         span { class: "amber-spec-badge", "{snap.format_name}" }
@@ -215,19 +278,16 @@ pub fn AudioPlayerView() -> Element {
                         button {
                             class: "retro-btn",
                             title: "Anterior",
-                            onclick: {
-                                let pl = playlist;
-                                let act_next = send_act.clone();
-                                move |_| {
-                                    let mut mut_pl = pl;
-                                    let prev_opt = mut_pl.read().prev_index();
-                                    if let Some(prev) = prev_opt {
-                                        mut_pl.write().current_idx = Some(prev);
-                                        if let Some(t) = mut_pl.read().tracks.get(prev) {
-                                            act_next(AudioAction::PlayTrack(t.path.clone()));
-                                        }
-                                        save_playlist_cache(&mut_pl.peek());
+                            onclick: move |_| {
+                                let mut mut_pl = playlist;
+                                let prev_opt = mut_pl.read().prev_index();
+                                if let Some(prev) = prev_opt {
+                                    mut_pl.write().current_idx = Some(prev);
+                                    let p = mut_pl.read().tracks.get(prev).map(|t| t.path.clone());
+                                    if let Some(path) = p {
+                                        sa_prev(AudioAction::PlayTrack(path));
                                     }
+                                    save_playlist_cache(&mut_pl.peek());
                                 }
                             },
                             "|◀"
@@ -235,7 +295,32 @@ pub fn AudioPlayerView() -> Element {
                         button {
                             class: "retro-btn",
                             title: "Play / Pausa",
-                            onclick: move |_| sa_pause(AudioAction::TogglePause),
+                            onclick: move |_| {
+                                if snap.stopped {
+                                    let mut mut_pl = playlist;
+                                    let idx = mut_pl.read().current_idx.or_else(|| {
+                                        if mut_pl.read().tracks.is_empty() { None } else { Some(0) }
+                                    });
+                                    if let Some(i) = idx {
+                                        let p = mut_pl.read().tracks.get(i).map(|t| t.path.clone());
+                                        if let Some(path) = p {
+                                            mut_pl.write().current_idx = Some(i);
+                                            sa_play_or_pause(AudioAction::PlayTrack(path));
+                                            return;
+                                        }
+                                    }
+                                    if let Some(file) = rfd::FileDialog::new()
+                                        .add_filter("Audio", &["mp3", "flac", "wav", "aac", "ogg", "wma", "m4a", "opus"])
+                                        .pick_file()
+                                    {
+                                        mut_pl.write().add_and_select(&file);
+                                        sa_play_or_pause(AudioAction::PlayTrack(file));
+                                        save_playlist_cache(&mut_pl.peek());
+                                    }
+                                } else {
+                                    sa_play_or_pause(AudioAction::TogglePause);
+                                }
+                            },
                             if snap.paused || snap.stopped { "▶" } else { "❚❚" }
                         }
                         button {
@@ -247,42 +332,32 @@ pub fn AudioPlayerView() -> Element {
                         button {
                             class: "retro-btn",
                             title: "Siguiente",
-                            onclick: {
-                                let pl = playlist;
-                                let act_next = send_act.clone();
-                                move |_| {
-                                    let mut mut_pl = pl;
-                                    let next_opt = mut_pl.read().next_index();
-                                    if let Some(next) = next_opt {
-                                        mut_pl.write().current_idx = Some(next);
-                                        if let Some(t) = mut_pl.read().tracks.get(next) {
-                                            act_next(AudioAction::PlayTrack(t.path.clone()));
-                                        }
-                                        save_playlist_cache(&mut_pl.peek());
+                            onclick: move |_| {
+                                let mut mut_pl = playlist;
+                                let next_opt = mut_pl.read().next_index();
+                                if let Some(next) = next_opt {
+                                    mut_pl.write().current_idx = Some(next);
+                                    let p = mut_pl.read().tracks.get(next).map(|t| t.path.clone());
+                                    if let Some(path) = p {
+                                        sa_next(AudioAction::PlayTrack(path));
                                     }
+                                    save_playlist_cache(&mut_pl.peek());
                                 }
                             },
                             "▶|"
                         }
                         button {
                             class: "retro-btn",
-                            title: "Abrir archivo...",
-                            onclick: {
-                                let pl = playlist;
-                                let act_play = send_act;
-                                move |_| {
-                                    if let Some(file) = rfd::FileDialog::new()
-                                        .add_filter("Audio", &["mp3", "flac", "wav", "aac", "ogg", "wma", "m4a", "opus"])
-                                        .pick_file()
-                                    {
-                                        let mut mut_pl = pl;
-                                        let path_buf = file;
-                                        mut_pl.write().add_path(&path_buf);
-                                        let idx = mut_pl.read().tracks.len().saturating_sub(1);
-                                        mut_pl.write().current_idx = Some(idx);
-                                        act_play(AudioAction::PlayTrack(path_buf));
-                                        save_playlist_cache(&mut_pl.peek());
-                                    }
+                            title: "Abrir archivo…",
+                            onclick: move |_| {
+                                if let Some(file) = rfd::FileDialog::new()
+                                    .add_filter("Audio", &["mp3", "flac", "wav", "aac", "ogg", "wma", "m4a", "opus"])
+                                    .pick_file()
+                                {
+                                    let mut mut_pl = playlist;
+                                    mut_pl.write().add_and_select(&file);
+                                    sa_open(AudioAction::PlayTrack(file));
+                                    save_playlist_cache(&mut_pl.peek());
                                 }
                             },
                             "⏏"
@@ -327,10 +402,35 @@ pub fn AudioPlayerView() -> Element {
                     div { class: "row",
                         button {
                             class: "retro-btn",
+                            title: "Aleatorio",
+                            "data-active": "{shuffle_active}",
+                            onclick: move |_| {
+                                let mut mut_pl = playlist;
+                                let next = !mut_pl.peek().shuffle;
+                                mut_pl.write().shuffle = next;
+                                save_playlist_cache(&mut_pl.peek());
+                            },
+                            "SHF"
+                        }
+                        button {
+                            class: "retro-btn",
+                            title: "Repetir",
+                            "data-active": "{repeat_active}",
+                            onclick: move |_| {
+                                let mut mut_pl = playlist;
+                                let next = !mut_pl.peek().repeat;
+                                mut_pl.write().repeat = next;
+                                save_playlist_cache(&mut_pl.peek());
+                            },
+                            "RPT"
+                        }
+                        button {
+                            class: "retro-btn",
                             "data-active": if *show_eq.read() { "true" } else { "false" },
                             onclick: move |_| {
                                 let next = !*show_eq.peek();
                                 show_eq.set(next);
+                                sync_window_height(&win_eq, next, *show_playlist.peek());
                             },
                             "EQ"
                         }
@@ -340,6 +440,7 @@ pub fn AudioPlayerView() -> Element {
                             onclick: move |_| {
                                 let next = !*show_playlist.peek();
                                 show_playlist.set(next);
+                                sync_window_height(&win_pl, *show_eq.peek(), next);
                             },
                             "PL"
                         }
@@ -396,17 +497,27 @@ pub fn AudioPlayerView() -> Element {
                 div { class: "retro-drawer",
                     div { class: "row-between",
                         span { class: "amber-status-lbl", "LISTA DE REPRODUCCIÓN ({playlist.read().tracks.len()} PISTAS)" }
-                        button {
-                            class: "retro-btn",
-                            onclick: {
-                                let pl = playlist;
-                                move |_| {
-                                    let mut mut_pl = pl;
+                        div { class: "row",
+                            button {
+                                class: "retro-btn",
+                                onclick: move |_| {
+                                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                                        let mut mut_pl = playlist;
+                                        mut_pl.write().add_and_select(&folder);
+                                        save_playlist_cache(&mut_pl.peek());
+                                    }
+                                },
+                                "+ CARPETA"
+                            }
+                            button {
+                                class: "retro-btn",
+                                onclick: move |_| {
+                                    let mut mut_pl = playlist;
                                     mut_pl.write().clear();
                                     save_playlist_cache(&mut_pl.peek());
-                                }
-                            },
-                            "LIMPIAR"
+                                },
+                                "LIMPIAR"
+                            }
                         }
                     }
                     div { class: "retro-playlist-items",
@@ -414,7 +525,6 @@ pub fn AudioPlayerView() -> Element {
                             {
                                 let is_active = playlist.read().current_idx == Some(idx);
                                 let sa_play_track = send_act.clone();
-                                let pl = playlist;
                                 let tr_path = track.path.clone();
                                 rsx! {
                                     div {
@@ -422,7 +532,7 @@ pub fn AudioPlayerView() -> Element {
                                         class: "playlist-row",
                                         "data-active": if is_active { "true" } else { "false" },
                                         onclick: move |_| {
-                                            let mut mut_pl = pl;
+                                            let mut mut_pl = playlist;
                                             mut_pl.write().current_idx = Some(idx);
                                             sa_play_track(AudioAction::PlayTrack(tr_path.clone()));
                                             save_playlist_cache(&mut_pl.peek());

@@ -15,19 +15,17 @@ use windows::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories,
 };
 
-fn validate_audio_path(raw: &OsStr) -> Option<PathBuf> {
+fn validate_audio_arg(raw: &OsStr) -> Result<PathBuf, String> {
     let lossy = raw.to_string_lossy();
     if lossy.is_empty() || lossy.contains("://") || lossy.starts_with('-') {
-        return None;
+        return Err("Ruta de audio inválida.".into());
     }
-    let Ok(abs) = std::path::absolute(Path::new(raw)) else {
-        return None;
-    };
-    if !abs.is_file() && !abs.is_dir() {
-        return None;
+    let abs = std::path::absolute(Path::new(raw)).map_err(|e| e.to_string())?;
+    if !abs.exists() {
+        return Err(format!("No existe: {}", abs.display()));
     }
     if abs.is_dir() {
-        return Some(abs);
+        return Ok(abs);
     }
     let ext = abs
         .extension()
@@ -36,9 +34,9 @@ fn validate_audio_path(raw: &OsStr) -> Option<PathBuf> {
         .unwrap_or_default();
 
     if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
-        Some(abs)
+        Ok(abs)
     } else {
-        None
+        Err(format!("Extensión .{ext} no soportada"))
     }
 }
 
@@ -48,9 +46,13 @@ fn main() {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     }
 
-    let initial_file = std::env::args_os()
-        .nth(1)
-        .and_then(|a| validate_audio_path(&a));
+    let (initial_file, arg_error) = match std::env::args_os().nth(1) {
+        Some(raw) => match validate_audio_arg(&raw) {
+            Ok(p) => (Some(p), None),
+            Err(e) => (None, Some(e)),
+        },
+        None => (None, None),
+    };
 
     let theme = Theme::load_persisted();
     let window_icon = icon_from_memory(include_bytes!("../../assets/brand/logo.png")).ok();
@@ -59,8 +61,8 @@ fn main() {
         .with_title("OtterSwiss Audio")
         .with_decorations(false)
         .with_window_icon(window_icon)
-        .with_inner_size(LogicalSize::new(490.0, 240.0))
-        .with_min_inner_size(LogicalSize::new(450.0, 210.0))
+        .with_inner_size(LogicalSize::new(540.0, 226.0))
+        .with_min_inner_size(LogicalSize::new(520.0, 220.0))
         .with_resizable(true);
 
     let config = Config::new()
@@ -73,6 +75,9 @@ fn main() {
 
     LaunchBuilder::desktop()
         .with_cfg(config)
-        .with_context(AudioLaunchContext { initial_file })
+        .with_context(AudioLaunchContext {
+            initial_file,
+            arg_error,
+        })
         .launch(AudioPlayerView);
 }

@@ -19,6 +19,7 @@ const MPV_EVENT_END_FILE: c_int = 7;
 const MPV_EVENT_FILE_LOADED: c_int = 8;
 const MPV_EVENT_IDLE: c_int = 11;
 const MPV_EVENT_CLIENT_MESSAGE: c_int = 16;
+const MPV_END_FILE_REASON_ERROR: c_int = 4;
 
 type FnMpvCreate = unsafe extern "C" fn() -> *mut c_void;
 type FnMpvInitialize = unsafe extern "C" fn(*mut c_void) -> c_int;
@@ -42,6 +43,12 @@ struct RawMpvEvent {
 }
 
 #[repr(C)]
+struct RawMpvEventEndFile {
+    reason: c_int,
+    error: c_int,
+}
+
+#[repr(C)]
 struct RawMpvClientMessage {
     num_args: c_int,
     args: *const *const c_char,
@@ -51,7 +58,7 @@ struct RawMpvClientMessage {
 pub enum MpvEvent {
     None,
     Shutdown,
-    EndFile,
+    EndFile(Option<String>),
     FileLoaded,
     Idle,
     ClientMessage(Vec<String>),
@@ -237,11 +244,24 @@ impl MpvHandle {
         match ev.event_id {
             MPV_EVENT_NONE => MpvEvent::None,
             MPV_EVENT_SHUTDOWN => MpvEvent::Shutdown,
-            MPV_EVENT_END_FILE => MpvEvent::EndFile,
+            MPV_EVENT_END_FILE => MpvEvent::EndFile(self.read_end_file_error(ev.data)),
             MPV_EVENT_FILE_LOADED => MpvEvent::FileLoaded,
             MPV_EVENT_IDLE => MpvEvent::Idle,
             MPV_EVENT_CLIENT_MESSAGE => MpvEvent::ClientMessage(read_client_message(ev.data)),
             other => MpvEvent::Other(other),
+        }
+    }
+
+    fn read_end_file_error(&self, data: *mut c_void) -> Option<String> {
+        if data.is_null() {
+            return None;
+        }
+        // SAFETY: en `MPV_EVENT_END_FILE`, `data` apunta a `mpv_event_end_file`.
+        let info = unsafe { &*(data.cast::<RawMpvEventEndFile>()) };
+        if info.reason == MPV_END_FILE_REASON_ERROR && info.error < 0 {
+            Some(self.format_error(info.error))
+        } else {
+            None
         }
     }
 

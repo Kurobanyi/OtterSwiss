@@ -1,4 +1,4 @@
-//! Gestión de la lista de reproducción retro (M3U / ordenación / barajado / persistencia).
+//! Gestión de la lista de reproducción retro (ordenación / barajado / persistencia).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ impl TrackItem {
 
         let (artist, title) = match stem.split_once(" - ") {
             Some((a, t)) => (a.trim().to_string(), t.trim().to_string()),
-            None => (String::new(), stem),
+            None => ("OtterSwiss".to_string(), stem),
         };
 
         Self {
@@ -45,25 +45,40 @@ pub struct PlaylistState {
 }
 
 impl PlaylistState {
-    pub fn add_path(&mut self, path: &Path) {
+    /// Añade un archivo o carpeta de audio y devuelve el índice de la primera pista lista para sonar.
+    pub fn add_and_select(&mut self, path: &Path) -> Option<usize> {
         if path.is_file() && is_supported_audio(path) {
-            self.tracks.push(TrackItem::from_path(path));
-            if self.current_idx.is_none() {
-                self.current_idx = Some(0);
+            if let Some(existing) = self.tracks.iter().position(|t| t.path == path) {
+                self.current_idx = Some(existing);
+                return Some(existing);
             }
-        } else if path.is_dir() {
+            self.tracks.push(TrackItem::from_path(path));
+            let idx = self.tracks.len().saturating_sub(1);
+            self.current_idx = Some(idx);
+            return Some(idx);
+        }
+
+        if path.is_dir() {
+            let first_new = self.tracks.len();
             if let Ok(entries) = fs::read_dir(path) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    if p.is_file() && is_supported_audio(&p) {
+                let mut paths: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_file() && is_supported_audio(p))
+                    .collect();
+                paths.sort();
+                for p in paths {
+                    if !self.tracks.iter().any(|t| t.path == p) {
                         self.tracks.push(TrackItem::from_path(&p));
                     }
                 }
             }
-            if self.current_idx.is_none() && !self.tracks.is_empty() {
-                self.current_idx = Some(0);
+            if first_new < self.tracks.len() {
+                self.current_idx = Some(first_new);
+                return Some(first_new);
             }
         }
+        self.current_idx
     }
 
     pub fn next_index(&self) -> Option<usize> {
@@ -72,8 +87,8 @@ impl PlaylistState {
         }
         let cur = self.current_idx.unwrap_or(0);
         if self.shuffle {
-            let next = (cur + 3) % self.tracks.len();
-            Some(next)
+            let step = if self.tracks.len() > 2 { 3 } else { 1 };
+            Some((cur + step) % self.tracks.len())
         } else if cur + 1 < self.tracks.len() {
             Some(cur + 1)
         } else if self.repeat {
@@ -89,12 +104,8 @@ impl PlaylistState {
         }
         let cur = self.current_idx.unwrap_or(0);
         if self.shuffle {
-            let prev = if cur >= 3 {
-                cur - 3
-            } else {
-                self.tracks.len().saturating_sub(1)
-            };
-            Some(prev)
+            let step = if self.tracks.len() > 2 { 3 } else { 1 };
+            Some((cur + self.tracks.len() - (step % self.tracks.len())) % self.tracks.len())
         } else if cur > 0 {
             Some(cur - 1)
         } else if self.repeat {
@@ -139,7 +150,14 @@ pub fn load_playlist_cache() -> PlaylistState {
     let Ok(bytes) = fs::read(&path) else {
         return PlaylistState::default();
     };
-    serde_json::from_slice::<PlaylistState>(&bytes).unwrap_or_default()
+    let mut state = serde_json::from_slice::<PlaylistState>(&bytes).unwrap_or_default();
+    state.tracks.retain(|t| t.path.is_file());
+    if let Some(cur) = state.current_idx
+        && cur >= state.tracks.len()
+    {
+        state.current_idx = state.tracks.len().checked_sub(1);
+    }
+    state
 }
 
 pub fn save_playlist_cache(state: &PlaylistState) {
