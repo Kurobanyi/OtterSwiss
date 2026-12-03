@@ -1,5 +1,15 @@
 # Changelog — OtterSwiss
 
+## [6.3.1] — 2026-12-02
+
+### Correcciones
+- **Archivador (`src/core/archive/staging.rs`, `src/core/security/acl.rs`):**
+  - Corregido el fallo de extracción desde el menú contextual de Windows (error `0x8007051B`, `ERROR_INVALID_OWNER`): el proceso sin elevar no puede asignar «Administradores» como dueño de la carpeta temporal. Sin elevación el staging es ahora una carpeta normal del usuario; con elevación sigue siendo solo para administradores.
+  - Si `create_admin_only_dir` falla por falta de elevación, el error se muestra como «se requieren privilegios de administrador» en lugar de «descarga o firma no confiable».
+- **Calidad y CI:** formato (`cargo fmt`) corregido en `acl.rs`.
+
+---
+
 ## [6.3.0] — 2026-12-02
 
 ### Novedades
