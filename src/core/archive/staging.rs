@@ -1,14 +1,21 @@
-//! Carpeta temporal solo para administradores donde se extrae antes de mover al destino, y Mark-of-the-Web.
+//! Carpeta temporal donde se extrae antes de mover al destino, y Mark-of-the-Web. Con proceso elevado es
+//! solo para administradores; sin elevar (menú contextual) es una carpeta normal del usuario.
 
 use std::path::{Path, PathBuf};
 
 use super::paths::MAX_ARCHIVE_DEPTH;
 use crate::core::error::{CoreError, CoreResult};
+use crate::core::platform::elevation::is_elevated;
 use crate::core::platform::safe_fs::{delete_tree_verified, write_zone_identifier_raw};
 use crate::core::security::acl::{create_admin_only_dir, reset_to_inherited_acl};
 
-/// Crea el staging **solo para administradores**: durante la extracción (que corre elevada) ningún proceso
-/// del usuario puede cambiar una subcarpeta por una junction para redirigir escrituras (SEC-08).
+/// Crea el staging junto al destino.
+///
+/// - **Proceso elevado:** carpeta **solo para administradores**. Durante la extracción ningún proceso del usuario
+///   puede cambiar una subcarpeta por una junction para redirigir escrituras con privilegios (SEC-08).
+/// - **Proceso sin elevar** (por ejemplo, el menú contextual): carpeta normal con los permisos heredados. No hay
+///   privilegio que proteger, porque una junction solo daría acceso a lo que el propio usuario ya puede escribir. Además
+///   Windows no deja asignar «Administradores» como dueño con un token sin elevar (error 1307, `ERROR_INVALID_OWNER`).
 pub(super) fn create_staging_dir(dest_dir: &Path) -> CoreResult<(&Path, PathBuf)> {
     let parent = dest_dir
         .parent()
@@ -19,7 +26,20 @@ pub(super) fn create_staging_dir(dest_dir: &Path) -> CoreResult<(&Path, PathBuf)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let tmp_dir = parent.join(format!(".extract.{}.{}.tmp", pid, nonce));
-    create_admin_only_dir(&tmp_dir)?;
+
+    if is_elevated()? {
+        create_admin_only_dir(&tmp_dir)?;
+    } else {
+        // `create_dir` (no `create_dir_all`): falla si ya existe, como corresponde a un staging nuevo.
+        std::fs::create_dir(&tmp_dir).map_err(|e| CoreError::Archive {
+            message: format!(
+                "No se pudo crear la carpeta temporal '{}': {}",
+                tmp_dir.display(),
+                e
+            ),
+            source: Some(Box::new(e)),
+        })?;
+    }
     Ok((parent, tmp_dir))
 }
 
@@ -29,7 +49,8 @@ pub(super) fn discard_staging(tmp_dir: &Path, parent: &Path) {
 }
 
 /// Mueve el staging a `dest_dir` (que no debe existir), le devuelve los permisos heredados de la carpeta
-/// destino y propaga el Mark-of-the-Web del archivo original a cada archivo extraído (SEC-15).
+/// destino (solo si el staging era solo-admin) y propaga el Mark-of-the-Web del archivo original a cada archivo
+/// extraído (SEC-15).
 pub(super) fn finalize_staging_dir(
     tmp_dir: &Path,
     dest_dir: &Path,
@@ -53,7 +74,10 @@ pub(super) fn finalize_staging_dir(
         discard_staging(tmp_dir, parent);
         return Err(e);
     }
-    reset_to_inherited_acl(dest_dir)?;
+    // Sin elevar, el staging ya heredó los permisos del padre: restablecerlos recorrería todo el árbol para nada.
+    if is_elevated()? {
+        reset_to_inherited_acl(dest_dir)?;
+    }
     Ok(())
 }
 
@@ -86,4 +110,20 @@ pub(super) fn mark_tree_with_zone(root: &Path, zone: &[u8]) -> CoreResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El staging debe poder crearse con o sin elevación (antes fallaba sin elevar con el error 1307).
+    #[test]
+    fn el_staging_se_crea_y_se_descarta_con_o_sin_elevacion() {
+        let base = crate::core::test_util::TempDir::new("stg01");
+        let dest = base.join("destino");
+        let (parent, tmp) = create_staging_dir(&dest).unwrap();
+        assert!(tmp.is_dir());
+        discard_staging(&tmp, parent);
+        assert!(!tmp.exists());
+    }
 }

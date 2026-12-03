@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::ptr;
 
-use windows::Win32::Foundation::ERROR_ALREADY_EXISTS;
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_INVALID_OWNER};
 use windows::Win32::Security::Authorization::{
     EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT, SetEntriesInAclW,
     SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
@@ -21,7 +21,8 @@ use crate::core::error::{CoreError, CoreResult};
 use crate::core::platform::memory::{LocalMem, SecurityDescriptor};
 use crate::core::platform::wide::to_wide_null;
 
-/// Crea `path` con un descriptor de seguridad solo-admin desde el primer instante.
+/// Crea `path` con un descriptor de seguridad solo-admin desde el primer instante. Requiere un token elevado:
+/// el dueño `Administradores` no se puede asignar desde un token sin elevar.
 pub fn create_admin_only_dir(path: &Path) -> CoreResult<()> {
     let sd = SecurityDescriptor::from_sddl("O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)")?;
     let attrs = sd.attributes();
@@ -33,6 +34,10 @@ pub fn create_admin_only_dir(path: &Path) -> CoreResult<()> {
         Ok(()) => Ok(()),
         // Otro proceso la creó entre la comprobación y aquí: la validación posterior decide.
         Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(()),
+        // 1307: el token no puede asignar ese dueño, es decir, el proceso no está elevado.
+        Err(e) if e.code() == ERROR_INVALID_OWNER.to_hresult() => Err(CoreError::NotElevated(
+            format!("crear la carpeta protegida '{}'", path.display()),
+        )),
         Err(e) => Err(CoreError::Trust {
             message: format!("No se pudo crear '{}': {}", path.display(), e),
             source: Some(Box::new(e)),

@@ -1,9 +1,10 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v6.0</h1>
-  <p><strong>Portable optimization, diagnostics, native utilities, and GPU media player suite for Windows 10 / 11 (x64)</strong></p>
+  <h1>OtterSwiss v6.3</h1>
+  <p><strong>Portable optimization, diagnostics, repair, native utilities, and multimedia player suite (GPU video + retro music) for Windows 10 / 11 (x64)</strong></p>
 
   <p>
+    <img src="https://img.shields.io/badge/Version-6.3.0-informational" alt="Version 6.3.0" />
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
     <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />
@@ -22,6 +23,16 @@
 
 Unlike conventional tools built on opaque PowerShell scripts or utilities that apply counterproductive tweaks ("placebos"), OtterSwiss operates through **native Win32 API calls**, atomic transactions with mandatory **Rollback**, and race-condition-safe architectures (anti-TOCTOU).
 
+The project ships as **three independent executables**:
+
+| Executable | Purpose |
+|---|---|
+| `otter_swiss.exe` | Main suite (optimization, tools, diagnostics, and utilities). |
+| `otterswiss-player.exe` | GPU video player with shaders, equalizer, and FLAC extractor. |
+| `otterswiss-audio.exe` | Retro music player with spectrum analyzer, equalizer, and playlist. |
+
+When you open a video or audio file, `otter_swiss.exe` detects it and hands playback over to the matching satellite, closing immediately without loading the full suite.
+
 ---
 
 ## 🚀 Modules & Capabilities
@@ -30,6 +41,11 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * **Adaptive profiles:** Hardware detection (`LowEnd`, `MidRange`, `HighEnd`) and automatic distinction between desktop PCs and laptops.
 * **Mandatory atomic backup (`backup.json`):** Every change to the Registry or services is stored beforehand with `sync_all()`. Allows full rollback at any time or via the `--rollback` parameter.
 * **Pending reboot detection:** Native notification if Windows requires a reboot to consolidate changes.
+* **Optional (*opt-in*) tweaks with live state:** An interactive Dashboard section that reads the current state straight from the Windows Registry. Each tweak can be enabled and reverted individually, with automatic backup in `backup.json`:
+  * **Explorer & Windows 11:** classic context menu without "Show more options", visible file extensions, visible hidden files, open Explorer at "This PC", taskbar aligned to the left, and the Chat button hidden.
+  * **Visual performance:** disable taskbar animations on modest machines.
+  * **Privacy & Windows Update:** disable Windows Recall / AI data analysis, hide sponsored recommendations in the Start menu, and exclude automatic drivers from quality updates (`ExcludeWUDriversInQualityUpdate`).
+  * **Storage & network:** enlarge the MFT table cache in RAM (`NtfsMemoryUsage=2`), disable legacy 8.3 short names (`NtfsDisable8dot3NameCreation=1`), stop caching transient DNS failures (`NegativeCacheTime=0`), restrict Delivery Optimization to the local network, and disable EcoQoS power throttling on desktops (`PowerThrottlingOff=1`).
 
 ### 2. 🔍 Native Hardware Inspector & Drive Health (S.M.A.R.T. / NVMe)
 * **CPU:** Brand, model, family, stepping, instruction sets, and physical distinction of **P-Cores vs. E-Cores** using the `__cpuid` intrinsic and `GetLogicalProcessorInformationEx`.
@@ -58,10 +74,11 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * Physical adapter configuration using the typed Windows API `SetInterfaceDnsSettings` (full IPv4 and IPv6 support) and cache flushing via `DnsFlushResolverCache`.
 
 ### 7. 📦 App Store & Gamer Runtimes
-* Curated catalog of essential software and runtime libraries (DirectX, Visual C++ x64/x86, .NET 8, WebView2).
+* Curated catalog of essential software and runtime libraries (DirectX, Visual C++ x64/x86, .NET 8, WebView2), plus built-in Windows UWP apps that can be restored via `winget msstore`.
 * HTTPS downloads exclusively from each vendor's official servers.
 * Mandatory cryptographic verification (SHA-256 or Authenticode signature validation via `WinTrust`).
 * **Token De-elevation:** Applications that refuse to run as administrator (Spotify, Discord) clone the shell process token (`explorer.exe`) via `DuplicateTokenEx` and `CreateProcessWithTokenW`.
+* The native disk space analyzer (module 12) fully replaces TreeSize Free, which is no longer part of the catalog.
 
 ### 8. 🗑️ Deep Uninstaller
 * Inventory of applications registered in `HKLM` and `HKCU`, sortable by name or size.
@@ -71,7 +88,7 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 ### 9. 🗜️ 100% Open-Source Archiver
 * Native compression and extraction for **ZIP**, **7Z**, and **TAR.GZ** formats (free of proprietary libraries).
 * Live telemetry: speed in MB/s, percentage, current file, and remaining time.
-* Integrated into the Windows context menu with a compact progress window.
+* Used exclusively from the **Windows context menu** with a compact progress window (`MiniArchiveView`); it no longer takes up a tab in the main navigation bar.
 
 ### 10. 🔄 GitHub Releases Auto-Updater
 * Automatic detection of new versions via the GitHub Releases API using native WinInet protocols.
@@ -95,11 +112,28 @@ Unlike conventional tools built on opaque PowerShell scripts or utilities that a
 * **Extended Network Connection Table:** Active IPv4 and IPv6 socket inspection for TCP and UDP via `GetExtendedTcpTable` and `GetExtendedUdpTable`, automatically resolving socket owners to their process name and PID with fast filters (`All`, `TCP`, `UDP`, `Listening`, `Established`).
 
 ### 14. 🎬 Satellite GPU Media Player, Shaders, EQ & FLAC Extractor (`otterswiss-player.exe`)
-* **Decoupled satellite binary:** Launches directly from the Windows video context menu without loading the main OtterSwiss utility suite.
-* **Dioxus 0.7 frameless shell + Win32 GPU stage (`--wid`):** Dynamically loads `libmpv-2.dll` (`vo=gpu-next,gpu`, `hwdec=auto-safe`) with custom OtterSwiss controls, auto-hiding fullscreen dock (`F` / `Esc`), and persisted volume in `player_prefs.json`.
+* **Decoupled satellite binary:** Launches directly from the Windows video context menu without loading the main OtterSwiss utility suite. It registers per-extension associations and `Applications\otterswiss-player.exe` with `OpenWithList`, so it shows up directly in the Windows 11 **"Open with"** menu without clicking "Show more options".
+* **Dioxus 0.7 frameless shell + Win32 GPU stage (`--wid`):** Dynamically loads `libmpv-2.dll` (`vo=gpu-next,gpu`, `hwdec=auto-safe`) with custom OtterSwiss controls and persisted volume and mute state in `player_prefs.json`.
+* **Interactive fullscreen:** Enter and exit with `F`, double-click, or `Esc`. The bottom dock hides after 2.5 s of inactivity and fades back in when the mouse moves, recalculating the Win32 child-window geometry without flicker.
 * **60–120 Hz SmoothMotion (No AI):** 5 live GPU temporal interpolation modes (`Off`, `GPU Linear`, `GPU Mitchell`, `GPU Bicubic`, and `GPU Ultra Sphinx` with `tscale-clamp=0.0` and `display-resample`).
+* **OtterMotion FG (in-house GPU frame generation):** A native GLSL shader pipeline, 100% OtterSwiss-original under the MIT license, with no AI and no CPU load. It estimates block-based optical flow against the history frame buffer, synthesizes intermediate frames by shifting texture coordinates along motion trajectories (instead of plain blending), and applies an adaptive occlusion filter that removes tearing and halos on fast cuts. Enable it from the SmoothMotion selector (`I`) or the Shaders menu (`S`), with combined presets `OtterMotion + FSR` and `OtterMotion + Anime4K`.
 * **GPU Upscaler & Built-in GLSL Shaders:** Spatial scaling (`Lanczos`, `Spline36`, `Catmull-Rom`) and live shader presets for **AMD FSR (EASU + CAS)** and **Anime4K (Fast / HQ / +FSR)**, with automatic override if external `.glsl` shaders exist in `<exe_dir>\shaders\`.
-* **10-Band Vertical Equalizer (`G`) & FLAC Audio Extractor (`E`):** Isolated floating panels communicating over a PID-scoped Named Pipe secured with owner+SYSTEM SDDL. Range-accurate FLAC extraction powered by `symphonia` + `hound` (with `libmpv` PCM fallback) and `flacx` encoding.
+* **10-Band Vertical Equalizer (`G`) & FLAC Audio Extractor (`E`):** Isolated floating panels communicating over a PID-scoped Named Pipe secured with owner+SYSTEM SDDL. The equalizer is a vertical console (`31 Hz`–`16 kHz`, ±12 dB) with a 0 dB guide and `Flat`, `Bass`, `Cinema`, and `Voice` presets. Range-accurate FLAC extraction with size estimation is powered by `symphonia` + `hound` (with `libmpv` PCM fallback for proprietary codecs and AVI/FLV/WMV containers) and `flacx` encoding.
+
+### 15. 🧰 System Health & Repair (`Tools` tab)
+* **Native restore points:** Created directly through `srclient.dll` (`SRSetRestorePointW`), with no PowerShell windows or delays, and a warning when System Protection is turned off in Windows.
+* **System image and file repair:** `DISM /CheckHealth`, `DISM /RestoreHealth`, and `SFC /scannow` with a built-in live output console.
+* **Network & sleep:** `netsh winsock reset` + `ipconfig /flushdns`, and a `powercfg /requests` diagnostic that shows which programs or drivers keep the PC from sleeping.
+
+### 16. 🎵 Retro Music Player (`otterswiss-audio.exe`)
+* **Compact modular window** with instant startup, independent from both the main suite and the video player.
+* **Warm amber LCD / LED display (`#ffb000`):** animated title and artist marquee, retro elapsed-time clock, and live technical badges (`KBPS`, `KHZ`, `STEREO/MONO`, and format).
+* **16-band spectrum analyzer (SVG)** with smooth gravity fall-off and *Peak Hold*.
+* **Control console:** Previous, Play, Pause, Stop, Next, open file or folder, seek slider, **Volume** (0–130 %), and **Stereo Balance** (L / Center / R).
+* **Dockable 10-band equalizer (`EQ`)** from `31 Hz` to `16 kHz` with real-time parametric filters, and **dockable playlist (`PL`)** supporting files or whole folders, click-to-play, and quick clear.
+* **Shuffle (`SHF`), Repeat (`RPT`), and `+ FOLDER`**, with automatic advance to the next track and window auto-resize when panels are opened.
+* **Persistence** of preferences and playlist in `%APPDATA%\OtterSwiss\audio_prefs.json`.
+* **Windows integration:** the Inno Setup installer (`otterswiss.iss`) offers *"Play with OtterSwiss Audio"* and "Open with" association for `.mp3`, `.flac`, `.wav`, `.aac`, `.m4a`, `.ogg`, `.opus`, and `.wma`.
 
 ---
 
@@ -112,16 +146,39 @@ OtterSwiss rejects misleading practices common in "optimization" tools. **By sec
 - Negatively alter the TCP Auto-Tuning algorithm (kept at its optimal `normal` standard).
 - Disable Windows Defender or break Windows Update security patch channels.
 
+The automatic profile only includes tweaks with documented grounds. Everything else is **opt-in**, individual, and reversible.
+
 ---
 
 ## 🛠️ Build & Development
 
 ### Prerequisites:
 * [Rust](https://rustup.rs/) (version 1.93 or higher, `stable-x86_64-pc-windows-msvc` toolchain).
-* `libmpv-2.dll` (**LGPL x64** build from [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake)) placed beside the executable (`target\debug\` or `target\release\`) to run `otterswiss-player.exe`.
+* `libmpv-2.dll` (**LGPL x64** build from [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake)) placed beside the executable (`target\debug\` or `target\release\`) to run `otterswiss-player.exe` and `otterswiss-audio.exe`.
 * [Inno Setup 6+](https://jrsoftware.org/isdl.php) (optional, only to generate the final installer).
 
 ### 1. Clone the repository:
 ```powershell
 git clone https://github.com/Kurobanyi/OtterSwiss.git
 cd OtterSwiss
+```
+
+### 2. Validate:
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+### 3. Build:
+```powershell
+cargo build --release --locked
+```
+
+The build produces `otter_swiss.exe`, `otterswiss-player.exe`, and `otterswiss-audio.exe` in `target\release\`.
+
+---
+
+## 📄 License
+
+Distributed under the [MIT](LICENSE) license.
