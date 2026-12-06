@@ -82,10 +82,20 @@ const PLAYER_CSS: &str = r#"
     cursor: pointer;
     accent-color: var(--accent);
 }
+.player-seek:focus-visible,
+.player-vol-range:focus-visible,
+.player-select:focus-visible,
+.retro-btn:focus-visible,
+.eq-slider:focus-visible,
+.extract-slider:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
 .player-controls-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
 }
 .player-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -106,15 +116,21 @@ const PLAYER_CSS: &str = r#"
     color: var(--text);
     font-size: var(--font-size-xs);
     cursor: pointer;
+    transition: border-color var(--motion-fast) var(--ease);
 }
+.player-select:hover { border-color: var(--stroke-strong); }
 .player-select option { background: var(--surface); color: var(--text); }
 .player-toast {
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-subtle);
+    border: 1px solid var(--stroke);
     font-size: var(--font-size-xs);
     color: var(--accent-text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 240px;
+    max-width: 280px;
 }
 .player-fs-controls .top-titlebar { display: none; }
 .player-fullscreen .top-titlebar,

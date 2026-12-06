@@ -1,5 +1,20 @@
 # Changelog — OtterSwiss
 
+## [7.1.0] — 2026-12-05
+
+### Novedades y mejoras
+- **Interpolación neuronal local `RIFE NCNN (AI 2x)` en `OtterSwiss Player`:**
+  - Nuevo módulo `src/core/player/rife.rs` para interpolación offline al doble de FPS mediante `rife-ncnn-vulkan.exe` y `ffmpeg.exe`, generando archivos `<nombre> (RIFE 2x).mp4`.
+  - Diálogo de confirmación previo con advertencia explícita sobre consumo de GPU, VRAM y energía, ocultando temporalmente la superficie nativa de video mientras el modal está abierto.
+  - Avisos de licencias de terceros actualizados en `THIRD_PARTY_NOTICES.md` (`rife-ncnn-vulkan`, `ncnn`, `Practical-RIFE` y `FFmpeg`).
+- **Balanceo de cargas CPU / GPU (8+ hilos y 6 GB VRAM):**
+  - Reproducción configurada con `hwdec=auto-safe`, `gpu-api=d3d11`, `swapchain-depth=3`, `interpolation-threshold=0.01` y tope de hilos `vd-lavc-threads` para evitar saturación de CPU y stuttering.
+  - Pipeline RIFE con detección automática de codificador por hardware (`h264_nvenc`, `h264_amf`, `h264_qsv`, con respaldo `libx264`), extracción `-hwaccel auto`, `-j 2:1:2`, tope de hilos de `ffmpeg` y prioridad `BELOW_NORMAL_PRIORITY_CLASS`.
+- **Interfaz y accesibilidad:**
+  - Ajustes visuales, contraste y foco accesible en `src/ui/document.rs` y `src/ui/i18n/multimedia.rs`.
+
+---
+
 ## [7.0.0] — 2026-12-05
 
 ### Novedades y cambios mayores

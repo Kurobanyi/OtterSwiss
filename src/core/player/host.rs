@@ -8,8 +8,9 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, 
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_OWNDC, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
-    GetWindowRect, HWND_TOP, RegisterClassExW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
-    WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
+    GetWindowRect, HWND_TOP, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 use windows::core::PCWSTR;
 
@@ -94,6 +95,16 @@ impl VideoChildWindow {
                 h,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
+        }
+    }
+
+    /// Oculta o muestra la superficie hija (necesario cuando la UI muestra un diálogo modal por encima).
+    pub fn set_visible(&self, visible: bool) {
+        let hwnd = HWND(self.hwnd_raw as *mut core::ffi::c_void);
+        let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+        // SAFETY: `hwnd` es la ventana hija viva de este `VideoChildWindow`.
+        unsafe {
+            let _ = ShowWindow(hwnd, cmd);
         }
     }
 }

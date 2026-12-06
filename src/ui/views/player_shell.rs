@@ -21,7 +21,11 @@ use crate::core::player::ipc::{
     PipeCommand, PipeServer, PlayerPrefs, load_eq_profile, load_player_prefs, save_player_prefs,
 };
 use crate::core::player::mpv_ffi::{MpvEvent, MpvHandle, MpvLibrary};
+use crate::core::player::rife::{
+    detect_rife_environment, interpolate_video_with_rife, unique_rife_output_path,
+};
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
+use crate::ui::components::{ConfirmDialog, StatusBanner, Tone};
 use crate::ui::document::sync_document_attrs;
 use crate::ui::i18n::{Lang, strings};
 use crate::ui::theme::Theme;
@@ -43,16 +47,18 @@ pub enum SmoothMode {
     GpuBicubic,
     GpuSphinx,
     OtterMotion,
+    RifeNcnn,
 }
 
 impl SmoothMode {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Off,
         Self::GpuLinear,
         Self::GpuFluid,
         Self::GpuBicubic,
         Self::GpuSphinx,
         Self::OtterMotion,
+        Self::RifeNcnn,
     ];
 
     pub fn key(self) -> &'static str {
@@ -63,6 +69,7 @@ impl SmoothMode {
             Self::GpuBicubic => "gpu_bicubic",
             Self::GpuSphinx => "gpu_sphinx",
             Self::OtterMotion => "ottermotion_fg",
+            Self::RifeNcnn => "rife_ncnn",
         }
     }
 
@@ -73,6 +80,7 @@ impl SmoothMode {
             "gpu_fluid" => Self::GpuFluid,
             "gpu_bicubic" => Self::GpuBicubic,
             "gpu_sphinx" => Self::GpuSphinx,
+            "rife_ncnn" => Self::RifeNcnn,
             _ => Self::OtterMotion,
         }
     }
@@ -84,7 +92,8 @@ impl SmoothMode {
             Self::GpuFluid => Self::GpuBicubic,
             Self::GpuBicubic => Self::GpuSphinx,
             Self::GpuSphinx => Self::OtterMotion,
-            Self::OtterMotion => Self::Off,
+            Self::OtterMotion => Self::RifeNcnn,
+            Self::RifeNcnn => Self::Off,
         }
     }
 
@@ -96,6 +105,7 @@ impl SmoothMode {
             Self::GpuBicubic => "GPU Bicubic",
             Self::GpuSphinx => "GPU Sphinx",
             Self::OtterMotion => "OtterMotion FG",
+            Self::RifeNcnn => "RIFE NCNN (AI 2x)",
         }
     }
 }
@@ -170,6 +180,7 @@ struct PlayerSnapshot {
     toast: String,
     is_fullscreen: bool,
     wake_seq: u64,
+    rife_prompt_seq: u64,
     should_close: bool,
 }
 
@@ -187,6 +198,7 @@ impl Default for PlayerSnapshot {
             toast: String::new(),
             is_fullscreen: false,
             wake_seq: 0,
+            rife_prompt_seq: 0,
             should_close: false,
         }
     }
@@ -199,6 +211,7 @@ enum PlayerAction {
     SetVolume(f64),
     ToggleMute,
     SetSmooth(SmoothMode),
+    ConfirmRifeNcnn,
     CycleSmooth,
     SetUpscale(UpscaleMode),
     CycleUpscale,
@@ -239,6 +252,10 @@ struct EngineRuntime {
     extract_busy: Arc<AtomicBool>,
     extract_done_tx: Sender<Result<PathBuf, String>>,
     extract_done_rx: Receiver<Result<PathBuf, String>>,
+    rife_cancel: Arc<AtomicBool>,
+    rife_busy: Arc<AtomicBool>,
+    rife_done_tx: Sender<Result<PathBuf, String>>,
+    rife_done_rx: Receiver<Result<PathBuf, String>>,
     eq_child: Option<Child>,
     extract_child: Option<Child>,
     is_en: bool,
@@ -272,6 +289,11 @@ impl EngineRuntime {
         let wid_str = (wid as u32).to_string();
         let vol_str = format!("{:.0}", prefs.volume);
         let mute_str = if prefs.muted { "yes" } else { "no" };
+        let parallelism = std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(8);
+        // Decodificación por hardware (hwdec) para mantener el CPU bajo, con tope de hilos si cae a software.
+        let lavc_threads = (parallelism / 2).clamp(2, 6).to_string();
 
         let mpv = lib.create_with_options(&[
             ("wid", &wid_str),
@@ -282,12 +304,17 @@ impl EngineRuntime {
             ("input-default-bindings", "yes"),
             ("input-vo-keyboard", "yes"),
             ("vo", "gpu-next,gpu"),
+            ("gpu-api", "d3d11"),
+            ("swapchain-depth", "3"),
             ("hwdec", "auto-safe"),
+            ("vd-lavc-threads", &lavc_threads),
+            ("demuxer-max-bytes", "64MiB"),
+            ("demuxer-max-back-bytes", "32MiB"),
             ("framedrop", "vo"),
             ("video-sync", "display-resample"),
             ("video-sync-max-video-change", "5"),
             ("interpolation", "yes"),
-            ("interpolation-threshold", "-1.0"),
+            ("interpolation-threshold", "0.01"),
             ("interpolation-preserve", "no"),
             ("tscale", "sphinx"),
             ("tscale-blur", "1.15"),
@@ -311,6 +338,7 @@ impl EngineRuntime {
         let (pipe_tx, pipe_rx) = mpsc::channel();
         let pipe_server = PipeServer::start(pipe_tx)?;
         let (extract_done_tx, extract_done_rx) = mpsc::channel();
+        let (rife_done_tx, rife_done_rx) = mpsc::channel();
 
         let state = PlayerSnapshot {
             volume: prefs.volume,
@@ -331,6 +359,10 @@ impl EngineRuntime {
             extract_busy: Arc::new(AtomicBool::new(false)),
             extract_done_tx,
             extract_done_rx,
+            rife_cancel: Arc::new(AtomicBool::new(false)),
+            rife_busy: Arc::new(AtomicBool::new(false)),
+            rife_done_tx,
+            rife_done_rx,
             eq_child: None,
             extract_child: None,
             is_en,
@@ -347,6 +379,7 @@ impl EngineRuntime {
             }
             self.drain_pipe_commands();
             self.drain_extract_results();
+            self.drain_rife_results();
             self.flush_prefs_if_due();
 
             match self.mpv.wait_event(0.06) {
@@ -378,8 +411,9 @@ impl EngineRuntime {
                 }
                 PlayerAction::SetVolume(vol) => self.apply_volume(vol),
                 PlayerAction::ToggleMute => self.toggle_mute(),
-                PlayerAction::SetSmooth(mode) => self.set_smooth(mode),
-                PlayerAction::CycleSmooth => self.set_smooth(self.state.smooth.next()),
+                PlayerAction::SetSmooth(mode) => self.request_smooth(mode),
+                PlayerAction::ConfirmRifeNcnn => self.activate_rife_ncnn(),
+                PlayerAction::CycleSmooth => self.request_smooth(self.state.smooth.next()),
                 PlayerAction::SetUpscale(mode) => self.set_upscale(mode),
                 PlayerAction::CycleUpscale => self.set_upscale(self.state.upscale.next()),
                 PlayerAction::SetShader(preset) => self.set_shader(preset),
@@ -432,6 +466,63 @@ impl EngineRuntime {
                 Err(e) => self.show_toast(&format!("{} {e}", txt.extract_err_prefix)),
             }
         }
+    }
+
+    fn drain_rife_results(&mut self) {
+        let txt = strings(self.is_en).multimedia;
+        while let Ok(res) = self.rife_done_rx.try_recv() {
+            match res {
+                Ok(out) => {
+                    let path_str = out.to_string_lossy().into_owned();
+                    let _ = self.mpv.command(&["loadfile", &path_str]);
+                    self.video_path = out;
+                    self.state.smooth = SmoothMode::RifeNcnn;
+                    self.show_toast(txt.rife_done);
+                }
+                Err(e) => self.show_toast(&format!("{} {e}", txt.rife_err_prefix)),
+            }
+        }
+    }
+
+    fn request_smooth(&mut self, mode: SmoothMode) {
+        if mode == SmoothMode::RifeNcnn {
+            self.state.rife_prompt_seq = self.state.rife_prompt_seq.wrapping_add(1);
+            self.publish_snapshot();
+            return;
+        }
+        self.set_smooth(mode);
+    }
+
+    fn activate_rife_ncnn(&mut self) {
+        let txt = strings(self.is_en).multimedia;
+        let Some(env) = detect_rife_environment() else {
+            self.show_toast(txt.rife_warn_missing);
+            self.set_smooth(SmoothMode::OtterMotion);
+            return;
+        };
+        if self.rife_busy.swap(true, Ordering::AcqRel) {
+            self.show_toast(txt.rife_processing);
+            return;
+        }
+        let input = self.video_path.clone();
+        let fps = self
+            .mpv
+            .get_property_string("container-fps")
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&v| v > 1.0)
+            .unwrap_or(24.0);
+        let cancel = Arc::clone(&self.rife_cancel);
+        let busy = Arc::clone(&self.rife_busy);
+        let done_tx = self.rife_done_tx.clone();
+        self.show_toast(txt.rife_processing);
+
+        std::thread::spawn(move || {
+            let result = unique_rife_output_path(&input).and_then(|out| {
+                interpolate_video_with_rife(&env, &input, &out, fps, &cancel).map(|()| out)
+            });
+            busy.store(false, Ordering::Release);
+            let _ = done_tx.send(result);
+        });
     }
 
     fn handle_client_message(&mut self, args: &[String]) {
@@ -599,7 +690,7 @@ impl EngineRuntime {
                     self.set_shader(ShaderPreset::None);
                 }
             }
-            SmoothMode::OtterMotion => {
+            SmoothMode::OtterMotion | SmoothMode::RifeNcnn => {
                 self.apply_gpu_tscale("sphinx", "1.15", "0.0");
                 self.set_shader(ShaderPreset::OtterMotionFg);
             }
@@ -757,6 +848,8 @@ pub fn PlayerShellView() -> Element {
     let mut fs_controls_visible = use_signal(|| false);
     let mut dock_hovered = use_signal(|| false);
     let mut last_wake_seq = use_signal(|| 0u64);
+    let mut last_rife_seq = use_signal(|| 0u64);
+    let mut show_rife_warn = use_signal(|| false);
     let mut last_wake_at = use_signal(Instant::now);
     let mut init_error = use_signal(|| None::<String>);
 
@@ -880,6 +973,14 @@ pub fn PlayerShellView() -> Element {
                     last_cursor = None;
                 }
 
+                if s.rife_prompt_seq != *last_rife_seq.peek() {
+                    last_rife_seq.set(s.rife_prompt_seq);
+                    if let Some(ref eng) = engine_poll {
+                        eng.video_stage.set_visible(false);
+                    }
+                    show_rife_warn.set(true);
+                }
+
                 if s.wake_seq != *last_wake_seq.peek() {
                     last_wake_seq.set(s.wake_seq);
                     last_wake_at.set(Instant::now());
@@ -964,7 +1065,7 @@ pub fn PlayerShellView() -> Element {
         }
     };
 
-    let eng_key = engine;
+    let eng_key = engine.clone();
     let on_keydown = move |ev: KeyboardEvent| {
         let Some(ref e) = eng_key else { return };
         match ev.key() {
@@ -1007,6 +1108,7 @@ pub fn PlayerShellView() -> Element {
     };
 
     let sa_play = send_action.clone();
+    let sa_rife_confirm = send_action.clone();
     let sa_back = send_action.clone();
     let sa_fwd = send_action.clone();
     let sa_seek = send_action.clone();
@@ -1018,6 +1120,10 @@ pub fn PlayerShellView() -> Element {
     let sa_eq = send_action.clone();
     let sa_flac = send_action.clone();
     let sa_fs = send_action;
+
+    let eng_rife_cancel = engine.clone();
+    let eng_rife_ok = engine;
+    let rife_env_ready = use_hook(|| detect_rife_environment().is_some());
 
     rsx! {
         div {
@@ -1033,6 +1139,35 @@ pub fn PlayerShellView() -> Element {
                     }
                 }
             },
+            if *show_rife_warn.read() {
+                ConfirmDialog {
+                    title: txt.rife_warn_title.to_string(),
+                    subtitle: Some(txt.rife_warn_subtitle.to_string()),
+                    confirm_label: txt.rife_confirm_btn.to_string(),
+                    cancel_label: strings(is_en).cancel.to_string(),
+                    tone: Tone::Warning,
+                    on_cancel: move |_| {
+                        show_rife_warn.set(false);
+                        if let Some(ref eng) = eng_rife_cancel {
+                            eng.video_stage.set_visible(true);
+                        }
+                    },
+                    on_confirm: move |_| {
+                        show_rife_warn.set(false);
+                        if let Some(ref eng) = eng_rife_ok {
+                            eng.video_stage.set_visible(true);
+                        }
+                        sa_rife_confirm(PlayerAction::ConfirmRifeNcnn);
+                    },
+                    p { class: "text-xs", "{txt.rife_warn_body}" }
+                    if !rife_env_ready {
+                        StatusBanner {
+                            text: txt.rife_warn_missing.to_string(),
+                            tone: Tone::Warning,
+                        }
+                    }
+                }
+            }
             header { class: "top-titlebar player-titlebar",
                 div {
                     class: "top-brand",
@@ -1151,6 +1286,7 @@ pub fn PlayerShellView() -> Element {
                         select {
                             class: "player-select",
                             title: "SmoothMotion (I)",
+                            "aria-label": "SmoothMotion",
                             value: "{smooth_key}",
                             onchange: move |ev| {
                                 sa_smooth(PlayerAction::SetSmooth(SmoothMode::from_key(&ev.value())));

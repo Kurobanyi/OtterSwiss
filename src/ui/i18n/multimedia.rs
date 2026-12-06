@@ -48,6 +48,14 @@ pub struct MultimediaStrings {
     pub err_invalid_audio_path: &'static str,
     pub err_audio_not_found: fn(&dyn std::fmt::Display) -> String,
     pub err_unsupported_audio_ext: fn(&dyn std::fmt::Display) -> String,
+    pub rife_warn_title: &'static str,
+    pub rife_warn_subtitle: &'static str,
+    pub rife_warn_body: &'static str,
+    pub rife_warn_missing: &'static str,
+    pub rife_confirm_btn: &'static str,
+    pub rife_processing: &'static str,
+    pub rife_done: &'static str,
+    pub rife_err_prefix: &'static str,
 }
 
 pub static ES: MultimediaStrings = MultimediaStrings {
@@ -97,6 +105,14 @@ pub static ES: MultimediaStrings = MultimediaStrings {
     err_invalid_audio_path: "Ruta de audio inválida.",
     err_audio_not_found: |p| format!("No existe: {p}"),
     err_unsupported_audio_ext: |ext| format!("Extensión .{ext} no soportada"),
+    rife_warn_title: "Interpolación neuronal RIFE NCNN (alta exigencia)",
+    rife_warn_subtitle: "Este modo ejecuta el modelo RIFE por GPU Vulkan (100 % local, sin API externa).",
+    rife_warn_body: "Aviso de rendimiento: RIFE NCNN exige un uso muy alto de GPU, VRAM y energía (puede saturar gráficas integradas o vídeos 4K y aumentar temperaturas). Procesará una copia 2× FPS del vídeo en segundo plano.",
+    rife_warn_missing: "No se detectó rife-ncnn-vulkan.exe (ni su carpeta de modelo o ffmpeg.exe) en la subcarpeta rife\\ junto al ejecutable.",
+    rife_confirm_btn: "Aceptar y ejecutar RIFE",
+    rife_processing: "RIFE NCNN: interpolando vídeo 2× en GPU…",
+    rife_done: "RIFE NCNN completado: reproduciendo 2× FPS",
+    rife_err_prefix: "Error RIFE:",
 };
 
 pub static EN: MultimediaStrings = MultimediaStrings {
@@ -146,6 +162,14 @@ pub static EN: MultimediaStrings = MultimediaStrings {
     err_invalid_audio_path: "Invalid audio path.",
     err_audio_not_found: |p| format!("Does not exist: {p}"),
     err_unsupported_audio_ext: |ext| format!("Unsupported extension .{ext}"),
+    rife_warn_title: "RIFE NCNN neural interpolation (high GPU demand)",
+    rife_warn_subtitle: "This mode runs the RIFE model locally on your Vulkan GPU (100% offline, no external API).",
+    rife_warn_body: "Performance warning: RIFE NCNN demands heavy GPU, VRAM and power usage (may saturate integrated graphics or 4K video and raise temperatures). It will render a 2x FPS copy in the background.",
+    rife_warn_missing: "rife-ncnn-vulkan.exe (or its model folder / ffmpeg.exe) was not found in the rife\\ subfolder next to the executable.",
+    rife_confirm_btn: "Accept & run RIFE",
+    rife_processing: "RIFE NCNN: interpolating 2x video on GPU…",
+    rife_done: "RIFE NCNN finished: playing 2x FPS",
+    rife_err_prefix: "RIFE error:",
 };
 
 #[cfg(test)]
@@ -198,6 +222,14 @@ mod tests {
                 s.add_folder,
                 s.clear_list,
                 s.err_invalid_audio_path,
+                s.rife_warn_title,
+                s.rife_warn_subtitle,
+                s.rife_warn_body,
+                s.rife_warn_missing,
+                s.rife_confirm_btn,
+                s.rife_processing,
+                s.rife_done,
+                s.rife_err_prefix,
             ] {
                 assert!(!f.trim().is_empty());
                 assert!(!f.contains("..."), "usar «…»: {f}");
