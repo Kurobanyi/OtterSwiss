@@ -844,7 +844,7 @@ fn ProfilesMetricsDriftSection(mut sig: DashboardSignals) -> Element {
                     drift_items.set(remaining);
                     sig.optional_tweaks.set(live);
                     banner.set(Some((
-                        Msg::plain(format!("Reaplicados: {applied}")),
+                        Msg::new(move |is_en| (strings(is_en).dashboard.drift_reapplied)(&applied)),
                         Tone::Success,
                     )));
                 }
@@ -908,13 +908,16 @@ fn ProfilesMetricsDriftSection(mut sig: DashboardSignals) -> Element {
                 Ok(Ok(Some((summary, live, hist)))) => {
                     sig.optional_tweaks.set(live);
                     snapshots.set(hist);
+                    let applied_cnt = summary.applied;
+                    let failed_cnt = summary.failed.len();
                     banner.set(Some((
-                        Msg::plain(format!(
-                            "Aplicados: {} • Fallos: {}",
-                            summary.applied,
-                            summary.failed.len()
-                        )),
-                        if summary.failed.is_empty() {
+                        Msg::new(move |is_en| {
+                            (strings(is_en).dashboard.profiles_imported_summary)(
+                                &applied_cnt,
+                                &failed_cnt,
+                            )
+                        }),
+                        if failed_cnt == 0 {
                             Tone::Success
                         } else {
                             Tone::Warning
@@ -936,11 +939,8 @@ fn ProfilesMetricsDriftSection(mut sig: DashboardSignals) -> Element {
     let fmt_snap = |s: &metrics::SystemSnapshot| {
         let boot = s
             .boot_time_ms
-            .map_or_else(|| "N/D".to_string(), |ms| format!("{ms} ms"));
-        format!(
-            "Boot: {boot} • RAM: {}/{} MB • Proc: {}",
-            s.ram_used_mb, s.ram_total_mb, s.process_count
-        )
+            .map_or_else(|| txt.not_available.to_string(), |ms| format!("{ms} ms"));
+        (txt.metrics_snapshot_line)(&boot, &s.ram_used_mb, &s.ram_total_mb, &s.process_count)
     };
 
     rsx! {

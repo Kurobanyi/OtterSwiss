@@ -9,20 +9,22 @@ use dioxus::desktop::{Config, LogicalSize, WindowBuilder, icon_from_memory};
 use dioxus::prelude::LaunchBuilder;
 use otter_swiss::core::cli::AUDIO_EXTENSIONS;
 use otter_swiss::ui::document::audio_document_head;
+use otter_swiss::ui::i18n::{Lang, strings};
 use otter_swiss::ui::theme::Theme;
 use otter_swiss::ui::views::audio_player::{AudioLaunchContext, AudioPlayerView};
 use windows::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, SetDefaultDllDirectories,
 };
 
-fn validate_audio_arg(raw: &OsStr) -> Result<PathBuf, String> {
+fn validate_audio_arg(raw: &OsStr, is_en: bool) -> Result<PathBuf, String> {
+    let txt = strings(is_en).multimedia;
     let lossy = raw.to_string_lossy();
     if lossy.is_empty() || lossy.contains("://") || lossy.starts_with('-') {
-        return Err("Ruta de audio inválida.".into());
+        return Err(txt.err_invalid_audio_path.into());
     }
     let abs = std::path::absolute(Path::new(raw)).map_err(|e| e.to_string())?;
     if !abs.exists() {
-        return Err(format!("No existe: {}", abs.display()));
+        return Err((txt.err_audio_not_found)(&abs.display()));
     }
     if abs.is_dir() {
         return Ok(abs);
@@ -36,7 +38,7 @@ fn validate_audio_arg(raw: &OsStr) -> Result<PathBuf, String> {
     if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
         Ok(abs)
     } else {
-        Err(format!("Extensión .{ext} no soportada"))
+        Err((txt.err_unsupported_audio_ext)(&ext))
     }
 }
 
@@ -46,8 +48,12 @@ fn main() {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     }
 
+    let lang = Lang::load_persisted();
+    let is_en = lang.is_en();
+    let txt = strings(is_en).multimedia;
+
     let (initial_file, arg_error) = match std::env::args_os().nth(1) {
-        Some(raw) => match validate_audio_arg(&raw) {
+        Some(raw) => match validate_audio_arg(&raw, is_en) {
             Ok(p) => (Some(p), None),
             Err(e) => (None, Some(e)),
         },
@@ -58,7 +64,7 @@ fn main() {
     let window_icon = icon_from_memory(include_bytes!("../../assets/brand/logo.png")).ok();
 
     let window = WindowBuilder::new()
-        .with_title("OtterSwiss Audio")
+        .with_title(txt.audio_window_title)
         .with_decorations(false)
         .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(540.0, 226.0))

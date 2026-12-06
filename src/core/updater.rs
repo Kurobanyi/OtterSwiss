@@ -11,24 +11,35 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU8;
+#[cfg(not(feature = "ms-store"))]
+use std::sync::atomic::Ordering;
 
+#[cfg(not(feature = "ms-store"))]
 use serde::Deserialize;
 
 use crate::core::error::{CoreError, CoreResult};
+#[cfg(not(feature = "ms-store"))]
 use crate::core::platform::package;
+#[cfg(not(feature = "ms-store"))]
 use crate::core::platform::safe_fs::delete_verified_file;
+#[cfg(not(feature = "ms-store"))]
 use crate::core::security::data_dir::ensure_admin_only_data_dir;
+#[cfg(not(feature = "ms-store"))]
 use crate::core::security::download::{
     DownloadPolicy, reopen_verified_for_exec, secure_download_and_verify_with_progress,
     validate_https_host,
 };
+#[cfg(not(feature = "ms-store"))]
 use crate::core::security::http::{self, Timeouts};
 
+#[cfg(not(feature = "ms-store"))]
 const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/Kurobanyi/OtterSwiss/releases/latest";
 
 /// Hosts a los que puede redirigir la descarga de un asset de GitHub Releases.
+#[cfg(not(feature = "ms-store"))]
 const GITHUB_DOWNLOAD_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
@@ -37,11 +48,15 @@ const GITHUB_DOWNLOAD_HOSTS: &[&str] = &[
 
 /// CN del certificado Authenticode con el que se firman las releases. Mientras sea `None` solo se exige el
 /// SHA-256; al firmar las releases, poner aquí el CN para que el updater rechace binarios sin esa firma.
+#[cfg(not(feature = "ms-store"))]
 const UPDATE_SIGNER_CN: Option<&str> = None;
 
+#[cfg(not(feature = "ms-store"))]
 const MAX_RELEASE_JSON_BYTES: usize = 1024 * 1024;
+#[cfg(not(feature = "ms-store"))]
 const MAX_INSTALLER_BYTES: u64 = 200 * 1024 * 1024;
 
+#[cfg(not(feature = "ms-store"))]
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubAsset {
     pub name: String,
@@ -52,6 +67,7 @@ pub struct GitHubAsset {
     pub digest: Option<String>,
 }
 
+#[cfg(not(feature = "ms-store"))]
 #[derive(Debug, Clone, Deserialize)]
 pub struct GitHubRelease {
     pub tag_name: String,
@@ -149,6 +165,7 @@ pub fn is_newer_version(remote_tag: &str, current_ver: &str) -> bool {
 }
 
 /// Solo letras, dígitos, `.`, `-` y `_`, terminado en `.exe`: el nombre remoto se usa como nombre de archivo.
+#[cfg(any(not(feature = "ms-store"), test))]
 fn is_safe_asset_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 120
@@ -159,6 +176,7 @@ fn is_safe_asset_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
+#[cfg(any(not(feature = "ms-store"), test))]
 fn parse_sha256_digest(digest: Option<&str>) -> Option<String> {
     let hex = digest?.trim().strip_prefix("sha256:")?;
     if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -168,9 +186,15 @@ fn parse_sha256_digest(digest: Option<&str>) -> Option<String> {
     }
 }
 
-/// Devuelve el estado de actualización respetando la identidad de paquete MSIX sin consultar la red.
+/// Devuelve el estado de actualización respetando la build de Store o identidad MSIX sin consultar la red.
+#[cfg(feature = "ms-store")]
 pub fn check_update_status() -> CoreResult<UpdateStatus> {
-    if package::is_packaged() {
+    Ok(UpdateStatus::ManagedByStore)
+}
+
+#[cfg(not(feature = "ms-store"))]
+pub fn check_update_status() -> CoreResult<UpdateStatus> {
+    if package::is_store_build() {
         return Ok(UpdateStatus::ManagedByStore);
     }
     match check_for_updates()? {
@@ -179,8 +203,14 @@ pub fn check_update_status() -> CoreResult<UpdateStatus> {
     }
 }
 
+#[cfg(feature = "ms-store")]
 pub fn check_for_updates() -> CoreResult<Option<UpdateReleaseInfo>> {
-    if package::is_packaged() {
+    Ok(None)
+}
+
+#[cfg(not(feature = "ms-store"))]
+pub fn check_for_updates() -> CoreResult<Option<UpdateReleaseInfo>> {
+    if package::is_store_build() {
         return Ok(None);
     }
     let response = http::get(
@@ -243,6 +273,7 @@ pub fn check_for_updates() -> CoreResult<Option<UpdateReleaseInfo>> {
     }))
 }
 
+#[cfg(not(feature = "ms-store"))]
 fn update_policy(info: &UpdateReleaseInfo) -> DownloadPolicy<'_> {
     DownloadPolicy {
         url: &info.download_url,
@@ -255,12 +286,24 @@ fn update_policy(info: &UpdateReleaseInfo) -> DownloadPolicy<'_> {
 }
 
 /// Descarga y verifica el instalador en `ProgramData\OtterSwiss\Updates`. Devuelve su ruta.
+#[cfg(feature = "ms-store")]
+pub fn download_and_install_update(
+    _info: &UpdateReleaseInfo,
+    _cancel_flag: &Arc<AtomicBool>,
+    _progress_sig: &Arc<AtomicU8>,
+) -> CoreResult<PathBuf> {
+    Err(CoreError::Validation(
+        "Gestionado por Microsoft Store".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "ms-store"))]
 pub fn download_and_install_update(
     info: &UpdateReleaseInfo,
     cancel_flag: &Arc<AtomicBool>,
     progress_sig: &Arc<AtomicU8>,
 ) -> CoreResult<PathBuf> {
-    if package::is_packaged() {
+    if package::is_store_build() {
         return Err(CoreError::Validation(
             "Gestionado por Microsoft Store".to_string(),
         ));
@@ -303,11 +346,22 @@ pub fn download_and_install_update(
 
 /// Lanza el instalador verificado y cierra OtterSwiss. El archivo se reabre verificado y se mantiene
 /// abierto (sin permitir escritura ni borrado) hasta que el proceso del instalador ya arrancó.
+#[cfg(feature = "ms-store")]
+pub fn launch_installer_and_exit(
+    _installer_path: &Path,
+    _info: &UpdateReleaseInfo,
+) -> CoreResult<()> {
+    Err(CoreError::Validation(
+        "Gestionado por Microsoft Store".to_string(),
+    ))
+}
+
+#[cfg(not(feature = "ms-store"))]
 pub fn launch_installer_and_exit(
     installer_path: &Path,
     info: &UpdateReleaseInfo,
 ) -> CoreResult<()> {
-    if package::is_packaged() {
+    if package::is_store_build() {
         return Err(CoreError::Validation(
             "Gestionado por Microsoft Store".to_string(),
         ));
@@ -375,6 +429,7 @@ mod tests {
 
     /// CL-03: la consulta real a GitHub con el cliente HTTPS compartido. Necesita red, por eso es `#[ignore]`:
     /// `cargo test --lib consulta_real -- --ignored`.
+    #[cfg(not(feature = "ms-store"))]
     #[test]
     #[ignore]
     fn consulta_real_de_la_ultima_version() {

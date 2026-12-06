@@ -738,7 +738,7 @@ fn DiagnosticsReportCard(any_busy: bool) -> Element {
                         div { class: "item-row row-between",
                             span { "{txt.diag_boot_label}" }
                             span { class: "fw-semibold",
-                                {d.last_boot_ms.map_or_else(|| "N/D".to_string(), |ms| format!("{ms} ms"))}
+                                {d.last_boot_ms.map_or_else(|| txt.diag_not_available.to_string(), |ms| format!("{ms} ms"))}
                             }
                         }
                         div { class: "item-row row-between",
@@ -825,6 +825,7 @@ fn HashCheckerCard() -> Element {
                                         r#type: "text",
                                         value: "{exp_val}",
                                         placeholder: "{txt.hash_compare_placeholder}",
+                                        "aria-label": "{txt.hash_compare_placeholder}",
                                         oninput: move |evt| expected.set(evt.value()),
                                     }
                                     if let Some((cls, label)) = badge {

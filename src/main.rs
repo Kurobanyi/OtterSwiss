@@ -143,7 +143,7 @@ fn main() {
         }
         Some(SatelliteLaunch::EqPanel(cmd)) => {
             let window = WindowBuilder::new()
-                .with_title("OtterSwiss — EQ")
+                .with_title(strings(en).multimedia.eq_window_title)
                 .with_always_on_top(true)
                 .with_inner_size(LogicalSize::new(470.0, 275.0))
                 .with_resizable(false);
@@ -154,7 +154,7 @@ fn main() {
         }
         Some(SatelliteLaunch::ExtractPanel(cmd)) => {
             let window = WindowBuilder::new()
-                .with_title("OtterSwiss — FLAC")
+                .with_title(strings(en).multimedia.extract_window_title)
                 .with_always_on_top(true)
                 .with_inner_size(LogicalSize::new(430.0, 235.0))
                 .with_resizable(false);

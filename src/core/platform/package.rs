@@ -16,6 +16,12 @@ pub fn is_packaged() -> bool {
     *IS_PACKAGED.get_or_init(detect_packaged)
 }
 
+/// `true` cuando el binario fue compilado con `--features ms-store` o corre dentro de un contenedor MSIX.
+#[must_use]
+pub fn is_store_build() -> bool {
+    cfg!(feature = "ms-store") || is_packaged()
+}
+
 fn detect_packaged() -> bool {
     let mut len: u32 = 0;
     // SAFETY: `len` apunta a un `u32` válido en la pila y pasar `None` como búfer
@@ -53,5 +59,14 @@ mod tests {
         let first = is_packaged();
         let second = is_packaged();
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn store_build_reflects_feature_flag() {
+        if cfg!(feature = "ms-store") {
+            assert!(is_store_build());
+        } else {
+            assert_eq!(is_store_build(), is_packaged());
+        }
     }
 }

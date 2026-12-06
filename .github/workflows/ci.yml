@@ -24,8 +24,12 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Clippy (MS Store)
+        run: cargo clippy --all-targets --features ms-store -- -D warnings
       - name: Pruebas
         run: cargo test --locked
+      - name: Pruebas (MS Store)
+        run: cargo test --locked --features ms-store
 
   msrv:
     name: MSRV (Rust 1.93)
@@ -36,6 +40,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Compila en MSRV
         run: cargo check --locked
+      - name: Compila en MSRV (MS Store)
+        run: cargo check --locked --features ms-store
 
   supply-chain:
     name: Licencias y avisos

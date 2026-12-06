@@ -22,7 +22,8 @@ use crate::core::player::ipc::{
 };
 use crate::core::player::mpv_ffi::{MpvEvent, MpvHandle, MpvLibrary};
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
-use crate::ui::i18n::Lang;
+use crate::ui::document::sync_document_attrs;
+use crate::ui::i18n::{Lang, strings};
 use crate::ui::theme::Theme;
 
 const TOP_BAR_CSS: f64 = 48.0;
@@ -240,6 +241,7 @@ struct EngineRuntime {
     extract_done_rx: Receiver<Result<PathBuf, String>>,
     eq_child: Option<Child>,
     extract_child: Option<Child>,
+    is_en: bool,
     state: PlayerSnapshot,
     prefs_dirty: bool,
     last_prefs_save: Instant,
@@ -263,6 +265,7 @@ impl EngineRuntime {
         video_path: PathBuf,
         snap: Arc<Mutex<PlayerSnapshot>>,
         action_rx: Receiver<PlayerAction>,
+        is_en: bool,
     ) -> Result<Self, String> {
         let lib = MpvLibrary::load_from_app_dir()?;
         let prefs = load_player_prefs();
@@ -330,6 +333,7 @@ impl EngineRuntime {
             extract_done_rx,
             eq_child: None,
             extract_child: None,
+            is_en,
             state,
             prefs_dirty: false,
             last_prefs_save: Instant::now(),
@@ -407,7 +411,7 @@ impl EngineRuntime {
 
         if let Some(gains) = latest_eq {
             apply_eq_filter(&self.mpv, &gains);
-            self.show_toast("Ecualizador actualizado");
+            self.show_toast(strings(self.is_en).multimedia.eq_updated);
         }
         if let Some((start, end)) = extract_req {
             self.start_audio_extraction(start, end);
@@ -415,6 +419,7 @@ impl EngineRuntime {
     }
 
     fn drain_extract_results(&mut self) {
+        let txt = strings(self.is_en).multimedia;
         while let Ok(res) = self.extract_done_rx.try_recv() {
             match res {
                 Ok(out) => {
@@ -422,9 +427,9 @@ impl EngineRuntime {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    self.show_toast(&format!("FLAC guardado: {name}"));
+                    self.show_toast(&format!("{} {name}", txt.extracted_prefix));
                 }
-                Err(e) => self.show_toast(&format!("Error FLAC: {e}")),
+                Err(e) => self.show_toast(&format!("{} {e}", txt.extract_err_prefix)),
             }
         }
     }
@@ -678,15 +683,16 @@ impl EngineRuntime {
     }
 
     fn start_audio_extraction(&mut self, start: f64, end: f64) {
+        let txt = strings(self.is_en).multimedia;
         if self.extract_busy.swap(true, Ordering::AcqRel) {
-            self.show_toast("Ya hay una extracción en curso…");
+            self.show_toast(txt.extract_already_running);
             return;
         }
         let input = self.video_path.clone();
         let cancel = Arc::clone(&self.extract_cancel);
         let busy = Arc::clone(&self.extract_busy);
         let done_tx = self.extract_done_tx.clone();
-        self.show_toast("Extrayendo audio a FLAC…");
+        self.show_toast(txt.extracting_flac);
 
         std::thread::spawn(move || {
             let result = unique_flac_path(&input).and_then(|flac_out| {
@@ -708,36 +714,6 @@ fn apply_shader_preset(mpv: &MpvHandle, preset: ShaderPreset) {
     }
 }
 
-struct PlayerTexts {
-    app_title: &'static str,
-    eq_btn: &'static str,
-    flac_btn: &'static str,
-    fullscreen_tip: &'static str,
-}
-
-impl PlayerTexts {
-    fn for_lang(is_english: bool) -> &'static Self {
-        match is_english {
-            true => &EN,
-            false => &ES,
-        }
-    }
-}
-
-static ES: PlayerTexts = PlayerTexts {
-    app_title: "OtterSwiss Player",
-    eq_btn: "EQ",
-    flac_btn: "FLAC",
-    fullscreen_tip: "Pantalla completa (F)",
-};
-
-static EN: PlayerTexts = PlayerTexts {
-    app_title: "OtterSwiss Player",
-    eq_btn: "EQ",
-    flac_btn: "FLAC",
-    fullscreen_tip: "Fullscreen (F)",
-};
-
 fn stage_margins(fullscreen: bool, fs_controls: bool) -> (f64, f64) {
     if !fullscreen {
         (TOP_BAR_CSS, DOCK_BAR_CSS)
@@ -752,10 +728,15 @@ fn stage_margins(fullscreen: bool, fs_controls: bool) -> (f64, f64) {
 pub fn PlayerShellView() -> Element {
     let ctx = use_context::<PlayerLaunchContext>();
     let desktop = use_window();
-    let lang = use_signal(Lang::load_persisted);
+    let mut lang = use_signal(Lang::load_persisted);
     let theme = use_signal(Theme::load_persisted);
-    let txt = PlayerTexts::for_lang(lang.read().is_en());
+    let is_en = lang.read().is_en();
+    let txt = strings(is_en).multimedia;
     let theme_css = theme.read().css_name();
+
+    use_effect(move || {
+        sync_document_attrs(theme.read().css_name(), lang.read().html_code());
+    });
 
     let file_name = ctx
         .video_path
@@ -805,7 +786,7 @@ pub fn PlayerShellView() -> Element {
         let path_thread = ctx.video_path.clone();
 
         let worker = std::thread::spawn(move || {
-            match EngineRuntime::start(wid, path_thread, snap_thread.clone(), action_rx) {
+            match EngineRuntime::start(wid, path_thread, snap_thread.clone(), action_rx, is_en) {
                 Ok(mut rt) => rt.run_loop(&stop_thread),
                 Err(e) => {
                     if let Ok(mut g) = snap_thread.lock() {
@@ -1028,7 +1009,7 @@ pub fn PlayerShellView() -> Element {
                     class: "top-brand",
                     onmousedown: move |_| { win_drag.drag(); },
                     img { class: "brand-icon", src: "{logo_data_uri}", alt: "OtterSwiss" }
-                    span { class: "top-title fw-semibold", "{txt.app_title}" }
+                    span { class: "top-title fw-semibold", "{txt.player_title}" }
                     span { class: "player-file-pill mono", "{file_name}" }
                 }
                 div {
@@ -1040,17 +1021,30 @@ pub fn PlayerShellView() -> Element {
                         span { class: "player-toast mono", "{toast_txt}" }
                     }
                     button {
+                        class: "theme-toggle-btn",
+                        title: strings(is_en).switch_language,
+                        onclick: move |_| {
+                            let next = lang.read().toggle();
+                            lang.set(next);
+                            next.save_persisted();
+                        },
+                        "{lang.read().code()}"
+                    }
+                    button {
                         class: "win-btn",
+                        title: strings(is_en).minimize,
                         onclick: move |_| { win_min.set_minimized(true); },
                         "\u{E921}"
                     }
                     button {
                         class: "win-btn",
+                        title: strings(is_en).maximize,
                         onclick: move |_| { win_max.toggle_maximized(); },
                         "\u{E922}"
                     }
                     button {
                         class: "win-btn win-close-btn",
+                        title: strings(is_en).close,
                         onclick: move |_| { win_close.close(); },
                         "\u{E8BB}"
                     }

@@ -1,5 +1,24 @@
 # Changelog — OtterSwiss
 
+## [7.0.0] — 2026-12-05
+
+### Novedades y cambios mayores
+- **Doble edición separada en compilación (`GitHub` vs `Microsoft Store`):**
+  - **Build GitHub (por defecto):** mantiene el auto-actualizador nativo desde GitHub Releases y el instalador Inno Setup (`OtterSwiss-Setup-v7.0.0.exe`).
+  - **Build Microsoft Store (`--features ms-store`):** excluye en tiempo de compilación todo el código, consultas de red e interfaz del auto-actualizador para recibir actualizaciones únicamente desde el canal de Microsoft Store (`OtterSwiss-Store-v7.0.0-x64.zip`).
+  - Añadidos `installer/build-releases.ps1` y matriz dual en CI y `release.yml`.
+- **Activación bilingüe completa (ES / EN) en toda la suite:**
+  - Nuevo catálogo `src/ui/i18n/multimedia.rs` conectado en `OtterSwiss Audio`, `OtterSwiss Player`, paneles satélites (`eq_panel`, `extract_panel`) y mensajes de validación de entrada, con selector de idioma rápido en ambos reproductores y sincronización dinámica de `<html lang>`.
+  - Etiquetas de navegación (`ShellStrings::page_labels`) y título nativo de ventana reactivos al cambio de idioma en tiempo real.
+  - Mensajes de métricas, deriva (*drift*), perfiles y diagnósticos completamente localizados y reactivos (`Msg::new`) e instalador `otterswiss.iss` bilingüe mediante `[CustomMessages]`.
+- **Endurecimiento de seguridad y calidad:**
+  - `metrics.rs`: gestión RAII con `SafeHandle` sobre `CreateToolhelp32Snapshot` y persistencia protegida anti-junctions (`SEC-19`) mediante `safe_fs::{read_bounded_bytes, write_file_inside}`.
+  - `hash.rs`: lectura única sobre el descriptor abierto para eliminar la ventana TOCTOU entre `metadata` y `open`.
+  - `profiles.rs`: límite de tamaño (`MAX_PROFILE_BYTES`) con lectura acotada en importación de perfiles JSON.
+  - `cleaner.rs`, `player.rs` y `tools.rs`: orden canónico, reutilización de `VIDEO_EXTENSIONS` y `aria-label` accesible en el verificador de hash.
+
+---
+
 ## [6.4.0] — 2026-12-05
 
 ### Novedades

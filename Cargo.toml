@@ -1,6 +1,6 @@
 [package]
 name = "otter_swiss"
-version = "6.4.0"
+version = "7.0.0"
 edition = "2024"
 rust-version = "1.93"
 description = "OtterSwiss — Suite portable de optimización y utilidades nativas para Windows"
@@ -8,6 +8,11 @@ license = "MIT"
 repository = "https://github.com/Kurobanyi/OtterSwiss"
 readme = "README.md"
 publish = false
+
+[features]
+default = []
+# Build exclusiva para Microsoft Store: excluye por completo el auto-actualizador de GitHub.
+ms-store = []
 
 [lib]
 name = "otter_swiss"

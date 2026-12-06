@@ -5,47 +5,9 @@ use dioxus::prelude::*;
 use crate::core::cli::CliCommand;
 use crate::core::player::ipc::{PipeCommand, send_pipe_message};
 use crate::ui::components::{StatusBanner, Tone};
-use crate::ui::i18n::Lang;
+use crate::ui::document::sync_document_attrs;
+use crate::ui::i18n::{Lang, strings};
 use crate::ui::theme::Theme;
-
-struct ExtractTexts {
-    title: &'static str,
-    start_lbl: &'static str,
-    end_lbl: &'static str,
-    est_lbl: &'static str,
-    action_btn: &'static str,
-    sent_ok: &'static str,
-    no_pipe: &'static str,
-}
-
-impl ExtractTexts {
-    fn for_lang(is_english: bool) -> &'static Self {
-        match is_english {
-            true => &EN,
-            false => &ES,
-        }
-    }
-}
-
-static ES: ExtractTexts = ExtractTexts {
-    title: "Extractor de audio a FLAC",
-    start_lbl: "Inicio",
-    end_lbl: "Fin",
-    est_lbl: "Tamaño estimado FLAC",
-    action_btn: "Extraer a FLAC",
-    sent_ok: "Extracción iniciada en segundo plano…",
-    no_pipe: "Sin conexión activa con el reproductor.",
-};
-
-static EN: ExtractTexts = ExtractTexts {
-    title: "Audio to FLAC Extractor",
-    start_lbl: "Start",
-    end_lbl: "End",
-    est_lbl: "Estimated FLAC size",
-    action_btn: "Extract to FLAC",
-    sent_ok: "Extraction started in background…",
-    no_pipe: "No active connection to the player.",
-};
 
 fn format_mmss(secs: f64) -> String {
     let total = secs.max(0.0).round() as u64;
@@ -84,8 +46,12 @@ pub fn ExtractPanelView() -> Element {
 
     let lang = use_signal(Lang::load_persisted);
     let theme = use_signal(Theme::load_persisted);
-    let txt = ExtractTexts::for_lang(lang.read().is_en());
+    let txt = strings(lang.read().is_en()).multimedia;
     let theme_css = theme.read().css_name();
+
+    use_effect(move || {
+        sync_document_attrs(theme.read().css_name(), lang.read().html_code());
+    });
 
     let mut start_sec = use_signal(|| 0.0f64);
     let mut end_sec = use_signal(move || total_secs);
@@ -106,7 +72,7 @@ pub fn ExtractPanelView() -> Element {
             class: "extract-shell",
             "data-theme": "{theme_css}",
             div { class: "row-between",
-                span { class: "eq-title", "{txt.title}" }
+                span { class: "eq-title", "{txt.extract_title}" }
                 if !video_name.is_empty() {
                     span { class: "player-file-pill mono", "{video_name}" }
                 }

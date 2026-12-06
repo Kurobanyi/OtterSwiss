@@ -30,7 +30,9 @@ jobs:
           }
 
       - run: cargo test --locked
+      - run: cargo test --locked --features ms-store
       - run: cargo build --release --locked
+      - run: cargo build --release --locked --features ms-store --target-dir target-store
 
       - name: Descargar libmpv-2.dll (LGPL x64)
         shell: pwsh
@@ -49,6 +51,7 @@ jobs:
             throw "libmpv-2.dll no estaba dentro del archivo descargado"
           }
           Copy-Item $dll.FullName "target\release\libmpv-2.dll" -Force
+          Copy-Item $dll.FullName "target-store\release\libmpv-2.dll" -Force
 
       - name: Instalar Inno Setup
         shell: pwsh
@@ -65,14 +68,33 @@ jobs:
         shell: pwsh
         run: iscc installer\otterswiss.iss
 
+      - name: Empaquetar build Microsoft Store
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "otterswiss-store"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target-store\release\otter_swiss.exe" $stage
+          Copy-Item "target-store\release\otterswiss-player.exe" $stage
+          Copy-Item "target-store\release\otterswiss-audio.exe" $stage
+          Copy-Item "target-store\release\libmpv-2.dll" $stage
+          Copy-Item "THIRD_PARTY_NOTICES.md" $stage
+          Copy-Item "docs\STORE.md" $stage
+          $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $storeZip -Force
+
       - name: Publicar la release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $setup = "dist\OtterSwiss-Setup-${{ github.ref_name }}.exe"
+          $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"
           if (-not (Test-Path $setup)) {
             Get-ChildItem dist
             throw "No se encontró $setup"
           }
-          gh release create "${{ github.ref_name }}" $setup --title "OtterSwiss ${{ github.ref_name }}" --notes-file CHANGELOG.md
+          if (-not (Test-Path $storeZip)) {
+            Get-ChildItem dist
+            throw "No se encontró $storeZip"
+          }
+          gh release create "${{ github.ref_name }}" $setup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file CHANGELOG.md

@@ -1,10 +1,10 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v6.4</h1>
+  <h1>OtterSwiss v7.0</h1>
   <p><strong>Suite portable de optimización, diagnóstico, reparación, utilidades nativas y reproductores multimedia (video por GPU y música retro) para Windows 10 / 11 (x64)</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-6.4.0-informational" alt="Version 6.4.0" />
+    <img src="https://img.shields.io/badge/Version-7.0.0-informational" alt="Version 7.0.0" />
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
     <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />
@@ -22,6 +22,8 @@
 **OtterSwiss** es una suite de mantenimiento, diagnóstico y multimedia para Windows escrita íntegramente en **Rust** (Edición 2024) con interfaz frameless moderna en **Dioxus 0.7**.
 
 A diferencia de utilidades basadas en scripts opacos de PowerShell o ajustes «placebo», OtterSwiss opera mediante **llamadas nativas a la API Win32**, transacciones atómicas con **Rollback** obligatorio y arquitecturas seguras frente a condiciones de carrera (anti-TOCTOU).
+
+Se distribuye en **dos ediciones compiladas por separado**: **GitHub** (instalador tradicional con auto-actualizador verificado) y **Microsoft Store** (`--features ms-store`, sin auto-actualizador propio para delegar las actualizaciones al canal oficial de la Store).
 
 El proyecto se distribuye como **tres ejecutables** independientes:
 

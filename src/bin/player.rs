@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder, icon_from_memory};
 use dioxus::prelude::LaunchBuilder;
+use otter_swiss::core::cli::VIDEO_EXTENSIONS;
 use otter_swiss::ui::document::player_document_head;
+use otter_swiss::ui::i18n::{Lang, strings};
 use otter_swiss::ui::theme::Theme;
 use otter_swiss::ui::views::player_shell::{PlayerLaunchContext, PlayerShellView};
 use windows::Win32::System::LibraryLoader::{
@@ -17,21 +19,20 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows::core::PCWSTR;
 
-const VALID_EXTENSIONS: [&str; 8] = ["mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "m4v"];
-
-fn validate_video_path(raw: &OsStr) -> Result<PathBuf, String> {
+fn validate_video_path(raw: &OsStr, is_en: bool) -> Result<PathBuf, String> {
+    let txt = strings(is_en).multimedia;
     let lossy = raw.to_string_lossy();
     if lossy.is_empty()
         || lossy.contains("://")
         || lossy.starts_with('-')
         || lossy.to_ascii_lowercase().starts_with("edl:")
     {
-        return Err("Solo se admiten rutas locales de video válidas.".into());
+        return Err(txt.err_local_video_only.into());
     }
 
     let abs = std::path::absolute(Path::new(raw)).map_err(|e| e.to_string())?;
     if !abs.is_file() {
-        return Err(format!("El archivo no existe: {}", abs.display()));
+        return Err((txt.err_file_not_found)(&abs.display()));
     }
 
     let ext = abs
@@ -39,14 +40,14 @@ fn validate_video_path(raw: &OsStr) -> Result<PathBuf, String> {
         .and_then(OsStr::to_str)
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    if !VALID_EXTENSIONS.contains(&ext.as_str()) {
-        return Err("Extensión de video no soportada.".into());
+    if !VIDEO_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(txt.err_unsupported_video_ext.into());
     }
     Ok(abs)
 }
 
-fn show_error_dialog(message: &str) {
-    let title: Vec<u16> = OsStr::new("OtterSwiss Player")
+fn show_error_dialog(message: &str, app_title: &str) {
+    let title: Vec<u16> = OsStr::new(app_title)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
@@ -71,15 +72,19 @@ fn main() {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     }
 
+    let lang = Lang::load_persisted();
+    let is_en = lang.is_en();
+    let txt = strings(is_en).multimedia;
+
     let Some(arg): Option<OsString> = std::env::args_os().nth(1) else {
-        show_error_dialog("Abre un archivo de video compatible con OtterSwiss Player.");
+        show_error_dialog(txt.err_open_compatible_video, txt.player_title);
         std::process::exit(1);
     };
 
-    let video_path = match validate_video_path(&arg) {
+    let video_path = match validate_video_path(&arg, is_en) {
         Ok(p) => p,
         Err(e) => {
-            show_error_dialog(&e);
+            show_error_dialog(&e, txt.player_title);
             std::process::exit(1);
         }
     };
@@ -88,8 +93,8 @@ fn main() {
     let window_icon = icon_from_memory(include_bytes!("../../assets/brand/logo.png")).ok();
     let file_title = video_path
         .file_name()
-        .map(|n| format!("{} — OtterSwiss Player", n.to_string_lossy()))
-        .unwrap_or_else(|| "OtterSwiss Player".to_string());
+        .map(|n| format!("{} — {}", n.to_string_lossy(), txt.player_title))
+        .unwrap_or_else(|| txt.player_title.to_string());
 
     let window = WindowBuilder::new()
         .with_title(file_title)

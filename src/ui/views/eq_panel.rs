@@ -5,7 +5,8 @@ use dioxus::prelude::*;
 use crate::core::cli::CliCommand;
 use crate::core::player::ipc::{PipeCommand, load_eq_profile, save_eq_profile, send_pipe_message};
 use crate::ui::components::{StatusBanner, Tone};
-use crate::ui::i18n::Lang;
+use crate::ui::document::sync_document_attrs;
+use crate::ui::i18n::{Lang, strings};
 use crate::ui::theme::Theme;
 
 const BAND_LABELS: [&str; 10] = [
@@ -16,39 +17,6 @@ const PRESET_FLAT: [f32; 10] = [0.0; 10];
 const PRESET_BASS: [f32; 10] = [6.0, 5.0, 3.5, 1.5, 0.0, 0.0, 0.0, 1.0, 1.5, 2.0];
 const PRESET_CINEMA: [f32; 10] = [4.5, 3.5, 1.5, 0.0, -1.0, 1.5, 3.0, 2.5, 3.5, 4.0];
 const PRESET_VOICE: [f32; 10] = [-4.0, -2.5, 0.0, 2.0, 4.0, 5.0, 4.0, 2.0, 0.0, -2.0];
-
-struct EqTexts {
-    title: &'static str,
-    preset_flat: &'static str,
-    preset_bass: &'static str,
-    preset_cinema: &'static str,
-    preset_voice: &'static str,
-}
-
-impl EqTexts {
-    fn for_lang(is_english: bool) -> &'static Self {
-        match is_english {
-            true => &EN,
-            false => &ES,
-        }
-    }
-}
-
-static ES: EqTexts = EqTexts {
-    title: "Ecualizador",
-    preset_flat: "Plano",
-    preset_bass: "Bass",
-    preset_cinema: "Cine",
-    preset_voice: "Voz",
-};
-
-static EN: EqTexts = EqTexts {
-    title: "Equalizer",
-    preset_flat: "Flat",
-    preset_bass: "Bass",
-    preset_cinema: "Cinema",
-    preset_voice: "Voice",
-};
 
 fn preset_matches(a: &[f32; 10], b: &[f32; 10]) -> bool {
     a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() < 0.05)
@@ -88,8 +56,12 @@ pub fn EqPanelView() -> Element {
 
     let lang = use_signal(Lang::load_persisted);
     let theme = use_signal(Theme::load_persisted);
-    let txt = EqTexts::for_lang(lang.read().is_en());
+    let txt = strings(lang.read().is_en()).multimedia;
     let theme_css = theme.read().css_name();
+
+    use_effect(move || {
+        sync_document_attrs(theme.read().css_name(), lang.read().html_code());
+    });
 
     let mut gains = use_signal(load_eq_profile);
     let mut error_msg = use_signal(|| None::<String>);
@@ -112,7 +84,7 @@ pub fn EqPanelView() -> Element {
             "data-theme": "{theme_css}",
             div { class: "eq-topbar",
                 div { class: "eq-title-group",
-                    span { class: "eq-title", "{txt.title}" }
+                    span { class: "eq-title", "{txt.eq_title}" }
                     span { class: "eq-range-hint", "±12 dB" }
                 }
                 div { class: "arc-segmented", role: "group",

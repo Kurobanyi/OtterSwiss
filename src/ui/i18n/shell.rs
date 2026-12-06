@@ -23,6 +23,8 @@ pub struct ShellStrings {
     pub standard_mode_hint: &'static str,
     pub relaunch_as_admin: &'static str,
     pub navigation: &'static str,
+    /// Etiquetas de sección en la barra de navegación, en el orden de `ActiveTab::ALL`.
+    pub page_labels: [&'static str; 13],
     /// Descripción bajo el título de cada página, en el orden de `ActiveTab::ALL`.
     pub page_descriptions: [&'static str; 13],
 }
@@ -57,6 +59,21 @@ pub static ES: ShellStrings = ShellStrings {
     standard_mode_hint: "Lo que cambia el sistema (optimizar, Debloater, DNS, drivers, tienda, servicios/equipo al inicio) y parte de la limpieza piden administrador; el resto funciona así.",
     relaunch_as_admin: "Reabrir como administrador",
     navigation: "Secciones",
+    page_labels: [
+        "Inicio",
+        "Limpiador",
+        "Debloater",
+        "DNS",
+        "Drivers",
+        "Archivos",
+        "Herramientas",
+        "Desinstalador",
+        "Arranque",
+        "Espacio",
+        "Monitor",
+        "Hardware",
+        "Sensores",
+    ],
     page_descriptions: [
         "Resumen del equipo y optimización con respaldo para revertir.",
         "Libera espacio borrando temporales, cachés y la papelera.",
@@ -104,6 +121,21 @@ pub static EN: ShellStrings = ShellStrings {
     standard_mode_hint: "What changes the system (optimizer, Debloater, DNS, drivers, store, machine/service startup) and part of the cleanup need an administrator; the rest works as is.",
     relaunch_as_admin: "Reopen as administrator",
     navigation: "Sections",
+    page_labels: [
+        "Home",
+        "Cleaner",
+        "Debloater",
+        "DNS",
+        "Drivers",
+        "Archiver",
+        "Tools & Store",
+        "Uninstaller",
+        "Startup",
+        "Space",
+        "Monitor",
+        "Hardware",
+        "Sensors",
+    ],
     page_descriptions: [
         "System overview and optimization with a backup to revert.",
         "Free up space by deleting temporary files, caches and the Recycle Bin.",
@@ -146,6 +178,7 @@ mod tests {
                 s.navigation,
             ]
             .into_iter()
+            .chain(s.page_labels)
             .chain(s.page_descriptions)
             {
                 assert!(!f.trim().is_empty());

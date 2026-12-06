@@ -17,7 +17,7 @@ pub fn SettingsView() -> Element {
     let txt = strings(en).settings;
     let current = *layout.read();
     let current_theme = *theme.read();
-    let is_store = package::is_packaged();
+    let is_store = package::is_store_build();
 
     let mut set_layout = move |next: LayoutPrefs| {
         layout.set(next);

@@ -9,6 +9,9 @@ use dioxus::prelude::*;
 
 use crate::core::audio::engine::{AudioAction, AudioSnapshot, spawn_audio_engine};
 use crate::core::audio::playlist::{load_playlist_cache, save_playlist_cache};
+use crate::ui::document::sync_document_attrs;
+use crate::ui::i18n::{Lang, strings};
+use crate::ui::theme::Theme;
 
 #[derive(Debug, Clone)]
 pub struct AudioLaunchContext {
@@ -34,6 +37,14 @@ fn sync_window_height(desktop: &DesktopContext, eq_open: bool, pl_open: bool) {
 pub fn AudioPlayerView() -> Element {
     let ctx = use_context::<AudioLaunchContext>();
     let desktop = use_window();
+    let mut lang = use_signal(Lang::load_persisted);
+    let theme = use_hook(Theme::load_persisted);
+    let is_en = lang.read().is_en();
+    let txt = strings(is_en).multimedia;
+
+    use_effect(move || {
+        sync_document_attrs(theme.css_name(), lang.read().html_code());
+    });
 
     let logo_data_uri = use_hook(|| {
         format!(
@@ -52,10 +63,11 @@ pub fn AudioPlayerView() -> Element {
     });
 
     let initial_error = ctx.arg_error.clone();
+    let notice_lbl = txt.audio_notice;
     let snap_arc = use_hook(|| {
         let mut def = AudioSnapshot::default();
         if let Some(err) = initial_error {
-            def.artist = "AVISO".to_string();
+            def.artist = notice_lbl.to_string();
             def.title = err;
         }
         Arc::new(Mutex::new(def))
@@ -134,11 +146,11 @@ pub fn AudioPlayerView() -> Element {
     let vol_str = format!("{:.0}", snap.volume);
     let bal_str = format!("{:.0}", snap.balance);
     let play_label = if snap.paused {
-        "PAUSA"
+        txt.status_paused
     } else if snap.stopped {
-        "DETENIDO"
+        txt.status_stopped
     } else {
-        "REPRODUCIENDO"
+        txt.status_playing
     };
     let full_title = format!("{} — {}", snap.artist, snap.title);
     let bitrate_txt = if snap.bitrate_kbps > 0 {
@@ -190,12 +202,24 @@ pub fn AudioPlayerView() -> Element {
                 }
                 div { class: "row",
                     button {
+                        class: "retro-btn",
+                        title: strings(is_en).switch_language,
+                        onclick: move |_| {
+                            let next = lang.read().toggle();
+                            lang.set(next);
+                            next.save_persisted();
+                        },
+                        "{lang.read().code()}"
+                    }
+                    button {
                         class: "win-btn",
+                        title: strings(is_en).minimize,
                         onclick: move |_| { win_min.set_minimized(true); },
                         "\u{E921}"
                     }
                     button {
                         class: "win-btn win-close-btn",
+                        title: strings(is_en).close,
                         onclick: move |_| { win_close.close(); },
                         "\u{E8BB}"
                     }
@@ -277,7 +301,7 @@ pub fn AudioPlayerView() -> Element {
                     div { class: "retro-transport",
                         button {
                             class: "retro-btn",
-                            title: "Anterior",
+                            title: "{txt.prev_track}",
                             onclick: move |_| {
                                 let mut mut_pl = playlist;
                                 let prev_opt = mut_pl.read().prev_index();
@@ -294,7 +318,7 @@ pub fn AudioPlayerView() -> Element {
                         }
                         button {
                             class: "retro-btn",
-                            title: "Play / Pausa",
+                            title: "{txt.play_pause}",
                             onclick: move |_| {
                                 if snap.stopped {
                                     let mut mut_pl = playlist;
@@ -325,13 +349,13 @@ pub fn AudioPlayerView() -> Element {
                         }
                         button {
                             class: "retro-btn",
-                            title: "Stop",
+                            title: "{txt.stop}",
                             onclick: move |_| sa_stop(AudioAction::Stop),
                             "■"
                         }
                         button {
                             class: "retro-btn",
-                            title: "Siguiente",
+                            title: "{txt.next_track}",
                             onclick: move |_| {
                                 let mut mut_pl = playlist;
                                 let next_opt = mut_pl.read().next_index();
@@ -348,7 +372,7 @@ pub fn AudioPlayerView() -> Element {
                         }
                         button {
                             class: "retro-btn",
-                            title: "Abrir archivo…",
+                            title: "{txt.open_file}",
                             onclick: move |_| {
                                 if let Some(file) = rfd::FileDialog::new()
                                     .add_filter("Audio", &["mp3", "flac", "wav", "aac", "ogg", "wma", "m4a", "opus"])
@@ -402,7 +426,7 @@ pub fn AudioPlayerView() -> Element {
                     div { class: "row",
                         button {
                             class: "retro-btn",
-                            title: "Aleatorio",
+                            title: "{txt.shuffle}",
                             "data-active": "{shuffle_active}",
                             onclick: move |_| {
                                 let mut mut_pl = playlist;
@@ -414,7 +438,7 @@ pub fn AudioPlayerView() -> Element {
                         }
                         button {
                             class: "retro-btn",
-                            title: "Repetir",
+                            title: "{txt.repeat}",
                             "data-active": "{repeat_active}",
                             onclick: move |_| {
                                 let mut mut_pl = playlist;
@@ -452,7 +476,7 @@ pub fn AudioPlayerView() -> Element {
             if *show_eq.read() {
                 div { class: "retro-drawer",
                     div { class: "row-between",
-                        span { class: "amber-status-lbl", "ECUALIZADOR DE 10 BANDAS" }
+                        span { class: "amber-status-lbl", "{txt.eq_10_band}" }
                         button {
                             class: "retro-btn",
                             onclick: move |_| sa_eq_toggle(AudioAction::ToggleEq(!snap.eq_enabled)),
@@ -496,7 +520,7 @@ pub fn AudioPlayerView() -> Element {
             if *show_playlist.read() {
                 div { class: "retro-drawer",
                     div { class: "row-between",
-                        span { class: "amber-status-lbl", "LISTA DE REPRODUCCIÓN ({playlist.read().tracks.len()} PISTAS)" }
+                        span { class: "amber-status-lbl", "{(txt.playlist_header)(&playlist.read().tracks.len())}" }
                         div { class: "row",
                             button {
                                 class: "retro-btn",
@@ -507,7 +531,7 @@ pub fn AudioPlayerView() -> Element {
                                         save_playlist_cache(&mut_pl.peek());
                                     }
                                 },
-                                "+ CARPETA"
+                                "{txt.add_folder}"
                             }
                             button {
                                 class: "retro-btn",
@@ -516,7 +540,7 @@ pub fn AudioPlayerView() -> Element {
                                     mut_pl.write().clear();
                                     save_playlist_cache(&mut_pl.peek());
                                 },
-                                "LIMPIAR"
+                                "{txt.clear_list}"
                             }
                         }
                     }

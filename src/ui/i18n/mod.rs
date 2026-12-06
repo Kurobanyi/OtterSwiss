@@ -12,6 +12,7 @@ pub mod hardware;
 pub mod mini_archive;
 pub mod monitor;
 pub mod msg;
+pub mod multimedia;
 pub mod sensors;
 pub mod settings;
 pub mod shell;

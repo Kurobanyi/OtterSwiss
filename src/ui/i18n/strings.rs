@@ -15,6 +15,7 @@ use super::drivers::{self, DriversStrings};
 use super::hardware::{self, HardwareStrings};
 use super::mini_archive::{self, MiniArchiveStrings};
 use super::monitor::{self, MonitorStrings};
+use super::multimedia::{self, MultimediaStrings};
 use super::sensors::{self, SensorsStrings};
 use super::settings::{self, SettingsStrings};
 use super::shell::{self, ShellStrings};
@@ -64,6 +65,7 @@ pub struct Strings {
     /// IN-08: pestaña Drivers.
     pub drivers: &'static DriversStrings,
     pub mini_archive: &'static MiniArchiveStrings,
+    pub multimedia: &'static MultimediaStrings,
     pub shell: &'static ShellStrings,
     pub startup: &'static StartupStrings,
     pub archiver: &'static ArchiverStrings,
@@ -117,6 +119,7 @@ pub static ES: Strings = Strings {
     analyzer: &analyzer::ES,
     drivers: &drivers::ES,
     mini_archive: &mini_archive::ES,
+    multimedia: &multimedia::ES,
     shell: &shell::ES,
     startup: &startup::ES,
     archiver: &archiver::ES,
@@ -186,6 +189,7 @@ pub static EN: Strings = Strings {
     analyzer: &analyzer::EN,
     drivers: &drivers::EN,
     mini_archive: &mini_archive::EN,
+    multimedia: &multimedia::EN,
     shell: &shell::EN,
     startup: &startup::EN,
     archiver: &archiver::EN,

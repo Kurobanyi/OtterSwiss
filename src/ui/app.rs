@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(not(feature = "ms-store"))]
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::ui::i18n::{Lang, Msg, strings};
 use crate::ui::layout::{LayoutPrefs, NavStyle};
@@ -28,13 +30,18 @@ use dioxus::desktop::use_window;
 use dioxus::prelude::*;
 
 use crate::core::cli;
+#[cfg(not(feature = "ms-store"))]
 use crate::core::error::CoreError;
 use crate::core::hardware::specs::SystemSpecs;
 use crate::core::platform::{elevation, package};
+use crate::core::updater::UpdateReleaseInfo;
+#[cfg(not(feature = "ms-store"))]
 use crate::core::updater::{
-    UpdateReleaseInfo, check_for_updates, download_and_install_update, launch_installer_and_exit,
+    check_for_updates, download_and_install_update, launch_installer_and_exit,
 };
-use crate::ui::components::{InfoBar, Modal, ProgressBar, StatusBanner, Tone};
+use crate::ui::components::{InfoBar, Tone};
+#[cfg(not(feature = "ms-store"))]
+use crate::ui::components::{Modal, ProgressBar, StatusBanner};
 use crate::ui::document::sync_document_attrs;
 use crate::ui::installer::{
     InstallJobRequest, InstallerDispatcher, ToolsSharedState, refresh_tools_inventory,
@@ -119,27 +126,9 @@ impl ActiveTab {
     }
 
     fn label(self, en: bool) -> &'static str {
-        match (self, en) {
-            (Self::Dashboard, true) => "Home",
-            (Self::Dashboard, false) => "Inicio",
-            (Self::Cleaner, true) => "Cleaner",
-            (Self::Cleaner, false) => "Limpiador",
-            (Self::Debloater, _) => "Debloater",
-            (Self::Dns, _) => "DNS",
-            (Self::Drivers, _) => "Drivers",
-            (Self::Archiver, true) => "Archiver",
-            (Self::Archiver, false) => "Archivos",
-            (Self::Tools, true) => "Tools & Store",
-            (Self::Tools, false) => "Herramientas",
-            (Self::Uninstaller, true) => "Uninstaller",
-            (Self::Uninstaller, false) => "Desinstalador",
-            (Self::Startup, _) => strings(en).startup.tab_title,
-            (Self::Analyzer, _) => strings(en).analyzer.tab_title,
-            (Self::Monitor, _) => strings(en).monitor.tab_title,
-            (Self::Hardware, _) => "Hardware",
-            (Self::Sensors, true) => "Sensors",
-            (Self::Sensors, false) => "Sensores",
-            (Self::Settings, _) => strings(en).settings.title,
+        match Self::ALL.iter().position(|t| *t == self) {
+            Some(idx) => strings(en).shell.page_labels[idx],
+            None => strings(en).settings.title,
         }
     }
 }
@@ -171,7 +160,7 @@ fn TitleBar(
     );
     let en = current_lang.read().is_en();
     let theme_val = *current_theme.read();
-    let is_store = package::is_packaged();
+    let is_store = package::is_store_build();
 
     // TE-10: icono de 64 px (unos 5 KB); el GIF animado de 1,7 MB queda solo para el README.
     let logo_data_uri = use_hook(|| {
@@ -196,7 +185,7 @@ fn TitleBar(
                 span { class: "top-title", "OtterSwiss" }
                 span { class: "top-version", "{version_badge(env!(\"CARGO_PKG_VERSION\"))}" }
             }
-            if !is_store {
+            if !cfg!(feature = "ms-store") && !is_store {
                 if let Some(upd) = update_info.read().as_ref() {
                     button {
                         class: "update-chip",
@@ -338,7 +327,26 @@ fn NavPane(active_tab: Signal<ActiveTab>, tools_state: Signal<ToolsSharedState>)
     }
 }
 
+#[cfg(feature = "ms-store")]
+fn render_update_modal(
+    _update_info: Signal<Option<UpdateReleaseInfo>>,
+    _show_update_modal: Signal<bool>,
+) -> Element {
+    rsx! {}
+}
+
+#[cfg(not(feature = "ms-store"))]
+fn render_update_modal(
+    update_info: Signal<Option<UpdateReleaseInfo>>,
+    show_update_modal: Signal<bool>,
+) -> Element {
+    rsx! {
+        UpdateModal { update_info, show_update_modal }
+    }
+}
+
 /// UI-09: aviso de actualización disponible, con notas de la versión y descarga con progreso.
+#[cfg(not(feature = "ms-store"))]
 #[component]
 fn UpdateModal(
     update_info: Signal<Option<UpdateReleaseInfo>>,
@@ -350,7 +358,7 @@ fn UpdateModal(
     let mut update_progress = use_signal(|| 0u8);
     let mut update_error = use_signal(|| None::<Msg>);
 
-    if package::is_packaged() {
+    if package::is_store_build() {
         return rsx! {};
     }
 
@@ -573,11 +581,16 @@ pub fn App() -> Element {
         }
     });
 
-    // --- Auto-Actualizador Nativo GitHub ---
+    // --- Auto-Actualizador Nativo GitHub (excluido en build Microsoft Store) ---
+    #[cfg_attr(
+        feature = "ms-store",
+        allow(unused_mut, reason = "en build ms-store no se consulta GitHub")
+    )]
     let mut update_info = use_signal(|| None::<UpdateReleaseInfo>);
     let show_update_modal = use_signal(|| false);
+    #[cfg(not(feature = "ms-store"))]
     use_future(move || async move {
-        if package::is_packaged() {
+        if package::is_store_build() {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -595,12 +608,13 @@ pub fn App() -> Element {
         }
     });
 
-    // TE-04 e IN-07: <html> lleva el tema (color-scheme, scrollbars) y el idioma (lectores de pantalla).
+    // TE-04 e IN-07: <html> lleva el tema (color-scheme, scrollbars) y el idioma (lectores de pantalla),
+    // y el título nativo de la ventana sigue el idioma activo.
+    let win_title = use_window();
     use_effect(move || {
-        sync_document_attrs(
-            current_theme.read().css_name(),
-            current_lang.read().html_code(),
-        );
+        let lang = *current_lang.read();
+        sync_document_attrs(current_theme.read().css_name(), lang.html_code());
+        win_title.set_title(strings(lang.is_en()).shell.window_title);
     });
 
     provide_context(current_theme);
@@ -609,7 +623,7 @@ pub fn App() -> Element {
     provide_context(tools_state);
     provide_context(dispatcher);
 
-    let is_store = package::is_packaged();
+    let is_store = package::is_store_build();
 
     rsx! {
         div {
@@ -618,8 +632,8 @@ pub fn App() -> Element {
             "data-nav": "{layout.read().nav.css_name()}",
             "data-collapsed": if layout.read().sidebar_collapsed { "true" } else { "false" },
             TitleBar { active_tab, tools_state, update_info, show_update_modal }
-            if !is_store && *show_update_modal.read() {
-                UpdateModal { update_info, show_update_modal }
+            if !cfg!(feature = "ms-store") && !is_store && *show_update_modal.read() {
+                {render_update_modal(update_info, show_update_modal)}
             }
             div { class: "app-body",
                 if layout.read().nav == NavStyle::Side {

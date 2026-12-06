@@ -28,7 +28,9 @@ pub enum HashCompareOutcome {
 }
 
 pub fn compute_file_hashes(path: &Path) -> CoreResult<FileHashResult> {
-    let meta = std::fs::metadata(path).map_err(CoreError::sys(
+    let mut file =
+        File::open(path).map_err(CoreError::sys("No se pudo abrir el archivo para hash: "))?;
+    let meta = file.metadata().map_err(CoreError::sys(
         "No se pudo inspeccionar el archivo para hash: ",
     ))?;
     if !meta.is_file() {
@@ -36,8 +38,6 @@ pub fn compute_file_hashes(path: &Path) -> CoreResult<FileHashResult> {
             "La ruta seleccionada no es un archivo regular.".to_string(),
         ));
     }
-    let mut file =
-        File::open(path).map_err(CoreError::sys("No se pudo abrir el archivo para hash: "))?;
     let mut hasher_256 = Sha256::new();
     let mut hasher_512 = Sha512::new();
     let mut buf = vec![0u8; BUF_SIZE];

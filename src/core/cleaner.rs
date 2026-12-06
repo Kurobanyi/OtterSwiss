@@ -21,6 +21,9 @@ use crate::core::platform::safe_fs::{
 use crate::core::platform::services::is_service_stopped;
 use crate::core::progress::{StepProgress, report_step};
 
+pub const WEEKLY_CLEANUP_TASK_NAME: &str = r"\OtterSwiss\WeeklySafeCleanup";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Debug, Clone, Default)]
 pub struct CategoryCleanResult {
     pub category: String,
@@ -314,9 +317,6 @@ pub fn run_full_cleanup_with_progress(
 
     results
 }
-
-pub const WEEKLY_CLEANUP_TASK_NAME: &str = r"\OtterSwiss\WeeklySafeCleanup";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Indica si la tarea programada semanal de limpieza segura (> 24 h, sin Papelera) existe.
 #[must_use]

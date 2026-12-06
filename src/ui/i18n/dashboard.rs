@@ -80,6 +80,15 @@ pub struct DashboardStrings {
     pub drift_none: &'static str,
     pub drift_reapply_all: &'static str,
     pub drift_check: &'static str,
+    pub not_available: &'static str,
+    pub drift_reapplied: fn(&dyn std::fmt::Display) -> String,
+    pub profiles_imported_summary: fn(&dyn std::fmt::Display, &dyn std::fmt::Display) -> String,
+    pub metrics_snapshot_line: fn(
+        &dyn std::fmt::Display,
+        &dyn std::fmt::Display,
+        &dyn std::fmt::Display,
+        &dyn std::fmt::Display,
+    ) -> String,
 }
 
 pub static ES: DashboardStrings = DashboardStrings {
@@ -163,6 +172,12 @@ pub static ES: DashboardStrings = DashboardStrings {
     drift_none: "Todos los ajustes respaldados siguen aplicados.",
     drift_reapply_all: "Reaplicar todo",
     drift_check: "Comprobar deriva",
+    not_available: "N/D",
+    drift_reapplied: |n| format!("Reaplicados: {n}"),
+    profiles_imported_summary: |a, f| format!("Aplicados: {a} • Fallos: {f}"),
+    metrics_snapshot_line: |boot, used, total, procs| {
+        format!("Arranque: {boot} • RAM: {used}/{total} MB • Procesos: {procs}")
+    },
 };
 
 pub static EN: DashboardStrings = DashboardStrings {
@@ -244,6 +259,12 @@ pub static EN: DashboardStrings = DashboardStrings {
     drift_none: "All backed-up tweaks are still in place.",
     drift_reapply_all: "Reapply all",
     drift_check: "Check drift",
+    not_available: "N/A",
+    drift_reapplied: |n| format!("Reapplied: {n}"),
+    profiles_imported_summary: |a, f| format!("Applied: {a} • Failed: {f}"),
+    metrics_snapshot_line: |boot, used, total, procs| {
+        format!("Boot: {boot} • RAM: {used}/{total} MB • Processes: {procs}")
+    },
 };
 
 #[cfg(test)]
@@ -321,6 +342,7 @@ mod tests {
                 s.drift_none,
                 s.drift_reapply_all,
                 s.drift_check,
+                s.not_available,
             ] {
                 assert!(!f.trim().is_empty());
             }

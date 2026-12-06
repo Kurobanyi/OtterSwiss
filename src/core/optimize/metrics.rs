@@ -1,11 +1,11 @@
 //! Instantáneas antes/después (tiempo de arranque Evento 100, RAM en reposo y procesos).
 
+use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -13,8 +13,13 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::platform::folders;
+use crate::core::platform::handles::SafeHandle;
+use crate::core::platform::safe_fs::{read_bounded_bytes, write_file_inside};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const MAX_SNAPSHOTS_BYTES: u64 = 64 * 1024;
+const SNAPSHOTS_DIR: &str = "OtterSwiss";
+const SNAPSHOTS_FILE: &str = "snapshots.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SystemSnapshot {
@@ -33,24 +38,22 @@ pub struct SnapshotHistory {
 
 pub fn load_snapshots() -> CoreResult<SnapshotHistory> {
     let path = snapshots_path()?;
-    if !path.exists() {
-        return Ok(SnapshotHistory::default());
+    match read_bounded_bytes(&path, MAX_SNAPSHOTS_BYTES) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| CoreError::Validation(format!("snapshots.json inválido: {e}"))),
+        Err(CoreError::Io(ref e)) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(SnapshotHistory::default())
+        }
+        Err(e) => Err(e),
     }
-    let raw = std::fs::read_to_string(&path)
-        .map_err(CoreError::sys("No se pudo leer snapshots.json: "))?;
-    serde_json::from_str(&raw)
-        .map_err(|e| CoreError::Validation(format!("snapshots.json inválido: {e}")))
 }
 
 pub fn save_snapshots(history: &SnapshotHistory) -> CoreResult<()> {
-    let path = snapshots_path()?;
-    let tmp = path.with_extension("json.tmp");
-    let json = serde_json::to_string_pretty(history)
+    let root = folders::local_app_data_dir()
+        .ok_or_else(|| CoreError::system_tool_msg("No se pudo localizar LocalAppData"))?;
+    let json = serde_json::to_vec_pretty(history)
         .map_err(|e| CoreError::Validation(format!("No se pudo serializar snapshots.json: {e}")))?;
-    std::fs::write(&tmp, json)
-        .map_err(CoreError::sys("No se pudo escribir snapshots.json.tmp: "))?;
-    std::fs::rename(&tmp, &path)
-        .map_err(CoreError::sys("No se pudo reemplazar snapshots.json: "))?;
+    write_file_inside(&root, SNAPSHOTS_DIR, SNAPSHOTS_FILE, &json)?;
     Ok(())
 }
 
@@ -134,11 +137,7 @@ pub fn parse_boot_time_ms(xml: &str) -> Option<u64> {
 fn snapshots_path() -> CoreResult<PathBuf> {
     let base = folders::local_app_data_dir()
         .ok_or_else(|| CoreError::system_tool_msg("No se pudo localizar LocalAppData"))?;
-    let dir = base.join("OtterSwiss");
-    std::fs::create_dir_all(&dir).map_err(CoreError::sys(
-        "No se pudo crear el directorio de métricas: ",
-    ))?;
-    Ok(dir.join("snapshots.json"))
+    Ok(base.join(SNAPSHOTS_DIR).join(SNAPSHOTS_FILE))
 }
 
 fn now_epoch_label() -> String {
@@ -166,8 +165,11 @@ fn read_ram_usage_mb() -> CoreResult<(u64, u64)> {
 
 fn count_running_processes() -> CoreResult<u32> {
     // SAFETY: `TH32CS_SNAPPROCESS` con PID 0 toma una instantánea de procesos del sistema.
-    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
         .map_err(CoreError::sys("CreateToolhelp32Snapshot falló: "))?;
+    let snap = SafeHandle::new(raw).ok_or_else(|| {
+        CoreError::invalid_handle("CreateToolhelp32Snapshot devolvió handle inválido")
+    })?;
 
     let mut entry = PROCESSENTRY32W {
         dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>())
@@ -175,17 +177,13 @@ fn count_running_processes() -> CoreResult<u32> {
         ..Default::default()
     };
     let mut count: u32 = 0;
-    // SAFETY: `snap` es un handle válido de snapshot y `entry.dwSize` está inicializado.
-    if unsafe { Process32FirstW(snap, &raw mut entry) }.is_ok() {
+    // SAFETY: `snap.raw()` es un handle válido protegido por RAII y `entry.dwSize` está inicializado.
+    if unsafe { Process32FirstW(snap.raw(), &raw mut entry) }.is_ok() {
         count = count.saturating_add(1);
-        // SAFETY: `snap` y `entry` siguen siendo válidos durante la iteración.
-        while unsafe { Process32NextW(snap, &raw mut entry) }.is_ok() {
+        // SAFETY: `snap.raw()` y `entry` siguen siendo válidos durante la iteración.
+        while unsafe { Process32NextW(snap.raw(), &raw mut entry) }.is_ok() {
             count = count.saturating_add(1);
         }
-    }
-    // SAFETY: `snap` es un handle válido que se cierra una sola vez.
-    unsafe {
-        let _ = CloseHandle(snap);
     }
     Ok(count)
 }

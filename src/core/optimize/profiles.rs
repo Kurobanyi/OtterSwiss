@@ -1,6 +1,8 @@
 //! Perfiles exportables de tweaks opt-in (JSON versionado validado contra la whitelist) y
 //! despacho para CLI sin ventana (`--list-profiles`, `--apply <perfil>`).
 
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,7 @@ use crate::core::optimize::tweaks_catalog::{
 };
 
 pub const PROFILE_SCHEMA_VERSION: u32 = 1;
+const MAX_PROFILE_BYTES: u64 = 256 * 1024;
 
 pub static BUILTIN_OPTIN_PRESETS: &[BuiltinOptInPreset] = &[
     BuiltinOptInPreset {
@@ -176,9 +179,25 @@ pub fn export_current_opt_in_to_file(path: &Path, name: &str) -> CoreResult<Expo
 }
 
 pub fn load_profile_from_file(path: &Path) -> CoreResult<ExportedProfile> {
-    let raw = std::fs::read_to_string(path)
+    let file = File::open(path).map_err(CoreError::sys("No se pudo leer el perfil JSON: "))?;
+    let meta = file
+        .metadata()
+        .map_err(CoreError::sys("No se pudo inspeccionar el perfil JSON: "))?;
+    if meta.len() > MAX_PROFILE_BYTES {
+        return Err(CoreError::Validation(format!(
+            "El archivo de perfil supera el máximo permitido ({MAX_PROFILE_BYTES} bytes)."
+        )));
+    }
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    file.take(MAX_PROFILE_BYTES + 1)
+        .read_to_end(&mut buf)
         .map_err(CoreError::sys("No se pudo leer el perfil JSON: "))?;
-    let profile: ExportedProfile = serde_json::from_str(&raw)
+    if buf.len() as u64 > MAX_PROFILE_BYTES {
+        return Err(CoreError::Validation(format!(
+            "El archivo de perfil supera el máximo permitido ({MAX_PROFILE_BYTES} bytes)."
+        )));
+    }
+    let profile: ExportedProfile = serde_json::from_slice(&buf)
         .map_err(|e| CoreError::Validation(format!("Perfil JSON inválido: {e}")))?;
     validate_exported_profile(&profile)?;
     Ok(profile)

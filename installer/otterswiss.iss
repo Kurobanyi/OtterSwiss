@@ -48,10 +48,22 @@ MinVersion=10.0.17763
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+spanish.TaskVideoMenu=Integrar 'Reproducir con OtterSwiss (Interpolado)' en el menú de videos
+english.TaskVideoMenu=Add 'Play with OtterSwiss (Interpolated)' to video context menu
+spanish.TaskAudioMenu=Integrar 'Reproducir con OtterSwiss Audio' en el menú de música y carpetas
+english.TaskAudioMenu=Add 'Play with OtterSwiss Audio' to music and folder context menu
+spanish.MenuPlayVideo=Reproducir con OtterSwiss (Interpolado)
+english.MenuPlayVideo=Play with OtterSwiss (Interpolated)
+spanish.MenuPlayAudio=Reproducir con OtterSwiss Audio
+english.MenuPlayAudio=Play with OtterSwiss Audio
+spanish.MenuPlayFolder=Reproducir carpeta con OtterSwiss Audio
+english.MenuPlayFolder=Play folder with OtterSwiss Audio
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "videomenu"; Description: "Integrar 'Reproducir con OtterSwiss (Interpolado)' en el menú de videos"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "audiomenu"; Description: "Integrar 'Reproducir con OtterSwiss Audio' en el menú de música y carpetas"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "videomenu"; Description: "{cm:TaskVideoMenu}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "audiomenu"; Description: "{cm:TaskAudioMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -68,18 +80,18 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; Menú de Videos (OtterSwiss Player)
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueData: "Reproducir con OtterSwiss (Interpolado)"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueData: "{cm:MenuPlayVideo}"; Tasks: videomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyPlayerExeName},0"; Tasks: videomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: videomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer\command"; ValueType: string; ValueData: """{app}\{#MyPlayerExeName}"" ""%1"""; Tasks: videomenu; Flags: uninsdeletekey
 
 ; Menú de Música y Carpetas (OtterSwiss Audio)
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio"; ValueType: string; ValueData: "Reproducir con OtterSwiss Audio"; Tasks: audiomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio"; ValueType: string; ValueData: "{cm:MenuPlayAudio}"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAudioExeName},0"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio\command"; ValueType: string; ValueData: """{app}\{#MyAudioExeName}"" ""%1"""; Tasks: audiomenu; Flags: uninsdeletekey
 
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\OtterSwissAudioFolder"; ValueType: string; ValueData: "Reproducir carpeta con OtterSwiss Audio"; Tasks: audiomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\OtterSwissAudioFolder"; ValueType: string; ValueData: "{cm:MenuPlayFolder}"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\OtterSwissAudioFolder"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAudioExeName},0"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\OtterSwissAudioFolder\command"; ValueType: string; ValueData: """{app}\{#MyAudioExeName}"" ""%1"""; Tasks: audiomenu; Flags: uninsdeletekey
 
