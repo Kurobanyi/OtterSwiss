@@ -1,5 +1,25 @@
 # Changelog — OtterSwiss
 
+## [6.4.0] — 2026-12-05
+
+### Novedades
+- **Compatibilidad con Microsoft Store (MSIX):**
+  - Detección automática de identidad de paquete (`GetCurrentPackageFullName`), desactivación del auto-actualizador de GitHub en paquetes Store, panel de diagnóstico en Configuración y documentación de exclusiones HKCU en `docs/STORE.md`.
+- **Ajustes opcionales (*Opt-in*) ampliados por categoría (`src/core/optimize`):**
+  - 8 categorías en el Dashboard: Privacidad, Explorador, Teclado, Energía, Windows Update, Seguridad (con aviso de compatibilidad), Servicios opcionales (con bloqueo automático de `Spooler` si hay impresoras) y Tareas programadas de telemetría vía COM (`ITaskService`), todo respaldado en `backup.json` con rollback global.
+- **Perfiles JSON y CLI sin ventana:**
+  - Exportación e importación de perfiles JSON validados contra la whitelist, presets (`gaming`, `privacy`, `laptop`) y comandos `--list-profiles` y `--apply <perfil|ruta.json>`.
+- **Métricas antes/después y detección de deriva (*drift*):**
+  - Captura de Evento 100 (tiempo de arranque), RAM y procesos (`snapshots.json`), y detección de cambios revertidos externamente (p. ej. por Windows Update) con reaplicado en un clic.
+- **Red, Limpieza y Herramientas:**
+  - **DNS sobre HTTPS (DoH):** soporte en Windows 11 (`netsh dns add encryption`) para Cloudflare, Quad9 y Google.
+  - **Limpieza semanal programada:** tarea segura (> 24 h, sin Papelera) los domingos a las 03:00 (`--weekly-clean`).
+  - **Diagnóstico e informe del sistema:** eventos de los últimos 30 días (Kernel-Power 41, BugCheck 1001), reporte de batería (`powercfg /batteryreport`) e informe exportable JSON/HTML sin PII ni números de serie.
+  - **Verificador de Hash:** cálculo por flujo SHA-256 / SHA-512 y comparación con firma esperada.
+- **Documentación:** diseño para migración de `core_text.rs` a traducciones por ID en `docs/I18N-CORE-TEXT.md`.
+
+---
+
 ## [6.3.1] — 2026-12-02
 
 ### Correcciones
