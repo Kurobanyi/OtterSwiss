@@ -2,12 +2,14 @@ use dioxus::prelude::*;
 
 use crate::core::hardware::profile::{HardwareProfile, HardwareTier};
 use crate::core::optimize::engine::{
-    EngineExecutionReport, EngineProgress, OptimizationEngine, OptimizationProfile,
-    OptimizationStepStatus, OptionalTweakState, PlannedOptimizationItem, RollbackReport,
+    EngineExecutionReport, EngineProgress, OptInAvailability, OptimizationEngine,
+    OptimizationProfile, OptimizationStepStatus, OptionalTweakState, PlannedOptimizationItem,
+    RollbackReport,
 };
 use crate::core::optimize::power_plan::{
     GUID_BALANCED, GUID_HIGH_PERFORMANCE, GUID_ULTIMATE_PERFORMANCE, get_active_scheme_guid,
 };
+use crate::core::optimize::tweaks_catalog::TweakCategory;
 use crate::core::platform::guid::format_guid;
 use crate::core::platform::power::reboot_system_now;
 use crate::ui::components::{Card, ConfirmDialog, LoadingState, ProgressBar, StatusBanner, Tone};
@@ -261,8 +263,6 @@ fn power_plan_name(guid: &str, en: bool) -> &'static str {
     }
 }
 
-/// TE-31: portada de Inicio. La nutria de la marca, el procesador como dato principal, tres datos rápidos y la acción de
-/// optimizar con su explicación.
 #[component]
 fn HomeHero(
     hw: HardwareProfile,
@@ -336,7 +336,6 @@ fn HomeHero(
     }
 }
 
-/// Una celda de la ficha técnica: icono en círculo, nombre y valor.
 #[component]
 fn SpecCell(glyph: &'static str, label: String, value: String, note: Option<String>) -> Element {
     rsx! {
@@ -353,7 +352,6 @@ fn SpecCell(glyph: &'static str, label: String, value: String, note: Option<Stri
     }
 }
 
-/// Ficha técnica del equipo en dos columnas: placa, memoria, gráficos, discos y plan de energía.
 #[component]
 fn SpecSheet(hw: HardwareProfile, active_scheme: Signal<String>) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
@@ -404,7 +402,6 @@ fn SpecSheet(hw: HardwareProfile, active_scheme: Signal<String>) -> Element {
     }
 }
 
-/// Progreso de la acción en curso.
 #[component]
 fn ActionProgressCard(sig: DashboardSignals) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
@@ -421,7 +418,6 @@ fn ActionProgressCard(sig: DashboardSignals) -> Element {
     }
 }
 
-/// UI-01: el resultado del rollback muestra también fallos, omisiones y si se conservó el respaldo.
 #[component]
 fn RollbackResultCard(rb: RollbackReport) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
@@ -461,7 +457,6 @@ fn RollbackResultCard(rb: RollbackReport) -> Element {
     }
 }
 
-/// Una fila de ajuste: nombre, qué hace, y su estado a la derecha.
 #[component]
 fn TweakRow(
     label: String,
@@ -482,7 +477,6 @@ fn TweakRow(
     }
 }
 
-/// Resultado de aplicar el perfil: fallos, advertencias y cada paso.
 #[component]
 fn EngineReportCard(report: EngineExecutionReport) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
@@ -521,7 +515,6 @@ fn EngineReportCard(report: EngineExecutionReport) -> Element {
     }
 }
 
-/// Plan que se aplicaría con el perfil detectado, antes de optimizar, agrupado por categoría.
 #[component]
 fn PlannedTweaksGroups(items: Vec<PlannedOptimizationItem>, tier: HardwareTier) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
@@ -572,46 +565,91 @@ fn OptionalTweaksSection(sig: DashboardSignals) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
     let txt = strings(en).dashboard;
     let busy = *sig.is_running.read();
-    let items = sig.optional_tweaks.read();
+    let items = sig.optional_tweaks.read().clone();
 
     rsx! {
         div { class: "section-title", "{txt.optional_tweaks_title}" }
         div { class: "text-muted", "{txt.optional_tweaks_desc}" }
-        div { class: "stack-1",
-            for item in items.iter() {
-                {
-                    let tweak_id = item.id;
-                    let active = item.is_active;
-                    let hive_lbl = item.hive.as_str();
-                    let label_txt = tr(item.label, en).to_string();
-                    let desc_txt = tr(item.description, en).to_string();
-                    let (badge_cls, badge_txt) = if active {
-                        ("badge badge-success", txt.state_active)
-                    } else {
-                        ("badge badge-neutral", txt.state_inactive)
-                    };
-                    let btn_txt = if active {
-                        txt.action_revert
-                    } else {
-                        txt.action_enable
-                    };
-                    let btn_cls = if active { "btn btn-sm" } else { "btn btn-sm btn-primary" };
+        for cat in TweakCategory::OPT_IN_ORDER {
+            {
+                let cat_items: Vec<OptionalTweakState> = items
+                    .iter()
+                    .filter(|item| item.category == cat)
+                    .cloned()
+                    .collect();
+                if cat_items.is_empty() {
+                    rsx! {}
+                } else {
+                    let cat_title = tr(cat.label_es(), en).to_string();
+                    let is_sec = cat == TweakCategory::Security;
                     rsx! {
-                        div { key: "{tweak_id}", class: "item-row dash-row",
-                            div { class: "grow stack-1",
-                                div { class: "row",
-                                    span { class: "fw-semibold", "{label_txt}" }
-                                    span { class: "badge badge-info", "{hive_lbl}" }
-                                }
-                                div { class: "text-xs text-muted", "{desc_txt}" }
+                        div { key: "{cat:?}", class: "stack-1",
+                            div { class: "text-xs fw-semibold text-muted dash-group", "{cat_title}" }
+                            if is_sec {
+                                div { class: "text-xs text-muted", "{txt.security_category_warn}" }
                             }
-                            div { class: "row",
-                                span { class: "{badge_cls}", "{badge_txt}" }
-                                button {
-                                    class: "{btn_cls}",
-                                    disabled: busy,
-                                    onclick: move |_| toggle_single_optional(sig, tweak_id, !active),
-                                    "{btn_txt}"
+                            for item in cat_items {
+                                {
+                                    let tweak_id = item.id;
+                                    let active = item.is_active;
+                                    let kind_lbl = tr(item.kind_badge, en).to_string();
+                                    let label_txt = tr(item.label, en).to_string();
+                                    let desc_txt = tr(item.description, en).to_string();
+                                    let (badge_cls, badge_txt, printers_note, is_blocked) = match &item.availability {
+                                        OptInAvailability::NotInstalledOnEdition => (
+                                            "badge badge-neutral",
+                                            txt.state_not_installed,
+                                            None,
+                                            true,
+                                        ),
+                                        OptInAvailability::BlockedPrintersInstalled(printers) => (
+                                            "badge badge-warning",
+                                            txt.state_blocked_printers,
+                                            Some(format!(
+                                                "{} {}",
+                                                txt.printers_detected_prefix,
+                                                printers.join(", ")
+                                            )),
+                                            true,
+                                        ),
+                                        OptInAvailability::Available => {
+                                            if active {
+                                                ("badge badge-success", txt.state_active, None, false)
+                                            } else {
+                                                ("badge badge-neutral", txt.state_inactive, None, false)
+                                            }
+                                        }
+                                    };
+                                    let btn_txt = if active {
+                                        txt.action_revert
+                                    } else {
+                                        txt.action_enable
+                                    };
+                                    let btn_cls = if active { "btn btn-sm" } else { "btn btn-sm btn-primary" };
+                                    let disable_btn = busy || (!active && is_blocked);
+                                    rsx! {
+                                        div { key: "{tweak_id}", class: "item-row dash-row",
+                                            div { class: "grow stack-1",
+                                                div { class: "row",
+                                                    span { class: "fw-semibold", "{label_txt}" }
+                                                    span { class: "badge badge-info", "{kind_lbl}" }
+                                                }
+                                                div { class: "text-xs text-muted", "{desc_txt}" }
+                                                if let Some(pnote) = printers_note {
+                                                    div { class: "text-xs text-muted", "{pnote}" }
+                                                }
+                                            }
+                                            div { class: "row",
+                                                span { class: "{badge_cls}", "{badge_txt}" }
+                                                button {
+                                                    class: "{btn_cls}",
+                                                    disabled: disable_btn,
+                                                    onclick: move |_| toggle_single_optional(sig, tweak_id, !active),
+                                                    "{btn_txt}"
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

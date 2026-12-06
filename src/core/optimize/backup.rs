@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::optimize::tweaks_catalog::{
-    RegHive, is_allowed_registry_entry, is_allowed_service_name, is_valid_service_start_type,
+    RegHive, is_allowed_command_id, is_allowed_registry_entry, is_allowed_service_name,
+    is_allowed_task_path, is_valid_service_start_type,
 };
 use crate::core::platform::json_file::{read_backup, write_backup};
 use crate::core::platform::mutex::NamedMutex;
@@ -68,6 +69,31 @@ pub struct PowerSnapshot {
     pub active_after_apply_guid: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskSnapshot {
+    pub task_path: String,
+    pub previous_enabled: bool,
+    pub applied_enabled: bool,
+}
+
+impl TaskSnapshot {
+    pub fn is_valid(&self) -> bool {
+        is_allowed_task_path(&self.task_path)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CommandSnapshot {
+    pub command_id: String,
+    pub previous_applied: bool,
+}
+
+impl CommandSnapshot {
+    pub fn is_valid(&self) -> bool {
+        is_allowed_command_id(&self.command_id)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OptimizationBackup {
     pub version: u32,
@@ -77,6 +103,10 @@ pub struct OptimizationBackup {
     pub registry: Vec<RegistrySnapshot>,
     pub services: Vec<ServiceSnapshot>,
     pub power_history: Vec<PowerSnapshot>,
+    #[serde(default)]
+    pub tasks: Vec<TaskSnapshot>,
+    #[serde(default)]
+    pub commands: Vec<CommandSnapshot>,
 }
 
 impl OptimizationBackup {
@@ -90,6 +120,8 @@ impl OptimizationBackup {
             registry: Vec::new(),
             services: Vec::new(),
             power_history: Vec::new(),
+            tasks: Vec::new(),
+            commands: Vec::new(),
         }
     }
 }
@@ -142,6 +174,24 @@ impl BackupManager {
             warnings.push(format!(
                 "Omitidas {} entradas de servicios no autorizadas en backup.json",
                 before_svc - parsed.services.len()
+            ));
+        }
+
+        let before_tasks = parsed.tasks.len();
+        parsed.tasks.retain(|entry| entry.is_valid());
+        if parsed.tasks.len() < before_tasks {
+            warnings.push(format!(
+                "Omitidas {} tareas programadas no autorizadas en backup.json",
+                before_tasks - parsed.tasks.len()
+            ));
+        }
+
+        let before_cmds = parsed.commands.len();
+        parsed.commands.retain(|entry| entry.is_valid());
+        if parsed.commands.len() < before_cmds {
+            warnings.push(format!(
+                "Omitidos {} comandos no autorizados en backup.json",
+                before_cmds - parsed.commands.len()
             ));
         }
 
@@ -224,6 +274,58 @@ impl BackupManager {
         self.save_unlocked(&doc)
     }
 
+    pub fn record_task_before_apply(
+        &self,
+        profile_name: &str,
+        snap: TaskSnapshot,
+    ) -> CoreResult<()> {
+        if !snap.is_valid() {
+            return Err(CoreError::Validation(format!(
+                "Snapshot de tarea rechazado por lista blanca: '{}'",
+                snap.task_path
+            )));
+        }
+        let _lock = NamedMutex::acquire_blocking(BACKUP_MUTEX_NAME)?;
+        let mut doc = self.load_or_init_unlocked(profile_name)?;
+        doc.last_updated_epoch = epoch_now();
+        doc.last_profile_applied = profile_name.to_string();
+        if let Some(existing) = doc
+            .tasks
+            .iter_mut()
+            .find(|t| t.task_path.eq_ignore_ascii_case(&snap.task_path))
+        {
+            existing.applied_enabled = snap.applied_enabled;
+        } else {
+            doc.tasks.push(snap);
+        }
+        self.save_unlocked(&doc)
+    }
+
+    pub fn record_command_before_apply(
+        &self,
+        profile_name: &str,
+        snap: CommandSnapshot,
+    ) -> CoreResult<()> {
+        if !snap.is_valid() {
+            return Err(CoreError::Validation(format!(
+                "Snapshot de comando rechazado por lista blanca: '{}'",
+                snap.command_id
+            )));
+        }
+        let _lock = NamedMutex::acquire_blocking(BACKUP_MUTEX_NAME)?;
+        let mut doc = self.load_or_init_unlocked(profile_name)?;
+        doc.last_updated_epoch = epoch_now();
+        doc.last_profile_applied = profile_name.to_string();
+        if !doc
+            .commands
+            .iter()
+            .any(|c| c.command_id.eq_ignore_ascii_case(&snap.command_id))
+        {
+            doc.commands.push(snap);
+        }
+        self.save_unlocked(&doc)
+    }
+
     pub fn delete_if_clean(&self) -> CoreResult<()> {
         let _lock = NamedMutex::acquire_blocking(BACKUP_MUTEX_NAME)?;
         if self.file_path.exists() {
@@ -246,6 +348,8 @@ impl BackupManager {
         };
         parsed.registry.retain(|r| r.is_valid());
         parsed.services.retain(|s| s.is_valid());
+        parsed.tasks.retain(|t| t.is_valid());
+        parsed.commands.retain(|c| c.is_valid());
         Ok(parsed)
     }
 

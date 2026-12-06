@@ -6,7 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::hardware::profile::{HardwareProfile, HardwareTier};
-use crate::core::optimize::backup::BackupManager;
+use crate::core::optimize::backup::{BackupManager, CommandSnapshot, TaskSnapshot};
+use crate::core::optimize::extra_tweaks::{
+    apply_command_tweak, is_command_tweak_active, list_installed_printers,
+    query_service_opt_in_state, query_task_enabled, restore_command_snapshot,
+    restore_task_snapshot, set_task_enabled,
+};
 use crate::core::optimize::power_plan::{
     GUID_BALANCED, GUID_HIGH_PERFORMANCE, GUID_ULTIMATE_PERFORMANCE,
     activate_prepared_power_scheme, capture_and_prepare_power_scheme, discard_unused_scheme,
@@ -19,8 +24,9 @@ use crate::core::optimize::service_tweaks::{
     ServiceOpOutcome, apply_service_tweak, capture_service_tweak, restore_service_snapshot,
 };
 use crate::core::optimize::tweaks_catalog::{
-    REGISTRY_TWEAKS, RegHive, RegTargetValue, RegistryTweakSpec, profile_registry_tweaks,
-    profile_service_tweaks,
+    COMMAND_TWEAKS, REGISTRY_TWEAKS, RegTargetValue, RegistryTweakSpec, SERVICE_TWEAKS,
+    ServiceTweakSpec, TASK_TWEAKS, TaskTweakSpec, TweakCategory, find_command_tweak,
+    find_service_tweak, find_task_tweak, profile_registry_tweaks, profile_service_tweaks,
 };
 use crate::core::platform::elevation;
 use crate::core::platform::mutex::NamedMutex;
@@ -32,13 +38,22 @@ use crate::core::progress::{StepProgress, report_step};
 const ENGINE_MUTEX_NAME: &str = r"Global\OtterSwiss_Engine_Execution";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OptInAvailability {
+    Available,
+    NotInstalledOnEdition,
+    BlockedPrintersInstalled(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionalTweakState {
     pub id: &'static str,
     pub label: &'static str,
     pub description: &'static str,
-    pub hive: RegHive,
+    pub category: TweakCategory,
+    pub kind_badge: &'static str,
     pub requires_relogon: bool,
     pub is_active: bool,
+    pub availability: OptInAvailability,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,20 +146,66 @@ impl OptimizationEngine {
         ))
     }
 
-    /// Lee el estado en vivo en el Registro de los ajustes opt-in (funciona incluso sin UAC).
+    /// Lee el estado en vivo de todos los ajustes opt-in (registro, servicios, tareas y comandos).
     pub fn list_optional_tweaks_live() -> Vec<OptionalTweakState> {
-        REGISTRY_TWEAKS
+        let mut out = Vec::new();
+        for spec in REGISTRY_TWEAKS
             .iter()
             .filter(|t| !t.in_profile && !matches!(t.id, "mouse_threshold_1" | "mouse_threshold_2"))
-            .map(|spec| OptionalTweakState {
+        {
+            out.push(OptionalTweakState {
                 id: spec.id,
                 label: spec.label,
                 description: spec.description,
-                hive: spec.hive,
+                category: spec.category,
+                kind_badge: spec.hive.as_str(),
                 requires_relogon: spec.requires_relogon,
                 is_active: is_tweak_active_in_registry(spec),
-            })
-            .collect()
+                availability: OptInAvailability::Available,
+            });
+        }
+        for spec in SERVICE_TWEAKS.iter().filter(|s| !s.in_profile) {
+            let (is_active, availability) = query_service_opt_in_state(spec);
+            out.push(OptionalTweakState {
+                id: spec.id,
+                label: spec.label,
+                description: spec.description,
+                category: spec.category,
+                kind_badge: "Servicio",
+                requires_relogon: false,
+                is_active,
+                availability,
+            });
+        }
+        for spec in TASK_TWEAKS.iter().filter(|t| !t.in_profile) {
+            let (is_active, availability) = match query_task_enabled(spec.task_path) {
+                Some(enabled) => (!enabled, OptInAvailability::Available),
+                None => (false, OptInAvailability::NotInstalledOnEdition),
+            };
+            out.push(OptionalTweakState {
+                id: spec.id,
+                label: spec.label,
+                description: spec.description,
+                category: spec.category,
+                kind_badge: "Tarea",
+                requires_relogon: false,
+                is_active,
+                availability,
+            });
+        }
+        for spec in COMMAND_TWEAKS.iter().filter(|c| !c.in_profile) {
+            out.push(OptionalTweakState {
+                id: spec.id,
+                label: spec.label,
+                description: spec.description,
+                category: spec.category,
+                kind_badge: "Comando",
+                requires_relogon: spec.requires_relogon,
+                is_active: is_command_tweak_active(spec.kind),
+                availability: OptInAvailability::Available,
+            });
+        }
+        out
     }
 
     /// Activa o revierte un ajuste individual opt-in guardando respaldo previo cuando se aplica.
@@ -152,6 +213,19 @@ impl OptimizationEngine {
         elevation::require_elevated("Aplicar o revertir ajuste individual")?;
         let _guard = NamedMutex::acquire(ENGINE_MUTEX_NAME)?;
 
+        if let Some(svc) = find_service_tweak(tweak_id).filter(|s| !s.in_profile) {
+            return self.toggle_optional_service(svc, activate);
+        }
+        if let Some(task) = find_task_tweak(tweak_id).filter(|t| !t.in_profile) {
+            return self.toggle_optional_task(task, activate);
+        }
+        if let Some(cmd) = find_command_tweak(tweak_id).filter(|c| !c.in_profile) {
+            return self.toggle_optional_command(cmd.id, cmd.kind, cmd.requires_relogon, activate);
+        }
+        self.toggle_optional_registry(tweak_id, activate)
+    }
+
+    fn toggle_optional_registry(&self, tweak_id: &str, activate: bool) -> CoreResult<bool> {
         let specs = resolve_optional_group(tweak_id)?;
         let mut requires_relogon = false;
 
@@ -182,6 +256,116 @@ impl OptimizationEngine {
                 None => revert_to_windows_default(spec)?,
             }
             requires_relogon |= spec.requires_relogon;
+        }
+        Ok(requires_relogon)
+    }
+
+    fn toggle_optional_service(&self, spec: &ServiceTweakSpec, activate: bool) -> CoreResult<bool> {
+        if activate {
+            if spec.requires_no_printers {
+                let printers = list_installed_printers();
+                if !printers.is_empty() {
+                    return Err(CoreError::Validation(format!(
+                        "Hay impresoras instaladas ({}). No se ajusta Spooler para no impedir la impresión.",
+                        printers.join(", ")
+                    )));
+                }
+            }
+            let Some(snap) = capture_service_tweak(spec)? else {
+                return Err(CoreError::Validation(format!(
+                    "El servicio '{}' no está instalado en esta edición de Windows.",
+                    spec.service_name
+                )));
+            };
+            self.backup_mgr.record_service_before_apply("OptIn", snap)?;
+            let _ = apply_service_tweak(spec)?;
+            return Ok(false);
+        }
+
+        let (backup_opt, _) = self.backup_mgr.load_tolerant()?;
+        let saved = backup_opt.as_ref().and_then(|b| {
+            b.services
+                .iter()
+                .find(|s| s.service_name.eq_ignore_ascii_case(spec.service_name))
+        });
+        let Some(snap) = saved else {
+            return Err(CoreError::backup_msg(format!(
+                "No existe respaldo previo de '{}' en backup.json para revertir.",
+                spec.service_name
+            )));
+        };
+        let _ = restore_service_snapshot(snap, true)?;
+        Ok(false)
+    }
+
+    fn toggle_optional_task(&self, spec: &TaskTweakSpec, activate: bool) -> CoreResult<bool> {
+        if activate {
+            let Some(prev_enabled) = query_task_enabled(spec.task_path) else {
+                return Err(CoreError::Validation(format!(
+                    "La tarea '{}' no está instalada en esta edición de Windows.",
+                    spec.task_path
+                )));
+            };
+            self.backup_mgr.record_task_before_apply(
+                "OptIn",
+                TaskSnapshot {
+                    task_path: spec.task_path.to_string(),
+                    previous_enabled: prev_enabled,
+                    applied_enabled: false,
+                },
+            )?;
+            let _ = set_task_enabled(spec.task_path, false)?;
+            return Ok(false);
+        }
+
+        let (backup_opt, _) = self.backup_mgr.load_tolerant()?;
+        let saved = backup_opt.as_ref().and_then(|b| {
+            b.tasks
+                .iter()
+                .find(|t| t.task_path.eq_ignore_ascii_case(spec.task_path))
+        });
+        match saved {
+            Some(snap) => {
+                let _ = restore_task_snapshot(snap, true)?;
+            }
+            None => {
+                let _ = set_task_enabled(spec.task_path, true)?;
+            }
+        }
+        Ok(false)
+    }
+
+    fn toggle_optional_command(
+        &self,
+        command_id: &str,
+        kind: crate::core::optimize::tweaks_catalog::CommandTweakKind,
+        requires_relogon: bool,
+        activate: bool,
+    ) -> CoreResult<bool> {
+        if activate {
+            let previous_applied = is_command_tweak_active(kind);
+            self.backup_mgr.record_command_before_apply(
+                "OptIn",
+                CommandSnapshot {
+                    command_id: command_id.to_string(),
+                    previous_applied,
+                },
+            )?;
+            apply_command_tweak(kind, true)?;
+            return Ok(requires_relogon);
+        }
+
+        let (backup_opt, _) = self.backup_mgr.load_tolerant()?;
+        let saved = backup_opt.as_ref().and_then(|b| {
+            b.commands
+                .iter()
+                .find(|c| c.command_id.eq_ignore_ascii_case(command_id))
+        });
+        match saved {
+            Some(snap) => {
+                let _ = restore_command_snapshot(snap)?;
+            }
+            None => apply_command_tweak(kind, false)?,
         }
         Ok(requires_relogon)
     }
@@ -549,8 +733,12 @@ impl OptimizationEngine {
         let mut skipped_user_modified = 0usize;
         let mut failed_items = load_warnings;
 
-        let total_steps =
-            (backup.power_history.len() + backup.services.len() + backup.registry.len()).max(1);
+        let total_steps = (backup.power_history.len()
+            + backup.commands.len()
+            + backup.tasks.len()
+            + backup.services.len()
+            + backup.registry.len())
+        .max(1);
         let mut step_idx = 0usize;
 
         let push_rb = |idx: usize, label: &str| report_step(progress, idx, total_steps, label);
@@ -562,6 +750,27 @@ impl OptimizationEngine {
                 Ok(true) => restored_power += 1,
                 Ok(false) => skipped_user_modified += 1,
                 Err(e) => failed_items.push(format!("[Energía] {}", e)),
+            }
+        }
+
+        for cmd_snap in backup.commands.iter().rev() {
+            step_idx += 1;
+            push_rb(step_idx, "Restaurando ajuste de energía…");
+            match restore_command_snapshot(cmd_snap) {
+                Ok(true) => restored_power += 1,
+                Ok(false) => skipped_user_modified += 1,
+                Err(e) => failed_items.push(format!("[Comando: {}] {}", cmd_snap.command_id, e)),
+            }
+        }
+
+        for task_snap in backup.tasks.iter().rev() {
+            step_idx += 1;
+            push_rb(step_idx, "Restaurando tarea programada…");
+            match restore_task_snapshot(task_snap, force_overwrite_user_changes) {
+                Ok(Some(true)) => restored_services += 1,
+                Ok(Some(false)) => skipped_user_modified += 1,
+                Ok(None) => {}
+                Err(e) => failed_items.push(format!("[Tarea: {}] {}", task_snap.task_path, e)),
             }
         }
 

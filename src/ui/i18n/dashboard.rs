@@ -61,12 +61,16 @@ pub struct DashboardStrings {
     pub optional_tweaks_desc: &'static str,
     pub state_active: &'static str,
     pub state_inactive: &'static str,
+    pub state_not_installed: &'static str,
+    pub state_blocked_printers: &'static str,
+    pub printers_detected_prefix: &'static str,
+    pub security_category_warn: &'static str,
     pub action_enable: &'static str,
     pub action_revert: &'static str,
 }
 
 pub static ES: DashboardStrings = DashboardStrings {
-    confirm_rollback_desc: "Se restauran los valores respaldados de registro, servicios y plan de energía. Lo que cambiaste a mano después se conserva.",
+    confirm_rollback_desc: "Se restauran los valores respaldados de registro, servicios, tareas y plan de energía. Lo que cambiaste a mano después se conserva.",
     confirm_rollback_title: "¿Revertir los cambios de OtterSwiss?",
     active_power_plan: "Plan de energía",
     apply_these_optimizations: "¿Aplicar estas optimizaciones?",
@@ -124,15 +128,19 @@ pub static ES: DashboardStrings = DashboardStrings {
         format!("Aplicados: {a0} • Omitidos: {a1} • Errores: {a2}")
     },
     optional_tweaks_title: "Ajustes opcionales (Opt-in)",
-    optional_tweaks_desc: "Lectura de estado en vivo desde el Registro. Puedes activar o revertir cada ajuste de forma independiente.",
+    optional_tweaks_desc: "Agrupados por categoría con lectura en vivo. Puedes activar o revertir cada ajuste de forma independiente.",
     state_active: "Activo",
     state_inactive: "Inactivo",
+    state_not_installed: "No instalado",
+    state_blocked_printers: "Bloqueado: hay impresoras",
+    printers_detected_prefix: "Impresoras detectadas:",
+    security_category_warn: "Aviso: estos ajustes pueden afectar a NAS antiguos, impresoras de red o medios heredados.",
     action_enable: "Activar",
     action_revert: "Revertir",
 };
 
 pub static EN: DashboardStrings = DashboardStrings {
-    confirm_rollback_desc: "The backed-up registry, service and power plan values are restored. What you changed by hand afterwards is kept.",
+    confirm_rollback_desc: "The backed-up registry, service, task and power plan values are restored. What you changed by hand afterwards is kept.",
     confirm_rollback_title: "Revert the OtterSwiss changes?",
     active_power_plan: "Power plan",
     apply_these_optimizations: "Apply these optimizations?",
@@ -188,9 +196,13 @@ pub static EN: DashboardStrings = DashboardStrings {
     results: |a0| format!("Results — {a0}"),
     applied_skipped_errors: |a0, a1, a2| format!("Applied: {a0} • Skipped: {a1} • Errors: {a2}"),
     optional_tweaks_title: "Optional tweaks (Opt-in)",
-    optional_tweaks_desc: "Live Registry status readout. You can enable or revert each tweak individually.",
+    optional_tweaks_desc: "Grouped by category with live status readout. You can enable or revert each tweak individually.",
     state_active: "Active",
     state_inactive: "Inactive",
+    state_not_installed: "Not installed",
+    state_blocked_printers: "Blocked: printers detected",
+    printers_detected_prefix: "Detected printers:",
+    security_category_warn: "Warning: these settings may affect legacy NAS devices, network printers, or older media.",
     action_enable: "Enable",
     action_revert: "Revert",
 };
@@ -251,6 +263,10 @@ mod tests {
                 s.optional_tweaks_desc,
                 s.state_active,
                 s.state_inactive,
+                s.state_not_installed,
+                s.state_blocked_printers,
+                s.printers_detected_prefix,
+                s.security_category_warn,
                 s.action_enable,
                 s.action_revert,
             ] {

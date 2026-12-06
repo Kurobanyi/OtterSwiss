@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod engine;
+pub(crate) mod extra_tweaks;
 pub mod power_plan;
 pub(crate) mod registry_tweaks;
 pub(crate) mod service_tweaks;

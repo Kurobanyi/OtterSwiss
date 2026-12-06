@@ -29,6 +29,21 @@ const TEMPLATES: &[(&str, &str, &str, &str)] = &[
     ("Registro (", ")", "Registry (", ")"),
     ("[Registro: ", "]", "[Registry: ", "]"),
     ("[Servicio: ", "]", "[Service: ", "]"),
+    ("[Tarea: ", "]", "[Task: ", "]"),
+    ("[Comando: ", "]", "[Command: ", "]"),
+    ("Servicio: ", "", "Service: ", ""),
+    (
+        "Hay impresoras instaladas (",
+        "). No se ajusta Spooler para no impedir la impresión.",
+        "Printers are installed (",
+        "). Spooler is not modified so printing keeps working.",
+    ),
+    (
+        "No existe respaldo previo de '",
+        "' en backup.json para revertir.",
+        "No prior backup for '",
+        "' found in backup.json to revert.",
+    ),
     (
         "Servicio '",
         "': deshabilitar y detener",
@@ -77,6 +92,19 @@ fn english(es: &str) -> Option<&'static str> {
         "Ajuste de usuario omitido: OtterSwiss corre con otra cuenta que la del escritorio y lo aplicaría al perfil equivocado. Ábrelo con tu propia cuenta de administrador." => {
             "User setting skipped: OtterSwiss is running as a different account than the desktop and would apply it to the wrong profile. Open it with your own administrator account."
         }
+        // Categorías y etiquetas opt-in.
+        "Privacidad y sugerencias" => "Privacy & suggestions",
+        "Explorador y shell" => "Explorer & shell",
+        "Teclado y respuesta" => "Keyboard & responsiveness",
+        "Energía e inicio" => "Power & startup",
+        "Windows Update" => "Windows Update",
+        "Endurecimiento de seguridad" => "Security hardening",
+        "Servicios opcionales" => "Optional services",
+        "Tareas programadas de telemetría" => "Telemetry scheduled tasks",
+        "Rendimiento" => "Performance",
+        "Servicio" => "Service",
+        "Tarea" => "Task",
+        "Comando" => "Command",
         // Tienda: categorías de apps.
         "Gaming y Launchers" => "Gaming & Launchers",
         "Comunicación y Multimedia" => "Communication & Media",
@@ -104,6 +132,8 @@ fn english(es: &str) -> Option<&'static str> {
         "Configurando Plan de Energía" => "Setting up the power plan",
         "Optimización completada" => "Optimization complete",
         "Restaurando Plan de Energía original…" => "Restoring the original power plan…",
+        "Restaurando ajuste de energía…" => "Restoring power setting…",
+        "Restaurando tarea programada…" => "Restoring scheduled task…",
         "Reversión completada" => "Revert complete",
         "Plan Equilibrado de Windows (estabilidad térmica)" => {
             "Windows Balanced plan (thermal stability)"
@@ -113,7 +143,7 @@ fn english(es: &str) -> Option<&'static str> {
             "High Performance plan (laptop or battery detected)"
         }
         "Plan Máximo Rendimiento (Ultimate Performance)" => "Ultimate Performance plan",
-        // Ajustes de registro y servicios.
+        // Ajustes de registro y servicios (perfil y legado).
         "Desactivar grabación en segundo plano (GameDVR)" => {
             "Turn off background recording (GameDVR)"
         }
@@ -159,7 +189,7 @@ fn english(es: &str) -> Option<&'static str> {
         "Establece AllowTelemetry=1 (mínimo efectivo en ediciones Home/Pro; 0 solo aplica en Enterprise/Education)." => {
             "Sets AllowTelemetry=1 (the effective minimum on Home/Pro; 0 only applies to Enterprise/Education)."
         }
-        // Nuevos ajustes opt-in
+        // Opt-in Explorador
         "Menú contextual clásico de Windows 11" => "Windows 11 classic context menu",
         "Restaura el menú contextual completo al hacer clic derecho sin pulsar «Mostrar más opciones» (requiere reiniciar Explorador o sesión)." => {
             "Restores the full right-click menu without clicking 'Show more options' (requires Explorer or session restart)."
@@ -174,6 +204,18 @@ fn english(es: &str) -> Option<&'static str> {
         "Fija LaunchTo=1 para abrir directamente las unidades en lugar de Acceso rápido/Inicio." => {
             "Sets LaunchTo=1 to open directly to drives instead of Quick Access/Home."
         }
+        "Ruta completa en la barra de título del Explorador" => "Full path in Explorer title bar",
+        "Fija CabinetState\\FullPath=1 para ver la ruta completa de carpeta en la barra de título." => {
+            "Sets CabinetState\\FullPath=1 to show the full folder path in the title bar."
+        }
+        "Ocultar archivos recientes en Acceso rápido" => "Hide recent files in Quick Access",
+        "Fija ShowRecent=0 para no mostrar archivos usados recientemente en Inicio/Acceso rápido." => {
+            "Sets ShowRecent=0 to hide recently used files in Home/Quick Access."
+        }
+        "Ocultar carpetas frecuentes en Acceso rápido" => "Hide frequent folders in Quick Access",
+        "Fija ShowFrequent=0 para no mostrar carpetas frecuentes en Inicio/Acceso rápido." => {
+            "Sets ShowFrequent=0 to hide frequent folders in Home/Quick Access."
+        }
         "Alinear barra de tareas a la izquierda (Windows 11)" => {
             "Align taskbar to the left (Windows 11)"
         }
@@ -184,17 +226,122 @@ fn english(es: &str) -> Option<&'static str> {
         "Fija TaskbarAnimations=0 para respuesta visual instantánea en equipos modestos." => {
             "Sets TaskbarAnimations=0 for instant visual feedback on modest PCs."
         }
-        "Desactivar Windows Recall / análisis AI" => "Disable Windows Recall / AI analysis",
-        "Fija DisableAIDataAnalysis=1 mediante política local de WindowsAI." => {
-            "Sets DisableAIDataAnalysis=1 via local WindowsAI policy."
-        }
         "Ocultar recomendaciones en el Menú Inicio" => "Hide recommendations in Start Menu",
         "Fija Start_IrisRecommendations=0 para evitar sugerencias patrocinadas en Inicio." => {
             "Sets Start_IrisRecommendations=0 to remove sponsored suggestions in Start."
         }
-        "Excluir drivers de Windows Update" => "Exclude drivers from Windows Update",
-        "Fija ExcludeWUDriversInQualityUpdate=1 para que Windows Update no sobrescriba tus drivers." => {
-            "Sets ExcludeWUDriversInQualityUpdate=1 so Windows Update does not overwrite your drivers."
+        // Opt-in Privacidad
+        "Desactivar Windows Recall / análisis AI" => "Disable Windows Recall / AI analysis",
+        "Fija DisableAIDataAnalysis=1 mediante política local de WindowsAI." => {
+            "Sets DisableAIDataAnalysis=1 via local WindowsAI policy."
+        }
+        "Desactivar ID de publicidad" => "Disable advertising ID",
+        "Fija AdvertisingInfo\\Enabled=0 para impedir publicidad personalizada por ID de usuario." => {
+            "Sets AdvertisingInfo\\Enabled=0 to prevent personalized ads via user advertising ID."
+        }
+        "Desactivar experiencias personalizadas" => "Disable tailored experiences",
+        "Fija TailoredExperiencesWithDiagnosticDataEnabled=0 para no usar telemetría en sugerencias." => {
+            "Sets TailoredExperiencesWithDiagnosticDataEnabled=0 to stop using diagnostic data for tips."
+        }
+        "Desactivar Historial de actividad (EnableActivityFeed=0)" => {
+            "Disable Activity History (EnableActivityFeed=0)"
+        }
+        "Política oficial que desactiva la recopilación local de historial de actividades." => {
+            "Official policy that turns off local activity history collection."
+        }
+        "Desactivar publicación de actividades (PublishUserActivities=0)" => {
+            "Disable publishing user activities (PublishUserActivities=0)"
+        }
+        "Política oficial que impide publicar actividades del usuario entre dispositivos." => {
+            "Official policy that prevents publishing user activities across devices."
+        }
+        "Desactivar subida de actividades a la nube (UploadUserActivities=0)" => {
+            "Disable uploading user activities (UploadUserActivities=0)"
+        }
+        "Política oficial que impide enviar el historial de actividad a servidores de Microsoft." => {
+            "Official policy that stops uploading activity history to Microsoft servers."
+        }
+        "Desactivar búsqueda web de Bing en Inicio" => "Disable Bing web search in Start",
+        "Fija BingSearchEnabled=0 para limitar la búsqueda del menú Inicio al equipo local." => {
+            "Sets BingSearchEnabled=0 to keep Start menu search strictly local."
+        }
+        "Desactivar sugerencias web en el cuadro de búsqueda" => {
+            "Disable web suggestions in search box"
+        }
+        "Fija DisableSearchBoxSuggestions=1 para ocultar sugerencias en línea en Inicio/Explorador." => {
+            "Sets DisableSearchBoxSuggestions=1 to hide online suggestions in Start/Explorer."
+        }
+        "Ocultar sugerencias de apps en Inicio (338388)" => "Hide suggested apps in Start (338388)",
+        "Desactiva contenido sugerido ocasional en Inicio (SubscribedContent-338388Enabled=0)." => {
+            "Disables occasional suggested app entries in Start (SubscribedContent-338388Enabled=0)."
+        }
+        "Ocultar consejos y trucos de Windows (338389)" => "Hide Windows tips and tricks (338389)",
+        "Desactiva consejos en Spotlight y sugerencias (SubscribedContent-338389Enabled=0)." => {
+            "Disables Spotlight tips and suggestions (SubscribedContent-338389Enabled=0)."
+        }
+        "Ocultar contenido sugerido en Configuración A (353694)" => {
+            "Hide suggested content in Settings A (353694)"
+        }
+        "Desactiva tarjetas sugeridas en Configuración (SubscribedContent-353694Enabled=0)." => {
+            "Disables suggested cards inside Settings (SubscribedContent-353694Enabled=0)."
+        }
+        "Ocultar contenido sugerido en Configuración B (353696)" => {
+            "Hide suggested content in Settings B (353696)"
+        }
+        "Desactiva recomendaciones de servicios en Configuración (SubscribedContent-353696Enabled=0)." => {
+            "Disables service recommendations inside Settings (SubscribedContent-353696Enabled=0)."
+        }
+        "Desactivar sugerencias del panel del sistema" => "Disable system pane suggestions",
+        "Fija SystemPaneSuggestionsEnabled=0 en ContentDeliveryManager." => {
+            "Sets SystemPaneSuggestionsEnabled=0 in ContentDeliveryManager."
+        }
+        "Frecuencia de comentarios de Windows en Nunca" => {
+            "Set Windows feedback frequency to Never"
+        }
+        "Fija NumberOfSIUFInPeriod=0 para desactivar encuestas emergentes de opiniones." => {
+            "Sets NumberOfSIUFInPeriod=0 to stop periodic feedback prompts."
+        }
+        "Limitar Delivery Optimization a red local (LAN)" => {
+            "Limit Delivery Optimization to local network (LAN)"
+        }
+        "Fija DODownloadMode=1 para evitar compartir parches de Windows Update por internet (P2P)." => {
+            "Sets DODownloadMode=1 to stop sharing Windows Update patches over the internet (P2P)."
+        }
+        // Opt-in Teclado y respuesta
+        "Desactivar aviso de Teclas Especiales (StickyKeys)" => {
+            "Disable Sticky Keys prompt (StickyKeys)"
+        }
+        "Evita el aviso al pulsar Shift cinco veces fijando Flags=506." => {
+            "Prevents the prompt when pressing Shift five times (Flags=506)."
+        }
+        "Desactivar aviso de Teclas de Filtro (Keyboard Response)" => {
+            "Disable Filter Keys prompt (Keyboard Response)"
+        }
+        "Evita el aviso al mantener Shift derecho 8 segundos fijando Flags=122." => {
+            "Prevents the prompt when holding right Shift for 8 seconds (Flags=122)."
+        }
+        "Desactivar aviso de Teclas de Alternancia (ToggleKeys)" => {
+            "Disable Toggle Keys prompt (ToggleKeys)"
+        }
+        "Evita el sonido/diálogo al mantener Bloq Mayús 5 segundos fijando Flags=58." => {
+            "Prevents the sound/dialog when holding Caps Lock for 5 seconds (Flags=58)."
+        }
+        "Eliminar retardo de submenús (MenuShowDelay=0)" => {
+            "Remove submenu hover delay (MenuShowDelay=0)"
+        }
+        "Reduce a 0 ms el retardo al pasar el cursor sobre submenús clásicos (por defecto: 400)." => {
+            "Reduces classic submenu hover delay to 0 ms (default: 400)."
+        }
+        // Opt-in Energía y sistema
+        "Desactivar Inicio rápido (HiberbootEnabled=0)" => {
+            "Disable Fast Startup (HiberbootEnabled=0)"
+        }
+        "Hace que Apagar realice un cierre limpio completo, evitando fallos de drivers y actualizaciones." => {
+            "Makes Shutdown perform a full clean shutdown, avoiding driver and update issues."
+        }
+        "Desactivar hibernación (powercfg /h off)" => "Disable hibernation (powercfg /h off)",
+        "Libera varios GB de disco eliminando hiberfil.sys y deshabilita también el Inicio rápido de Windows." => {
+            "Frees several GB of disk space by removing hiberfil.sys and also disables Windows Fast Startup."
         }
         "Ampliar caché de tabla NTFS en RAM (NtfsMemoryUsage)" => {
             "Expand NTFS table RAM cache (NtfsMemoryUsage)"
@@ -218,17 +365,92 @@ fn english(es: &str) -> Option<&'static str> {
         "Fija PowerThrottlingOff=1 para evitar caída de frecuencia en segundo plano (recomendado solo en escritorio)." => {
             "Sets PowerThrottlingOff=1 to prevent background frequency throttling (recommended on desktop only)."
         }
-        "Limitar Delivery Optimization a red local (LAN)" => {
-            "Limit Delivery Optimization to local network (LAN)"
+        // Opt-in Windows Update
+        "Excluir drivers de Windows Update" => "Exclude drivers from Windows Update",
+        "Fija ExcludeWUDriversInQualityUpdate=1 para que Windows Update no sobrescriba tus drivers." => {
+            "Sets ExcludeWUDriversInQualityUpdate=1 so Windows Update does not overwrite your drivers."
         }
-        "Fija DODownloadMode=1 para evitar compartir parches de Windows Update por internet (P2P)." => {
-            "Sets DODownloadMode=1 to stop sharing Windows Update patches over the internet (P2P)."
+        "No reiniciar automáticamente con sesión activa" => {
+            "No auto-restart with logged-on users"
         }
+        "Fija NoAutoRebootWithLoggedOnUsers=1 para evitar reinicios inesperados con la sesión abierta." => {
+            "Sets NoAutoRebootWithLoggedOnUsers=1 to prevent unexpected restarts while signed in."
+        }
+        // Opt-in Seguridad
+        "Desactivar AutoRun en todas las unidades (NoDriveTypeAutoRun=255)" => {
+            "Disable AutoRun on all drives (NoDriveTypeAutoRun=255)"
+        }
+        "Aviso de compatibilidad: bloquea ejecución automática en medios externos; puede afectar botones HotStart o utilidades de discos antiguos." => {
+            "Compatibility notice: blocks automatic execution from external media; may affect legacy HotStart buttons or old disc utilities."
+        }
+        "Desactivar LLMNR en cliente DNS (EnableMulticast=0)" => {
+            "Disable LLMNR in DNS client (EnableMulticast=0)"
+        }
+        "Aviso de compatibilidad: mitiga suplantación de nombres en red local; redes antiguas sin DNS o mDNS pueden perder resolución por nombre corto." => {
+            "Compatibility notice: mitigates local-network name spoofing; legacy networks without DNS or mDNS may lose short-name resolution."
+        }
+        "Desactivar servidor SMBv1 heredado (SMB1=0)" => "Disable legacy SMBv1 server (SMB1=0)",
+        "Aviso de compatibilidad: cierra el protocolo obsoleto SMBv1; NAS antiguos, impresoras de red o PCs Windows XP que solo usen SMBv1 dejarán de conectar." => {
+            "Compatibility notice: closes the obsolete SMBv1 protocol; older NAS devices, network printers, or Windows XP PCs relying on SMBv1 only will stop connecting."
+        }
+        // Servicios
         "Experiencias del usuario y telemetría conectadas" => {
             "Connected user experiences and telemetry"
         }
+        "Detiene y deshabilita DiagTrack en segundo plano." => {
+            "Stops and disables DiagTrack in the background."
+        }
         "Servicio de enrutamiento de mensajes push WAP" => "WAP push message routing service",
+        "Servicio acompañante de telemetría MDM." => "Companion MDM telemetry routing service.",
         "Superfetch / SysMain (precarga en memoria)" => "Superfetch / SysMain (memory preloading)",
+        "Desactiva precarga SysMain en equipos con SSD." => {
+            "Disables SysMain preloading on SSD systems."
+        }
+        "Administrador de mapas descargados (MapsBroker)" => "Downloaded Maps Manager (MapsBroker)",
+        "Pasa a inicio Manual para evitar descargas en segundo plano si no usas Mapas sin conexión." => {
+            "Sets startup type to Manual to avoid background downloads when not using Offline Maps."
+        }
+        "Servicio de informe de errores de Windows (WerSvc)" => {
+            "Windows Error Reporting Service (WerSvc)"
+        }
+        "Pasa a inicio Manual para ejecutarse únicamente bajo demanda ante fallos." => {
+            "Sets startup type to Manual so it runs only on demand after crashes."
+        }
+        "Servicio de Fax (Fax)" => "Fax Service (Fax)",
+        "Pasa a inicio Manual cuando está presente en esta edición de Windows." => {
+            "Sets startup type to Manual when present in this Windows edition."
+        }
+        "Servicio de demostración comercial (RetailDemo)" => "Retail Demo Service (RetailDemo)",
+        "Pasa a inicio Manual si está instalado en esta edición de Windows." => {
+            "Sets startup type to Manual if installed in this Windows edition."
+        }
+        "Cola de impresión (Spooler)" => "Print Spooler (Spooler)",
+        "Solo disponible si no hay impresoras instaladas (incluidas impresoras PDF); pasar a Manual impide imprimir." => {
+            "Only available when no printers are installed (including PDF printers); setting to Manual prevents printing."
+        }
+        // Tareas programadas de telemetría
+        "Evaluador de compatibilidad (Microsoft Compatibility Appraiser)" => {
+            "Compatibility Appraiser (Microsoft Compatibility Appraiser)"
+        }
+        "Deshabilita la tarea periódica de inventario y telemetría de compatibilidad." => {
+            "Disables the periodic compatibility inventory and telemetry task."
+        }
+        "Actualizador de datos de programas (ProgramDataUpdater)" => {
+            "Program Data Updater (ProgramDataUpdater)"
+        }
+        "Deshabilita la tarea de recopilación de telemetría de aplicaciones para CEIP." => {
+            "Disables the application telemetry collection task for CEIP."
+        }
+        "Consolidador de experiencia del cliente (Consolidator)" => {
+            "Customer Experience Consolidator (Consolidator)"
+        }
+        "Deshabilita el envío periódico de métricas del programa CEIP." => {
+            "Disables periodic Customer Experience Improvement Program submission."
+        }
+        "Telemetría USB CEIP (UsbCeip)" => "USB CEIP Telemetry (UsbCeip)",
+        "Deshabilita la tarea que recopila estadísticas de controladores host USB para CEIP." => {
+            "Disables the task collecting USB host controller statistics for CEIP."
+        }
         // Sensores: notas de diagnóstico.
         "Esta placa base de escritorio no expone sensores de CPU en ACPI/WMI sin un driver kernel externo (opcionalmente puedes tener abierto LibreHardwareMonitor en segundo plano)." => {
             "This desktop motherboard does not expose CPU sensors through ACPI/WMI without an external kernel driver (you can keep LibreHardwareMonitor open in the background)."
@@ -403,10 +625,11 @@ fn english(es: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::core::debloat::{DEBLOAT_APP_CATALOG, DEBLOAT_REG_TWEAKS, DebloatCategory};
-    use crate::core::optimize::tweaks_catalog::{REGISTRY_TWEAKS, SERVICE_TWEAKS};
+    use crate::core::optimize::tweaks_catalog::{
+        COMMAND_TWEAKS, REGISTRY_TWEAKS, SERVICE_TWEAKS, TASK_TWEAKS, TweakCategory,
+    };
     use crate::core::store::app_store::{self, AppCategory, InstallSource};
 
-    /// Nombres de marca: se escriben igual en los dos idiomas.
     const BRAND_NAMES: &[&str] = &[
         "Microsoft Solitaire Collection",
         "Power Automate Desktop",
@@ -423,8 +646,6 @@ mod tests {
         tr(es, true) != es || english(es).is_some()
     }
 
-    /// UI-11: cada texto de los catálogos de core tiene traducción. Al agregar un ajuste o una app, este test pide su
-    /// texto en inglés.
     #[test]
     fn catalogos_de_core_traducidos() {
         let mut missing = Vec::new();
@@ -433,12 +654,24 @@ mod tests {
                 missing.push(es.to_string());
             }
         };
+        for cat in TweakCategory::OPT_IN_ORDER {
+            check(cat.label_es());
+        }
         for t in REGISTRY_TWEAKS {
             check(t.label);
             check(t.description);
         }
         for t in SERVICE_TWEAKS {
             check(t.label);
+            check(t.description);
+        }
+        for t in TASK_TWEAKS {
+            check(t.label);
+            check(t.description);
+        }
+        for t in COMMAND_TWEAKS {
+            check(t.label);
+            check(t.description);
         }
         for a in DEBLOAT_APP_CATALOG {
             if !BRAND_NAMES.contains(&a.display_name) {
@@ -488,5 +721,12 @@ mod tests {
         assert_eq!(tr("Registro (HKCU)", true), "Registry (HKCU)");
         assert_eq!(tr("Registro (HKCU)", false), "Registro (HKCU)");
         assert_eq!(tr("texto desconocido", true), "texto desconocido");
+        assert_eq!(
+            tr(
+                "Hay impresoras instaladas (PDF). No se ajusta Spooler para no impedir la impresión.",
+                true
+            ),
+            "Printers are installed (PDF). Spooler is not modified so printing keeps working."
+        );
     }
 }
