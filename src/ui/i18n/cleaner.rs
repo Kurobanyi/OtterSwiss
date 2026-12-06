@@ -26,6 +26,8 @@ pub struct CleanerStrings {
     pub start_cleanup: &'static str,
     pub system_cleaner: &'static str,
     pub the_recycle_bin_will_be: &'static str,
+    pub weekly_schedule_title: &'static str,
+    pub weekly_schedule_desc: &'static str,
     pub categories_could_not_be_cleaned: fn(&dyn std::fmt::Display) -> String,
     pub removed_skipped: fn(&dyn std::fmt::Display, &dyn std::fmt::Display) -> String,
 }
@@ -56,6 +58,8 @@ pub static ES: CleanerStrings = CleanerStrings {
     start_cleanup: "Iniciar limpieza",
     system_cleaner: "Liberar espacio",
     the_recycle_bin_will_be: "Se vaciará la Papelera: sus archivos no se podrán recuperar después.",
+    weekly_schedule_title: "Limpieza semanal automática (domingos 03:00)",
+    weekly_schedule_desc: "Programa una tarea segura en Windows (> 24 h, sin tocar la Papelera).",
     categories_could_not_be_cleaned: |error_count| {
         format!("{error_count} categorías no se pudieron limpiar. Mira el detalle.")
     },
@@ -88,6 +92,8 @@ pub static EN: CleanerStrings = CleanerStrings {
     start_cleanup: "Start cleanup",
     system_cleaner: "Free up space",
     the_recycle_bin_will_be: "The Recycle Bin will be emptied: its files cannot be recovered afterwards.",
+    weekly_schedule_title: "Automatic weekly cleanup (Sundays 03:00)",
+    weekly_schedule_desc: "Schedules a safe Windows task (> 24 h old files, never empties Recycle Bin).",
     categories_could_not_be_cleaned: |error_count| {
         format!("{error_count} categories could not be cleaned. See the details.")
     },

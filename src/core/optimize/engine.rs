@@ -225,6 +225,31 @@ impl OptimizationEngine {
         self.toggle_optional_registry(tweak_id, activate)
     }
 
+    /// Reaplica cualquier ajuste autorizado del catálogo (perfil u opt-in), usado por detección de drift.
+    pub fn reapply_tweak_by_id(&self, tweak_id: &str) -> CoreResult<bool> {
+        elevation::require_elevated("Reaplicar ajuste del sistema")?;
+        let _guard = NamedMutex::acquire(ENGINE_MUTEX_NAME)?;
+
+        if let Some(svc) = find_service_tweak(tweak_id) {
+            return self.toggle_optional_service(svc, true);
+        }
+        if let Some(task) = find_task_tweak(tweak_id) {
+            return self.toggle_optional_task(task, true);
+        }
+        if let Some(cmd) = find_command_tweak(tweak_id) {
+            return self.toggle_optional_command(cmd.id, cmd.kind, cmd.requires_relogon, true);
+        }
+        let spec = REGISTRY_TWEAKS
+            .iter()
+            .find(|t| t.id == tweak_id)
+            .ok_or_else(|| CoreError::Validation(format!("Ajuste '{tweak_id}' no válido")))?;
+        let snap = capture_registry_tweak(spec)?;
+        self.backup_mgr
+            .record_registry_before_apply("DriftReapply", snap)?;
+        apply_registry_tweak(spec)?;
+        Ok(spec.requires_relogon)
+    }
+
     fn toggle_optional_registry(&self, tweak_id: &str, activate: bool) -> CoreResult<bool> {
         let specs = resolve_optional_group(tweak_id)?;
         let mut requires_relogon = false;

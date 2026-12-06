@@ -17,6 +17,9 @@ pub const EXTRACT_PANEL: &str = "--extract-panel";
 pub const PIPE_ARG: &str = "--pipe";
 pub const VIDEO_ARG: &str = "--video";
 pub const DURATION_MS_ARG: &str = "--duration-ms";
+pub const LIST_PROFILES: &str = "--list-profiles";
+pub const APPLY_PROFILE: &str = "--apply";
+pub const WEEKLY_CLEAN: &str = "--weekly-clean";
 
 /// Extensiones de video soportadas para redirección automática al reproductor satélite.
 pub const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "mkv", "webm", "avi", "mov", "flv", "wmv", "m4v"];
@@ -61,6 +64,12 @@ pub enum CliCommand {
         video: Option<PathBuf>,
         duration_ms: u64,
     },
+    /// Lista los perfiles disponibles en consola sin abrir ventana.
+    ListProfiles,
+    /// Aplica un perfil de hardware, preset opt-in o ruta JSON sin abrir ventana.
+    ApplyProfile(String),
+    /// Ejecuta la limpieza semanal segura (> 24 h, sin Papelera) lanzada por el Programador de tareas.
+    WeeklyClean,
     /// Abrir la ventana principal (también con `--elevated`, que solo marca un relanzamiento).
     Gui,
 }
@@ -78,6 +87,12 @@ impl CliCommand {
 
         if has(ROLLBACK) {
             Self::Rollback
+        } else if has(LIST_PROFILES) {
+            Self::ListProfiles
+        } else if let Some(profile) = value_after(APPLY_PROFILE) {
+            Self::ApplyProfile(profile)
+        } else if has(WEEKLY_CLEAN) {
+            Self::WeeklyClean
         } else if has(INSTALL_CONTEXT_MENU) {
             Self::InstallContextMenu
         } else if has(UNINSTALL_CONTEXT_MENU) {

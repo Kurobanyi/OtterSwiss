@@ -3,12 +3,16 @@
 
 mod startup;
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder, icon_from_memory};
+use otter_swiss::core::cleaner;
 use otter_swiss::core::cli::CliCommand;
 use otter_swiss::core::context_menu;
+use otter_swiss::core::optimize::profiles;
 use otter_swiss::core::rollback::revert_all_changes;
 use otter_swiss::ui::App;
 use otter_swiss::ui::document::{document_head, player_document_head};
@@ -37,6 +41,39 @@ fn main() {
                 Err(_) => 1,
             };
             std::process::exit(code);
+        }
+        CliCommand::ListProfiles => {
+            attach_parent_console();
+            let _ = writeln!(std::io::stdout(), "{}", profiles::list_cli_profiles_text());
+            return;
+        }
+        CliCommand::ApplyProfile(target) => {
+            attach_parent_console();
+            let code = match profiles::apply_cli_profile_arg(&target) {
+                Ok(summary) => {
+                    let _ = writeln!(
+                        std::io::stdout(),
+                        "Aplicados: {} | Omitidos: {} | Fallos: {}",
+                        summary.applied,
+                        summary.skipped,
+                        summary.failed.len()
+                    );
+                    for (id, err) in &summary.failed {
+                        let _ = writeln!(std::io::stderr(), "  [Error {id}] {err}");
+                    }
+                    if summary.failed.is_empty() { 0 } else { 2 }
+                }
+                Err(e) => {
+                    let _ = writeln!(std::io::stderr(), "Error: {e}");
+                    1
+                }
+            };
+            std::process::exit(code);
+        }
+        CliCommand::WeeklyClean => {
+            let cancel = AtomicBool::new(false);
+            let _ = cleaner::run_full_cleanup_with_progress(24, false, &cancel, None);
+            return;
         }
         CliCommand::InstallContextMenu => {
             let _ = context_menu::install();
@@ -151,4 +188,17 @@ fn delegate_to_binary(bin_name: &str, file_path: &PathBuf) {
         let target_exe = dir.join(bin_name);
         let _ = Command::new(target_exe).arg(file_path).spawn();
     }
+}
+
+/// Adjunta la salida estándar a la consola del proceso padre cuando se invoca en modo CLI
+/// desde PowerShell o CMD (`windows_subsystem = "windows"`).
+fn attach_parent_console() {
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    // SAFETY: `ATTACH_PARENT_PROCESS` es la constante documentada de Win32 para adjuntar
+    // la consola del proceso padre; si no existe consola padre simplemente devuelve 0.
+    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }

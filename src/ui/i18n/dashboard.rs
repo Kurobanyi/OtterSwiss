@@ -67,6 +67,19 @@ pub struct DashboardStrings {
     pub security_category_warn: &'static str,
     pub action_enable: &'static str,
     pub action_revert: &'static str,
+    pub profiles_title: &'static str,
+    pub profiles_export: &'static str,
+    pub profiles_import: &'static str,
+    pub profiles_exported_ok: &'static str,
+    pub metrics_title: &'static str,
+    pub metrics_capture_before: &'static str,
+    pub metrics_capture_after: &'static str,
+    pub metrics_before: &'static str,
+    pub metrics_after: &'static str,
+    pub drift_title: &'static str,
+    pub drift_none: &'static str,
+    pub drift_reapply_all: &'static str,
+    pub drift_check: &'static str,
 }
 
 pub static ES: DashboardStrings = DashboardStrings {
@@ -137,6 +150,19 @@ pub static ES: DashboardStrings = DashboardStrings {
     security_category_warn: "Aviso: estos ajustes pueden afectar a NAS antiguos, impresoras de red o medios heredados.",
     action_enable: "Activar",
     action_revert: "Revertir",
+    profiles_title: "Perfiles JSON, métricas y deriva (drift)",
+    profiles_export: "Exportar perfil JSON",
+    profiles_import: "Importar y aplicar JSON",
+    profiles_exported_ok: "Perfil exportado correctamente.",
+    metrics_title: "Medición antes / después (Evento 100, RAM, procesos)",
+    metrics_capture_before: "Capturar Antes",
+    metrics_capture_after: "Capturar Después",
+    metrics_before: "Antes",
+    metrics_after: "Después",
+    drift_title: "Detección de deriva (Windows Update)",
+    drift_none: "Todos los ajustes respaldados siguen aplicados.",
+    drift_reapply_all: "Reaplicar todo",
+    drift_check: "Comprobar deriva",
 };
 
 pub static EN: DashboardStrings = DashboardStrings {
@@ -205,6 +231,19 @@ pub static EN: DashboardStrings = DashboardStrings {
     security_category_warn: "Warning: these settings may affect legacy NAS devices, network printers, or older media.",
     action_enable: "Enable",
     action_revert: "Revert",
+    profiles_title: "JSON profiles, before/after metrics & drift",
+    profiles_export: "Export JSON profile",
+    profiles_import: "Import & apply JSON",
+    profiles_exported_ok: "Profile exported successfully.",
+    metrics_title: "Before / after metrics (Event 100, RAM, processes)",
+    metrics_capture_before: "Capture Before",
+    metrics_capture_after: "Capture After",
+    metrics_before: "Before",
+    metrics_after: "After",
+    drift_title: "Drift detection (Windows Update)",
+    drift_none: "All backed-up tweaks are still in place.",
+    drift_reapply_all: "Reapply all",
+    drift_check: "Check drift",
 };
 
 #[cfg(test)]
@@ -269,6 +308,19 @@ mod tests {
                 s.security_category_warn,
                 s.action_enable,
                 s.action_revert,
+                s.profiles_title,
+                s.profiles_export,
+                s.profiles_import,
+                s.profiles_exported_ok,
+                s.metrics_title,
+                s.metrics_capture_before,
+                s.metrics_capture_after,
+                s.metrics_before,
+                s.metrics_after,
+                s.drift_title,
+                s.drift_none,
+                s.drift_reapply_all,
+                s.drift_check,
             ] {
                 assert!(!f.trim().is_empty());
             }

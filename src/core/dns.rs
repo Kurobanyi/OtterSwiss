@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, HANDLE, NO_ERROR};
@@ -32,6 +34,8 @@ use crate::core::platform::wide::to_wide_null;
 
 const DNS_BACKUP_MUTEX: &str = r"Global\OtterSwiss_DnsBackup_Lock";
 const MAX_DNS_BACKUP_BYTES: u64 = 512 * 1024;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const WIN11_MIN_BUILD: u32 = 22000;
 
 pub const DNS_PRESETS: &[DnsPreset] = &[
     DnsPreset {
@@ -41,8 +45,9 @@ pub const DNS_PRESETS: &[DnsPreset] = &[
         ipv4_secondary: "1.0.0.1",
         ipv6_primary: "2606:4700:4700::1111",
         ipv6_secondary: "2606:4700:4700::1001",
-        privacy_notice: "Las consultas DNS se envían a Cloudflare (DNS plano UDP/TCP 53).",
-        privacy_notice_en: "DNS queries are sent to Cloudflare (plain DNS over UDP/TCP 53).",
+        doh_template: "https://cloudflare-dns.com/dns-query",
+        privacy_notice: "Las consultas DNS se envían a Cloudflare (DNS plano UDP/TCP 53 o DoH en Windows 11).",
+        privacy_notice_en: "DNS queries are sent to Cloudflare (plain DNS UDP/TCP 53 or DoH on Windows 11).",
     },
     DnsPreset {
         id: "quad9",
@@ -51,8 +56,9 @@ pub const DNS_PRESETS: &[DnsPreset] = &[
         ipv4_secondary: "149.112.112.112",
         ipv6_primary: "2620:fe::fe",
         ipv6_secondary: "2620:fe::9",
-        privacy_notice: "Las consultas DNS se envían a Quad9 (filtrado de dominios maliciosos en resolver).",
-        privacy_notice_en: "DNS queries are sent to Quad9 (the resolver blocks malicious domains).",
+        doh_template: "https://dns.quad9.net/dns-query",
+        privacy_notice: "Las consultas DNS se envían a Quad9 (filtrado de dominios maliciosos; soporta DoH en Windows 11).",
+        privacy_notice_en: "DNS queries are sent to Quad9 (blocks malicious domains; supports DoH on Windows 11).",
     },
     DnsPreset {
         id: "google",
@@ -61,8 +67,9 @@ pub const DNS_PRESETS: &[DnsPreset] = &[
         ipv4_secondary: "8.8.4.4",
         ipv6_primary: "2001:4860:4860::8888",
         ipv6_secondary: "2001:4860:4860::8844",
-        privacy_notice: "Las consultas DNS se envían a Google Public DNS.",
-        privacy_notice_en: "DNS queries are sent to Google Public DNS.",
+        doh_template: "https://dns.google/dns-query",
+        privacy_notice: "Las consultas DNS se envían a Google Public DNS (soporta DoH en Windows 11).",
+        privacy_notice_en: "DNS queries are sent to Google Public DNS (supports DoH on Windows 11).",
     },
 ];
 
@@ -74,6 +81,7 @@ pub struct DnsPreset {
     pub ipv4_secondary: &'static str,
     pub ipv6_primary: &'static str,
     pub ipv6_secondary: &'static str,
+    pub doh_template: &'static str,
     pub privacy_notice: &'static str,
     pub privacy_notice_en: &'static str,
 }
@@ -143,6 +151,16 @@ impl DnsManager {
     /// AR-15: aplica `preset` (IPv4 e IPv6) a todos los adaptadores físicos activos, sin VPN ni virtuales.
     /// `NoActiveAdapters` si no hay ninguno. Devuelve a cuántos se aplicó.
     pub fn apply_preset_to_physical(&self, preset: &DnsPreset) -> CoreResult<usize> {
+        self.apply_preset_to_physical_with_doh(preset, false)
+    }
+
+    /// Aplica `preset` a todos los adaptadores físicos y opcionalmente registra DNS sobre HTTPS (DoH)
+    /// en Windows 11 (build >= 22000) mediante `netsh dns add encryption`.
+    pub fn apply_preset_to_physical_with_doh(
+        &self,
+        preset: &DnsPreset,
+        use_doh: bool,
+    ) -> CoreResult<usize> {
         let guids: Vec<String> = list_active_adapters()?
             .into_iter()
             .filter(|a| !a.is_virtual_or_vpn)
@@ -151,11 +169,15 @@ impl DnsManager {
         if guids.is_empty() {
             return Err(CoreError::NoActiveAdapters);
         }
-        self.apply_dns_to_selected(
+        let count = self.apply_dns_to_selected(
             &guids,
             &format!("{},{}", preset.ipv4_primary, preset.ipv4_secondary),
             &format!("{},{}", preset.ipv6_primary, preset.ipv6_secondary),
-        )
+        )?;
+        if use_doh {
+            enable_doh_for_preset(preset)?;
+        }
+        Ok(count)
     }
 
     pub fn apply_dns_to_selected(
@@ -717,6 +739,73 @@ fn apply_interface_dns_typed(
         }
     }
 
+    Ok(())
+}
+
+/// Comprueba si el equipo corre Windows 11 o superior (build >= 22000), necesario para DoH nativo.
+#[must_use]
+pub fn is_windows_11_or_newer() -> bool {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let Ok(key) =
+        hklm.open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", KEY_READ)
+    else {
+        return false;
+    };
+    let Ok(build_str): Result<String, _> = key.get_value("CurrentBuildNumber") else {
+        return false;
+    };
+    build_str
+        .trim()
+        .parse::<u32>()
+        .is_ok_and(|b| b >= WIN11_MIN_BUILD)
+}
+
+/// Registra DNS sobre HTTPS (DoH) para las IPs de `preset` usando `netsh dns add encryption`.
+pub fn enable_doh_for_preset(preset: &DnsPreset) -> CoreResult<()> {
+    elevation::require_elevated("Activar DNS sobre HTTPS (DoH)")?;
+    if !is_windows_11_or_newer() {
+        return Err(CoreError::dns_msg(
+            "DNS sobre HTTPS (DoH) nativo requiere Windows 11 (compilación 22000 o superior).",
+        ));
+    }
+    let netsh = crate::core::platform::folders::system32_dir()
+        .ok_or_else(|| CoreError::dns_msg("No se pudo localizar System32"))?
+        .join("netsh.exe");
+
+    for ip in [
+        preset.ipv4_primary,
+        preset.ipv4_secondary,
+        preset.ipv6_primary,
+        preset.ipv6_secondary,
+    ] {
+        let server_arg = format!("server={ip}");
+        let tpl_arg = format!("dohtemplate={}", preset.doh_template);
+        let out = Command::new(&netsh)
+            .args([
+                "dns",
+                "add",
+                "encryption",
+                &server_arg,
+                &tpl_arg,
+                "autoupgrade=yes",
+                "udpfallback=no",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(CoreError::sys(
+                "No se pudo ejecutar netsh dns add encryption: ",
+            ))?;
+        if !out.status.success() {
+            let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            // Si la regla ya existía, netsh puede devolver error no crítico; si no, informar.
+            if !msg.to_ascii_lowercase().contains("exist") {
+                return Err(CoreError::dns_msg(format!(
+                    "netsh DoH falló para {ip}: {msg}"
+                )));
+            }
+        }
+    }
+    flush_dns_cache();
     Ok(())
 }
 

@@ -5,11 +5,14 @@ use std::time::Duration;
 use dioxus::prelude::*;
 
 use crate::core::context_menu;
+use crate::core::diagnostics::{self, BootCrashDiagnostics};
 use crate::core::error::CoreError;
+use crate::core::hash::{self, FileHashResult, HashCompareOutcome};
 use crate::core::platform::elevation;
 use crate::core::repair::{self, RepairAction, RepairReport};
 use crate::core::store::app_store::{self, AppCategory, CuratedPackage, InstallSource};
 use crate::core::store::dependencies;
+use crate::core::system_report;
 use crate::ui::components::{
     ConfirmDialog, EmptyState, ProgressBar, StatusBanner, StoreAppIcon, Tone,
 };
@@ -115,6 +118,8 @@ pub fn ToolsView() -> Element {
             BatchAppStoreCard {}
             RuntimesCard { any_busy }
             RepairCard { any_busy, local_working }
+            DiagnosticsReportCard { any_busy }
+            HashCheckerCard {}
             ContextMenuCard { any_busy, local_working }
         }
     }
@@ -610,6 +615,223 @@ pub fn BatchAppStoreCard() -> Element {
                     div { class: "tl-rows",
                         for pkg in filtered_catalog {
                             StoreRow { key: "{pkg.id}", pkg, selected }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DiagnosticsReportCard(any_busy: bool) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let mut diag_busy = use_signal(|| false);
+    let mut diag_result = use_signal(|| Option::<BootCrashDiagnostics>::None);
+    let mut diag_msg = use_signal(|| Option::<(Msg, Tone)>::None);
+    let has_battery = use_hook(diagnostics::has_system_battery);
+
+    let run_scan = move |_| {
+        diag_busy.set(true);
+        diag_msg.set(None);
+        spawn(async move {
+            let res =
+                tokio::task::spawn_blocking(diagnostics::run_boot_and_crash_diagnostics).await;
+            match res {
+                Ok(Ok(d)) => diag_result.set(Some(d)),
+                Ok(Err(e)) => diag_msg.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => diag_msg.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            diag_busy.set(false);
+        });
+    };
+
+    let export_report = move |as_html: bool| {
+        let mut diag_busy = diag_busy;
+        let mut diag_msg = diag_msg;
+        diag_busy.set(true);
+        diag_msg.set(None);
+        spawn(async move {
+            let ext = if as_html { "html" } else { "json" };
+            let default_name = format!("otterswiss-report.{ext}");
+            let res = tokio::task::spawn_blocking(move || -> Result<bool, CoreError> {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(&default_name)
+                    .add_filter(ext.to_uppercase(), &[ext])
+                    .save_file()
+                else {
+                    return Ok(false);
+                };
+                let report = system_report::build_system_report();
+                if as_html {
+                    system_report::export_report_html(&report, &path)?;
+                } else {
+                    system_report::export_report_json(&report, &path)?;
+                }
+                Ok(true)
+            })
+            .await;
+            match res {
+                Ok(Ok(true)) => diag_msg.set(Some((
+                    Msg::new(move |is_en| strings(is_en).tools.diag_saved.to_string()),
+                    Tone::Success,
+                ))),
+                Ok(Ok(false)) => {}
+                Ok(Err(e)) => diag_msg.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => diag_msg.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            diag_busy.set(false);
+        });
+    };
+
+    let export_battery = move |_| {
+        diag_busy.set(true);
+        diag_msg.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(|| -> Result<bool, CoreError> {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("battery-report.html")
+                    .add_filter("HTML", &["html"])
+                    .save_file()
+                else {
+                    return Ok(false);
+                };
+                diagnostics::generate_battery_report(&path)?;
+                Ok(true)
+            })
+            .await;
+            match res {
+                Ok(Ok(true)) => diag_msg.set(Some((
+                    Msg::new(move |is_en| strings(is_en).tools.diag_saved.to_string()),
+                    Tone::Success,
+                ))),
+                Ok(Ok(false)) => {}
+                Ok(Err(e)) => diag_msg.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => diag_msg.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            diag_busy.set(false);
+        });
+    };
+
+    let disabled = any_busy || *diag_busy.read();
+    let diag_snap = diag_result.read().clone();
+
+    rsx! {
+        ToolsGroup {
+            title: txt.diag_title.to_string(),
+            note: Some(txt.diag_note.to_string()),
+            div { class: "tl-panel stack-2",
+                div { class: "row wrap gap-2",
+                    button { class: "btn btn-primary btn-sm", disabled, onclick: run_scan, "{txt.diag_run}" }
+                    button { class: "btn btn-sm", disabled, onclick: move |_| export_report(false), "{txt.diag_export_json}" }
+                    button { class: "btn btn-sm", disabled, onclick: move |_| export_report(true), "{txt.diag_export_html}" }
+                    if has_battery {
+                        button { class: "btn btn-sm", disabled, onclick: export_battery, "{txt.diag_battery_report}" }
+                    }
+                }
+                if let Some((msg, tone)) = diag_msg.read().clone() {
+                    StatusBanner { text: msg.text(en), tone }
+                }
+                if let Some(d) = diag_snap {
+                    div { class: "stack-1",
+                        div { class: "item-row row-between",
+                            span { "{txt.diag_boot_label}" }
+                            span { class: "fw-semibold",
+                                {d.last_boot_ms.map_or_else(|| "N/D".to_string(), |ms| format!("{ms} ms"))}
+                            }
+                        }
+                        div { class: "item-row row-between",
+                            span { "{txt.diag_kp41_label}" }
+                            span { class: "badge badge-info", "{d.kernel_power_count}" }
+                        }
+                        div { class: "item-row row-between",
+                            span { "{txt.diag_bugcheck_label}" }
+                            span { class: "badge badge-info", "{d.bugcheck_count}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn HashCheckerCard() -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let mut busy = use_signal(|| false);
+    let mut result = use_signal(|| Option::<FileHashResult>::None);
+    let mut err_msg = use_signal(|| Option::<Msg>::None);
+    let mut expected = use_signal(String::new);
+
+    let pick_file = move |_| {
+        busy.set(true);
+        err_msg.set(None);
+        spawn(async move {
+            let res =
+                tokio::task::spawn_blocking(|| -> Result<Option<FileHashResult>, CoreError> {
+                    let Some(path) = rfd::FileDialog::new().pick_file() else {
+                        return Ok(None);
+                    };
+                    hash::compute_file_hashes(&path).map(Some)
+                })
+                .await;
+            match res {
+                Ok(Ok(Some(h))) => result.set(Some(h)),
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => err_msg.set(Some(Msg::from(e))),
+                Err(e) => err_msg.set(Some(Msg::plain(e.to_string()))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let current = result.read().clone();
+    let exp_val = expected.read().clone();
+
+    rsx! {
+        ToolsGroup {
+            title: txt.hash_title.to_string(),
+            note: Some(txt.hash_note.to_string()),
+            div { class: "tl-panel stack-2",
+                div { class: "row gap-2",
+                    button {
+                        class: "btn btn-sm btn-primary",
+                        disabled: *busy.read(),
+                        onclick: pick_file,
+                        if *busy.read() { "{txt.hash_computing}" } else { "{txt.hash_pick_file}" }
+                    }
+                }
+                if let Some(err) = err_msg.read().clone() {
+                    StatusBanner { text: err.text(en), tone: Tone::Danger }
+                }
+                if let Some(h) = current {
+                    {
+                        let badge = match hash::compare_hash(&h, &exp_val) {
+                            HashCompareOutcome::Empty => None,
+                            HashCompareOutcome::MatchesSha256 => Some(("badge badge-success", txt.hash_match_256)),
+                            HashCompareOutcome::MatchesSha512 => Some(("badge badge-success", txt.hash_match_512)),
+                            HashCompareOutcome::Mismatch => Some(("badge badge-danger", txt.hash_mismatch)),
+                        };
+                        rsx! {
+                            div { class: "stack-1",
+                                div { class: "text-xs text-muted", "{h.path.display()}" }
+                                div { class: "text-xs mono", "SHA-256: {h.sha256}" }
+                                div { class: "text-xs mono", "SHA-512: {h.sha512}" }
+                                div { class: "row gap-2 wrap",
+                                    input {
+                                        class: "input grow",
+                                        r#type: "text",
+                                        value: "{exp_val}",
+                                        placeholder: "{txt.hash_compare_placeholder}",
+                                        oninput: move |evt| expected.set(evt.value()),
+                                    }
+                                    if let Some((cls, label)) = badge {
+                                        span { class: "{cls}", "{label}" }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

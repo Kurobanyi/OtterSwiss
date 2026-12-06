@@ -1,4 +1,6 @@
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -9,7 +11,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::PCWSTR;
 
-use crate::core::platform::folders::known_folder;
+use crate::core::error::{CoreError, CoreResult};
+use crate::core::platform::elevation;
+use crate::core::platform::folders::{known_folder, system32_dir};
 use crate::core::platform::safe_fs::{
     canonical_dos_path, delete_verified_empty_dir_under, delete_verified_file_under,
     is_safe_non_root_dir,
@@ -309,4 +313,70 @@ pub fn run_full_cleanup_with_progress(
     }
 
     results
+}
+
+pub const WEEKLY_CLEANUP_TASK_NAME: &str = r"\OtterSwiss\WeeklySafeCleanup";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Indica si la tarea programada semanal de limpieza segura (> 24 h, sin Papelera) existe.
+#[must_use]
+pub fn is_weekly_cleanup_scheduled() -> bool {
+    let Some(schtasks) = system32_dir().map(|d| d.join("schtasks.exe")) else {
+        return false;
+    };
+    Command::new(schtasks)
+        .args(["/Query", "/TN", WEEKLY_CLEANUP_TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Crea o elimina la tarea semanal (domingos 03:00) que ejecuta `otter_swiss.exe --weekly-clean`.
+pub fn set_weekly_cleanup_schedule(activate: bool) -> CoreResult<()> {
+    elevation::require_elevated("Programar limpieza semanal automática")?;
+    let schtasks = system32_dir()
+        .ok_or_else(|| CoreError::system_tool_msg("No se pudo localizar System32"))?
+        .join("schtasks.exe");
+
+    let out = if activate {
+        let exe = std::env::current_exe().map_err(CoreError::sys(
+            "No se pudo obtener la ruta del ejecutable: ",
+        ))?;
+        let tr_cmd = format!("\"{}\" {}", exe.display(), crate::core::cli::WEEKLY_CLEAN);
+        Command::new(&schtasks)
+            .args([
+                "/Create",
+                "/F",
+                "/SC",
+                "WEEKLY",
+                "/D",
+                "SUN",
+                "/ST",
+                "03:00",
+                "/TN",
+                WEEKLY_CLEANUP_TASK_NAME,
+                "/TR",
+                &tr_cmd,
+                "/RL",
+                "LIMITED",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(CoreError::sys("No se pudo ejecutar schtasks /Create: "))?
+    } else {
+        Command::new(&schtasks)
+            .args(["/Delete", "/F", "/TN", WEEKLY_CLEANUP_TASK_NAME])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(CoreError::sys("No se pudo ejecutar schtasks /Delete: "))?
+    };
+
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(CoreError::system_tool_msg(format!(
+            "Error al actualizar la tarea programada semanal: {stderr}"
+        )));
+    }
+    Ok(())
 }

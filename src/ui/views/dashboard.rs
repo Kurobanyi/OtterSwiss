@@ -1,14 +1,17 @@
 use dioxus::prelude::*;
 
 use crate::core::hardware::profile::{HardwareProfile, HardwareTier};
+use crate::core::optimize::drift::{self, DriftItem};
 use crate::core::optimize::engine::{
     EngineExecutionReport, EngineProgress, OptInAvailability, OptimizationEngine,
     OptimizationProfile, OptimizationStepStatus, OptionalTweakState, PlannedOptimizationItem,
     RollbackReport,
 };
+use crate::core::optimize::metrics::{self, SnapshotHistory};
 use crate::core::optimize::power_plan::{
     GUID_BALANCED, GUID_HIGH_PERFORMANCE, GUID_ULTIMATE_PERFORMANCE, get_active_scheme_guid,
 };
+use crate::core::optimize::profiles;
 use crate::core::optimize::tweaks_catalog::TweakCategory;
 use crate::core::platform::guid::format_guid;
 use crate::core::platform::power::reboot_system_now;
@@ -768,6 +771,219 @@ pub fn DashboardView() -> Element {
             }
 
             OptionalTweaksSection { sig }
+            ProfilesMetricsDriftSection { sig }
+        }
+    }
+}
+
+#[component]
+fn ProfilesMetricsDriftSection(mut sig: DashboardSignals) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).dashboard;
+    let mut busy = use_signal(|| false);
+    let mut banner = use_signal(|| Option::<(Msg, Tone)>::None);
+    let mut snapshots = use_signal(|| metrics::load_snapshots().unwrap_or_default());
+    let mut drift_items = use_signal(Vec::<DriftItem>::new);
+
+    let capture_metric = move |is_before: bool| {
+        let mut busy = busy;
+        let mut banner = banner;
+        let mut snapshots = snapshots;
+        busy.set(true);
+        banner.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(move || {
+                if is_before {
+                    metrics::record_before(true)
+                } else {
+                    metrics::record_after()
+                }
+            })
+            .await;
+            match res {
+                Ok(Ok(hist)) => snapshots.set(hist),
+                Ok(Err(e)) => banner.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => banner.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let check_drift = move |_| {
+        busy.set(true);
+        banner.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(drift::detect_drift_default).await;
+            match res {
+                Ok(Ok(items)) => drift_items.set(items),
+                Ok(Err(e)) => banner.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => banner.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let reapply_drift = move |_| {
+        let items = drift_items.read().clone();
+        if items.is_empty() {
+            return;
+        }
+        busy.set(true);
+        banner.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(move || {
+                let engine = OptimizationEngine::open_default()?;
+                let applied = drift::reapply_all_drift(&engine, &items)?;
+                let remaining = drift::detect_drift_default().unwrap_or_default();
+                let live = OptimizationEngine::list_optional_tweaks_live();
+                Ok::<_, crate::core::error::CoreError>((applied, remaining, live))
+            })
+            .await;
+            match res {
+                Ok(Ok((applied, remaining, live))) => {
+                    drift_items.set(remaining);
+                    sig.optional_tweaks.set(live);
+                    banner.set(Some((
+                        Msg::plain(format!("Reaplicados: {applied}")),
+                        Tone::Success,
+                    )));
+                }
+                Ok(Err(e)) => banner.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => banner.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let export_profile = move |_| {
+        busy.set(true);
+        banner.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(|| -> crate::core::error::CoreResult<bool> {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("otterswiss-profile.json")
+                    .add_filter("JSON", &["json"])
+                    .save_file()
+                else {
+                    return Ok(false);
+                };
+                profiles::export_current_opt_in_to_file(&path, "OtterSwiss Custom")?;
+                Ok(true)
+            })
+            .await;
+            match res {
+                Ok(Ok(true)) => banner.set(Some((
+                    Msg::new(move |is_en| {
+                        strings(is_en).dashboard.profiles_exported_ok.to_string()
+                    }),
+                    Tone::Success,
+                ))),
+                Ok(Ok(false)) => {}
+                Ok(Err(e)) => banner.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => banner.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let import_profile = move |_| {
+        busy.set(true);
+        banner.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(|| -> crate::core::error::CoreResult<_> {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                let prof = profiles::load_profile_from_file(&path)?;
+                let summary = profiles::apply_exported_profile(&prof)?;
+                let live = OptimizationEngine::list_optional_tweaks_live();
+                let hist = metrics::load_snapshots().unwrap_or_default();
+                Ok(Some((summary, live, hist)))
+            })
+            .await;
+            match res {
+                Ok(Ok(Some((summary, live, hist)))) => {
+                    sig.optional_tweaks.set(live);
+                    snapshots.set(hist);
+                    banner.set(Some((
+                        Msg::plain(format!(
+                            "Aplicados: {} • Fallos: {}",
+                            summary.applied,
+                            summary.failed.len()
+                        )),
+                        if summary.failed.is_empty() {
+                            Tone::Success
+                        } else {
+                            Tone::Warning
+                        },
+                    )));
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(e)) => banner.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => banner.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    let disabled = *sig.is_running.read() || *busy.read();
+    let hist: SnapshotHistory = snapshots.read().clone();
+    let drift_list = drift_items.read().clone();
+
+    let fmt_snap = |s: &metrics::SystemSnapshot| {
+        let boot = s
+            .boot_time_ms
+            .map_or_else(|| "N/D".to_string(), |ms| format!("{ms} ms"));
+        format!(
+            "Boot: {boot} • RAM: {}/{} MB • Proc: {}",
+            s.ram_used_mb, s.ram_total_mb, s.process_count
+        )
+    };
+
+    rsx! {
+        div { class: "section-title", "{txt.profiles_title}" }
+        div { class: "card stack-2",
+            div { class: "row wrap gap-2",
+                button { class: "btn btn-sm", disabled, onclick: export_profile, "{txt.profiles_export}" }
+                button { class: "btn btn-sm btn-primary", disabled, onclick: import_profile, "{txt.profiles_import}" }
+                button { class: "btn btn-sm", disabled, onclick: move |_| capture_metric(true), "{txt.metrics_capture_before}" }
+                button { class: "btn btn-sm", disabled, onclick: move |_| capture_metric(false), "{txt.metrics_capture_after}" }
+                button { class: "btn btn-sm", disabled, onclick: check_drift, "{txt.drift_check}" }
+                if !drift_list.is_empty() {
+                    button { class: "btn btn-sm btn-primary", disabled, onclick: reapply_drift, "{txt.drift_reapply_all}" }
+                }
+            }
+
+            if let Some((msg, tone)) = banner.read().clone() {
+                StatusBanner { text: msg.text(en), tone }
+            }
+
+            div { class: "stack-1",
+                div { class: "text-xs fw-semibold text-muted", "{txt.metrics_title}" }
+                if let Some(ref b) = hist.before {
+                    div { class: "text-xs text-muted", "{txt.metrics_before}: {fmt_snap(b)}" }
+                }
+                if let Some(ref a) = hist.after {
+                    div { class: "text-xs text-muted", "{txt.metrics_after}: {fmt_snap(a)}" }
+                }
+            }
+
+            div { class: "stack-1",
+                div { class: "text-xs fw-semibold text-muted", "{txt.drift_title}" }
+                if drift_list.is_empty() {
+                    div { class: "text-xs text-muted", "{txt.drift_none}" }
+                } else {
+                    for d in drift_list {
+                        div { key: "{d.tweak_id}", class: "item-row row-between",
+                            span { "{tr(d.label, en)}" }
+                            span { class: "badge badge-warning", "{tr(d.kind_badge, en)}" }
+                        }
+                    }
+                }
+            }
         }
     }
 }

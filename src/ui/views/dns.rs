@@ -4,11 +4,11 @@ use dioxus::prelude::*;
 
 use crate::core::dns::{
     DNS_PRESETS, DnsBenchmarkResult, DnsManager, NetworkAdapterInfo, benchmark_dns_presets,
-    list_active_adapters,
+    is_windows_11_or_newer, list_active_adapters,
 };
 use crate::core::error::CoreError;
 use crate::ui::components::{
-    ConfirmDialog, EmptyState, ErrorState, LoadingState, StatusBanner, Tone,
+    CheckRow, ConfirmDialog, EmptyState, ErrorState, LoadingState, StatusBanner, Tone,
 };
 use crate::ui::i18n::{Lang, Msg, pick, plural, strings};
 
@@ -27,6 +27,8 @@ struct DnsSignals {
     confirm_apply: Signal<bool>,
     benchmarks: Signal<HashMap<&'static str, DnsBenchmarkResult>>,
     best_preset_id: Signal<Option<&'static str>>,
+    use_doh: Signal<bool>,
+    supports_doh: bool,
 }
 
 /// Relee adaptadores y si hay respaldo de DNS, fuera del hilo de UI (UI-05).
@@ -107,11 +109,12 @@ fn start_apply(mut sig: DnsSignals) {
 
     let preset = *p;
     let p_name = p.name;
+    let use_doh = *sig.use_doh.read() && sig.supports_doh;
 
     sig.is_working.set(true);
     spawn(async move {
         let res = tokio::task::spawn_blocking(move || {
-            DnsManager::open_default()?.apply_preset_to_physical(&preset)
+            DnsManager::open_default()?.apply_preset_to_physical_with_doh(&preset, use_doh)
         })
         .await
         .unwrap_or_else(|e| Err(CoreError::Panic(e.to_string())));
@@ -187,6 +190,8 @@ pub fn DnsView() -> Element {
         confirm_apply: use_signal(|| false),
         benchmarks: use_signal(HashMap::new),
         best_preset_id: use_signal(|| None),
+        use_doh: use_signal(|| false),
+        supports_doh: use_hook(is_windows_11_or_newer),
     };
 
     use_hook(move || spawn_refresh(adapters, has_backup));
@@ -248,6 +253,7 @@ fn OptimizerCard(sig: DnsSignals, physical: Vec<String>) -> Element {
     let txt = strings(en).dns;
     let mut selected_preset = sig.selected_preset;
     let mut confirm_apply = sig.confirm_apply;
+    let mut use_doh = sig.use_doh;
     let bench_map = sig.benchmarks.read();
     let best_id = *sig.best_preset_id.read();
     let active_preset = DNS_PRESETS.iter().find(|p| p.id == *selected_preset.read());
@@ -297,6 +303,20 @@ fn OptimizerCard(sig: DnsSignals, physical: Vec<String>) -> Element {
 
         if let Some((msg, tone)) = sig.status_msg.read().clone().map(|(m, t)| (m.text(en), t)) {
             StatusBanner { text: msg, tone }
+        }
+
+        CheckRow {
+            class: "item-row gap-3",
+            checked: *use_doh.read() && sig.supports_doh,
+            disabled: *sig.is_working.read() || !sig.supports_doh,
+            on_change: move |on| use_doh.set(on),
+            span { class: "fluent-icon dns-check", "aria-hidden": "true", "\u{E72E}" }
+            div { class: "grow stack-1",
+                span { class: "fw-semibold", "{txt.doh_label}" }
+                span { class: "text-xs text-muted",
+                    if sig.supports_doh { "{txt.doh_desc}" } else { "{txt.doh_win11_only}" }
+                }
+            }
         }
 
         div { class: "row-between gap-3 wrap",

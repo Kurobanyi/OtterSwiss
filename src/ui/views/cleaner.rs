@@ -7,7 +7,7 @@ use crate::core::cleaner::{self, CategoryCleanResult, CleanProgress};
 use crate::ui::components::{Card, CheckRow, ConfirmDialog, ProgressBar, StatusBanner, Tone};
 use crate::ui::format::bytes_mb;
 use crate::ui::i18n::core_text::tr;
-use crate::ui::i18n::{Lang, strings};
+use crate::ui::i18n::{Lang, Msg, strings};
 use crate::ui::task::run_with_progress;
 #[component]
 pub fn CleanerView() -> Element {
@@ -25,6 +25,9 @@ pub fn CleanerView() -> Element {
     let mut show_confirm_modal = use_signal(|| false);
     let mut progress_state = use_signal(CleanProgress::default);
     let cancel_flag = use_hook(|| Arc::new(AtomicBool::new(false)));
+    let mut weekly_scheduled = use_signal(cleaner::is_weekly_cleanup_scheduled);
+    let mut schedule_busy = use_signal(|| false);
+    let mut schedule_error = use_signal(|| Option::<Msg>::None);
 
     let cancel_for_start = Arc::clone(&cancel_flag);
     let mut start_cleanup = move || {
@@ -190,6 +193,35 @@ pub fn CleanerView() -> Element {
                         span { "{txt.all_temp_files_skip_24h}" }
                         span { class: "text-xs text-muted", "{txt.all_temp_files_desc}" }
                     }
+                }
+                CheckRow {
+                    class: "item-row gap-3",
+                    checked: *weekly_scheduled.read(),
+                    disabled: *is_cleaning.read() || *schedule_busy.read(),
+                    on_change: move |on| {
+                        schedule_busy.set(true);
+                        schedule_error.set(None);
+                        spawn(async move {
+                            let res = tokio::task::spawn_blocking(move || {
+                                cleaner::set_weekly_cleanup_schedule(on)
+                            })
+                            .await;
+                            match res {
+                                Ok(Ok(())) => weekly_scheduled.set(on),
+                                Ok(Err(e)) => schedule_error.set(Some(Msg::from(e))),
+                                Err(e) => schedule_error.set(Some(Msg::plain(e.to_string()))),
+                            }
+                            schedule_busy.set(false);
+                        });
+                    },
+                    span { class: "fluent-icon cln-icon", "aria-hidden": "true", "\u{E787}" }
+                    div { class: "grow stack-1",
+                        span { "{txt.weekly_schedule_title}" }
+                        span { class: "text-xs text-muted", "{txt.weekly_schedule_desc}" }
+                    }
+                }
+                if let Some(err) = schedule_error.read().clone() {
+                    StatusBanner { text: err.text(en), tone: Tone::Danger }
                 }
             }
 
