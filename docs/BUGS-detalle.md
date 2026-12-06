@@ -1326,3 +1326,10 @@ corrección, buenas prácticas), sin ejecutar las acciones de sistema. Lo que do
 - **Cierre** (2026-11-26): al cancelar se avisa «Cancelando la búsqueda…» y la vista sigue ocupada hasta que el hilo termina;
   recién ahí muestra «búsqueda cancelada» y se libera. Verificado en la app: buscar y cancelar deja «Búsqueda cancelada» con los
   botones activos de nuevo. `cargo test` y `clippy -D warnings` en verde.
+
+<a id="ui-26"></a>
+### UI-26 · Controles multimedia del reproductor no reaparecen al mover el mouse en pantalla completa / maximizado
+- **Afecta**: Usuario · **Severidad**: Media · **Origen**: prueba manual en `otterswiss-player.exe` (2026-12-05) · **Evidencia**: confirmado · **Estado**: Resuelto
+- **Qué pasa**: cuando `OtterSwiss Player` oculta los controles en pantalla completa (o tras maximizar/cambiar tamaño), mover el ratón sobre el vídeo no vuelve a mostrar el dock inferior. `VideoChildWindow` (`WS_CHILD` con `HWND_TOP`) intercepta los eventos del cursor por encima del WebView y `MOUSE_MOVE` de `mpv` no despierta el dock de forma fiable.
+- **Dónde**: `src/core/player/host.rs` (`cursor_inside_window`) y `src/ui/views/player_shell.rs` (`use_future`).
+- **Cierre** (2026-12-05): añadido `cursor_inside_window(hwnd)` en `host.rs` (`GetCursorPos` + `GetWindowRect`) consultado en el bucle de `use_future` de `player_shell.rs` junto con detección de cambio de tamaño de ventana. Verificado con `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --test indicadores` y `cargo build --bin otterswiss-player`.

@@ -12,21 +12,24 @@ const OTTERMOTION_FLOW_GLSL: &str = r#"//!HOOK SCALED
 //!DESC OtterSwiss OtterMotion FG - Optical Flow Vector Field
 
 vec4 hook() {
-    vec2 px = HOOKED_pt;
+    vec2 px = HOOKED_pt * 2.5;
     vec2 pos = HOOKED_pos;
 
-    float c = HOOKED_tex(pos).x;
-    float n = HOOKED_tex(pos + vec2(0.0, -px.y * 2.0)).x;
-    float s = HOOKED_tex(pos + vec2(0.0,  px.y * 2.0)).x;
-    float w = HOOKED_tex(pos + vec2(-px.x * 2.0, 0.0)).x;
-    float e = HOOKED_tex(pos + vec2( px.x * 2.0, 0.0)).x;
+    float tl = HOOKED_tex(pos + vec2(-px.x, -px.y)).x;
+    float tc = HOOKED_tex(pos + vec2(  0.0, -px.y)).x;
+    float tr = HOOKED_tex(pos + vec2( px.x, -px.y)).x;
+    float ml = HOOKED_tex(pos + vec2(-px.x,   0.0)).x;
+    float mr = HOOKED_tex(pos + vec2( px.x,   0.0)).x;
+    float bl = HOOKED_tex(pos + vec2(-px.x,  px.y)).x;
+    float bc = HOOKED_tex(pos + vec2(  0.0,  px.y)).x;
+    float br = HOOKED_tex(pos + vec2( px.x,  px.y)).x;
 
-    float dx = (e - w) * 0.5;
-    float dy = (s - n) * 0.5;
+    float dx = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) * 0.25;
+    float dy = ((bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) * 0.25;
     float mag = sqrt(dx * dx + dy * dy);
 
-    vec2 dir = (mag > 0.001) ? vec2(-dx, -dy) / (mag + 0.001) : vec2(0.0);
-    float motion_energy = clamp(mag * 3.2, 0.0, 1.0);
+    vec2 dir = (mag > 0.0008) ? vec2(-dx, -dy) / (mag + 0.0008) : vec2(0.0);
+    float motion_energy = clamp(mag * 4.8, 0.0, 1.0);
 
     return vec4(dir * motion_energy * 0.5 + 0.5, motion_energy, 1.0);
 }
@@ -45,36 +48,42 @@ vec4 hook() {
     vec2 motion_vec = (flow_sample.xy - 0.5) * 2.0;
     float energy = flow_sample.z;
 
-    vec2 offset = motion_vec * px * (energy * 3.5);
+    vec2 offset = motion_vec * px * (energy * 5.2);
+    vec2 half_offset = offset * 0.5;
 
     vec4 sample_center = HOOKED_tex(pos);
-    vec4 sample_fwd = HOOKED_tex(pos + offset);
-    vec4 sample_bwd = HOOKED_tex(pos - offset);
+    vec4 sample_fwd = 0.60 * HOOKED_tex(pos + offset) + 0.40 * HOOKED_tex(pos + half_offset);
+    vec4 sample_bwd = 0.60 * HOOKED_tex(pos - offset) + 0.40 * HOOKED_tex(pos - half_offset);
 
-    vec4 warp_synth = mix(sample_center, 0.5 * (sample_fwd + sample_bwd), energy * 0.72);
+    vec4 warp_synth = mix(sample_center, 0.5 * (sample_fwd + sample_bwd), energy * 0.88);
     return warp_synth;
 }
 "#;
 
 const OTTERMOTION_CLAMP_GLSL: &str = r#"//!HOOK POSTKERNEL
 //!BIND HOOKED
-//!DESC OtterSwiss OtterMotion FG - Occlusion Clamping & Anti-Halo
+//!DESC OtterSwiss OtterMotion FG - Occlusion Clamping & 4K Crisp
 
 vec4 hook() {
     vec2 pos = HOOKED_pos;
     vec2 px = HOOKED_pt;
 
-    vec4 c = HOOKED_tex(pos);
-    vec4 n = HOOKED_tex(pos + vec2(0.0, -px.y));
-    vec4 s = HOOKED_tex(pos + vec2(0.0,  px.y));
-    vec4 w = HOOKED_tex(pos + vec2(-px.x, 0.0));
-    vec4 e = HOOKED_tex(pos + vec2( px.x, 0.0));
+    vec4 src = HOOKED_tex(pos);
+    vec3 c = src.rgb;
+    vec3 n = HOOKED_tex(pos + vec2(0.0, -px.y)).rgb;
+    vec3 s = HOOKED_tex(pos + vec2(0.0,  px.y)).rgb;
+    vec3 w = HOOKED_tex(pos + vec2(-px.x, 0.0)).rgb;
+    vec3 e = HOOKED_tex(pos + vec2( px.x, 0.0)).rgb;
 
-    vec4 mn = min(c, min(min(n, s), min(w, e)));
-    vec4 mx = max(c, max(max(n, s), max(w, e)));
+    vec3 mn = min(c, min(min(n, s), min(w, e)));
+    vec3 mx = max(c, max(max(n, s), max(w, e)));
 
-    vec4 soft = 0.2 * (c + n + s + w + e);
-    return clamp(mix(c, soft, 0.08), mn, mx);
+    // Realce adaptativo suave tipo CAS para compensar `tscale-blur=1.15` sin generar halos.
+    vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0));
+    vec3 weight = amp * (-1.0 / 6.8);
+    vec3 crisp = (c + weight * (n + s + w + e)) / (1.0 + 4.0 * weight);
+
+    return vec4(clamp(crisp, mn, mx), src.a);
 }
 "#;
 

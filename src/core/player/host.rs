@@ -4,12 +4,12 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_OWNDC, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOP,
-    RegisterClassExW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos, WINDOW_EX_STYLE, WNDCLASSEXW,
-    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
+    CS_HREDRAW, CS_OWNDC, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos,
+    GetWindowRect, HWND_TOP, RegisterClassExW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos,
+    WINDOW_EX_STYLE, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_VISIBLE,
 };
 use windows::core::PCWSTR;
 
@@ -95,6 +95,26 @@ impl VideoChildWindow {
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
         }
+    }
+}
+
+/// UI-26: devuelve las coordenadas del cursor si está dentro de la ventana `hwnd_raw`.
+/// Se usa en el bucle del reproductor porque `VideoChildWindow` (`HWND_TOP`) intercepta los eventos del ratón.
+#[must_use]
+pub fn cursor_inside_window(hwnd_raw: isize) -> Option<(i32, i32)> {
+    if hwnd_raw == 0 {
+        return None;
+    }
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    let mut pt = POINT::default();
+    let mut rect = RECT::default();
+    // SAFETY: `pt` y `rect` son estructuras locales válidas y `hwnd` es el HWND vivo de la ventana principal.
+    let ok =
+        unsafe { GetCursorPos(&raw mut pt).is_ok() && GetWindowRect(hwnd, &raw mut rect).is_ok() };
+    if ok && pt.x >= rect.left && pt.x <= rect.right && pt.y >= rect.top && pt.y <= rect.bottom {
+        Some((pt.x, pt.y))
+    } else {
+        None
     }
 }
 

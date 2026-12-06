@@ -16,7 +16,7 @@ use dioxus::prelude::*;
 
 use crate::core::cli::{DURATION_MS_ARG, EQ_PANEL, EXTRACT_PANEL, PIPE_ARG, VIDEO_ARG};
 use crate::core::player::extractor::{extract_audio_range, unique_flac_path};
-use crate::core::player::host::VideoChildWindow;
+use crate::core::player::host::{VideoChildWindow, cursor_inside_window};
 use crate::core::player::ipc::{
     PipeCommand, PipeServer, PlayerPrefs, load_eq_profile, load_player_prefs, save_player_prefs,
 };
@@ -290,7 +290,7 @@ impl EngineRuntime {
             ("interpolation-threshold", "-1.0"),
             ("interpolation-preserve", "no"),
             ("tscale", "sphinx"),
-            ("tscale-blur", "0.68"),
+            ("tscale-blur", "1.15"),
             ("tscale-clamp", "0.0"),
             ("scale", UpscaleMode::Balanced.filter_name()),
             ("cscale", UpscaleMode::Balanced.filter_name()),
@@ -600,7 +600,7 @@ impl EngineRuntime {
                 }
             }
             SmoothMode::OtterMotion => {
-                self.apply_gpu_tscale("sphinx", "0.68", "0.0");
+                self.apply_gpu_tscale("sphinx", "1.15", "0.0");
                 self.set_shader(ShaderPreset::OtterMotionFg);
             }
         }
@@ -832,6 +832,11 @@ pub fn PlayerShellView() -> Element {
         let snap_poll = Arc::clone(&snap_poll);
         let desktop_poll = desktop_poll.clone();
         async move {
+            let mut last_cursor: Option<(i32, i32)> = None;
+            let init_sz = desktop_poll.inner_size();
+            let mut last_size = (init_sz.width, init_sz.height);
+            let hwnd_raw = desktop_poll.hwnd() as isize;
+
             loop {
                 tokio::time::sleep(Duration::from_millis(80)).await;
                 let latest = snap_poll.lock().ok().map(|g| g.clone());
@@ -843,12 +848,36 @@ pub fn PlayerShellView() -> Element {
                 }
 
                 let mut rect_dirty = false;
+                let cur_sz = desktop_poll.inner_size();
+                if (cur_sz.width, cur_sz.height) != last_size {
+                    last_size = (cur_sz.width, cur_sz.height);
+                    rect_dirty = true;
+                }
+
                 if s.is_fullscreen != *is_fullscreen.peek() {
                     is_fullscreen.set(s.is_fullscreen);
                     desktop_poll.set_fullscreen(s.is_fullscreen);
                     fs_controls_visible.set(s.is_fullscreen);
                     last_wake_at.set(Instant::now());
                     rect_dirty = true;
+                }
+
+                // UI-26: `VideoChildWindow` (`WS_CHILD` con `HWND_TOP`) intercepta los eventos del ratón sobre el
+                // vídeo; leemos `GetCursorPos` dentro de la ventana para despertar el dock aunque `mpv` no reenvíe
+                // `MOUSE_MOVE`.
+                if let Some((cx, cy)) = cursor_inside_window(hwnd_raw) {
+                    let moved = last_cursor
+                        .is_some_and(|(lx, ly)| (cx - lx).abs() >= 2 || (cy - ly).abs() >= 2);
+                    last_cursor = Some((cx, cy));
+                    if moved && *is_fullscreen.peek() {
+                        last_wake_at.set(Instant::now());
+                        if !*fs_controls_visible.peek() {
+                            fs_controls_visible.set(true);
+                            rect_dirty = true;
+                        }
+                    }
+                } else {
+                    last_cursor = None;
                 }
 
                 if s.wake_seq != *last_wake_seq.peek() {
