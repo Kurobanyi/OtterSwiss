@@ -256,15 +256,61 @@ const AUDIO_RETRO_CSS: &str = r#"
     box-sizing: border-box;
 }
 .retro-audio-shell {
+    --retro-accent: #ffb000;
+    --retro-accent-dim: #cc8800;
+    --retro-peak: #ffe680;
+    --retro-glow: rgba(255, 176, 0, 0.24);
+    --retro-screen-bg: #140e00;
+    --retro-screen-border: #2a1a00;
+    --retro-shell-bg: #0f1012;
+    --retro-surface: #14161a;
+    --retro-border: #2d3036;
     display: flex;
     flex-direction: column;
     width: 100vw;
     height: 100vh;
-    background: #0f1012;
+    background: var(--retro-shell-bg);
     color: #e5e5e5;
     user-select: none;
     overflow: hidden;
-    border: 1px solid #2d3036;
+    border: 1px solid var(--retro-border);
+}
+.retro-audio-shell[data-skin="matrix"] {
+    --retro-accent: #22ff66;
+    --retro-accent-dim: #14a344;
+    --retro-peak: #b8ffd0;
+    --retro-glow: rgba(34, 255, 102, 0.22);
+    --retro-screen-bg: #041409;
+    --retro-screen-border: #0e381c;
+    --retro-shell-bg: #0b100d;
+}
+.retro-audio-shell[data-skin="cobalt"] {
+    --retro-accent: #38bdf8;
+    --retro-accent-dim: #0284c7;
+    --retro-peak: #bae6fd;
+    --retro-glow: rgba(56, 189, 248, 0.25);
+    --retro-screen-bg: #051324;
+    --retro-screen-border: #0c2c4d;
+    --retro-shell-bg: #0b111b;
+}
+.retro-audio-shell[data-skin="vapor"] {
+    --retro-accent: #f472b6;
+    --retro-accent-dim: #c084fc;
+    --retro-peak: #67e8f9;
+    --retro-glow: rgba(244, 114, 182, 0.25);
+    --retro-screen-bg: #160824;
+    --retro-screen-border: #3b175c;
+    --retro-shell-bg: #120b1a;
+}
+.retro-audio-shell[data-skin="silver"] {
+    --retro-accent: #5eead4;
+    --retro-accent-dim: #2dd4bf;
+    --retro-peak: #f0fdfa;
+    --retro-glow: rgba(94, 234, 212, 0.2);
+    --retro-screen-bg: #0f181c;
+    --retro-screen-border: #263942;
+    --retro-shell-bg: #181c20;
+    --retro-surface: #20262c;
 }
 .retro-titlebar {
     height: 34px;
@@ -285,16 +331,16 @@ const AUDIO_RETRO_CSS: &str = r#"
     min-width: 0;
 }
 .retro-brand-icon { width: 18px; height: 18px; flex-shrink: 0; }
-.retro-brand-text { font-size: 11px; font-weight: 700; color: #ffb000; letter-spacing: 0.5px; }
+.retro-brand-text { font-size: 11px; font-weight: 700; color: var(--retro-accent); letter-spacing: 0.5px; }
 
-/* Display Ámbar Cálido Retro */
+/* Display Retro Reactivo */
 .amber-display {
     flex-shrink: 0;
     margin: 8px 10px 6px;
     padding: 8px 10px;
-    background: #140e00;
-    border: 2px solid #2a1a00;
-    box-shadow: inset 0 0 10px rgba(255, 176, 0, 0.22);
+    background: var(--retro-screen-bg);
+    border: 2px solid var(--retro-screen-border);
+    box-shadow: inset 0 0 10px var(--retro-glow);
     border-radius: 4px;
     display: flex;
     flex-direction: column;
@@ -305,7 +351,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     height: 20px;
     overflow: hidden;
     position: relative;
-    border-bottom: 1px dashed rgba(255, 176, 0, 0.35);
+    border-bottom: 1px dashed color-mix(in srgb, var(--retro-accent) 35%, transparent);
     display: flex;
     align-items: center;
 }
@@ -315,8 +361,8 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-family: var(--font-mono);
     font-size: 12px;
     font-weight: 700;
-    color: #ffb000;
-    text-shadow: 0 0 6px rgba(255, 176, 0, 0.65);
+    color: var(--retro-accent);
+    text-shadow: 0 0 6px var(--retro-glow);
     animation: marquee-scroll 16s linear infinite;
 }
 @keyframes marquee-scroll {
@@ -335,15 +381,15 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-family: var(--font-mono);
     font-size: 21px;
     font-weight: 800;
-    color: #ffb000;
+    color: var(--retro-accent);
     line-height: 1;
-    text-shadow: 0 0 8px rgba(255, 176, 0, 0.75);
+    text-shadow: 0 0 8px var(--retro-glow);
     letter-spacing: 1px;
 }
 .amber-status-lbl {
     font-size: 9px;
     font-weight: 700;
-    color: #cc8800;
+    color: var(--retro-accent-dim);
     letter-spacing: 0.4px;
     white-space: nowrap;
 }
@@ -359,20 +405,35 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-family: var(--font-mono);
     font-size: 9px;
     font-weight: 700;
-    color: #ffb000;
-    background: rgba(255, 176, 0, 0.12);
+    color: var(--retro-accent);
+    background: color-mix(in srgb, var(--retro-accent) 14%, transparent);
     padding: 1px 4px;
     border-radius: 2px;
     white-space: nowrap;
 }
 
+.amber-viz-box {
+    cursor: pointer;
+    border-radius: 3px;
+    padding: 1px 2px;
+}
+.amber-viz-box:hover {
+    background: color-mix(in srgb, var(--retro-accent) 8%, transparent);
+}
 .amber-spectrum-svg {
     width: 100%;
     height: 40px;
     display: block;
 }
-.spectrum-bar { fill: #ffb000; opacity: 0.88; }
-.spectrum-peak { fill: #ffe680; }
+.spectrum-bar { fill: var(--retro-accent); opacity: 0.9; }
+.spectrum-peak { fill: var(--retro-peak); }
+.scope-axis { stroke: color-mix(in srgb, var(--retro-accent) 22%, transparent); stroke-width: 1; stroke-dasharray: 2 2; }
+.scope-glow { fill: none; stroke: var(--retro-glow); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.scope-line { fill: none; stroke: var(--retro-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.vu-track { fill: color-mix(in srgb, var(--retro-accent) 12%, transparent); }
+.vu-fill { fill: var(--retro-accent); }
+.vu-peak { fill: var(--retro-peak); }
+.vu-lbl { fill: var(--retro-accent-dim); font-family: var(--font-mono); font-size: 8px; font-weight: 700; }
 
 /* Deck de Controles Clásicos */
 .retro-deck {
@@ -391,7 +452,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     width: 100%;
     height: 5px;
     margin: 0;
-    accent-color: #ffb000;
+    accent-color: var(--retro-accent);
     cursor: pointer;
 }
 .retro-btn-bar {
@@ -420,8 +481,8 @@ const AUDIO_RETRO_CSS: &str = r#"
     cursor: pointer;
     flex-shrink: 0;
 }
-.retro-btn:active { background: #15171b; border-color: #ffb000; color: #ffb000; }
-.retro-btn[data-active="true"] { background: #261d08; border-color: #ffb000; color: #ffb000; }
+.retro-btn:active { background: #15171b; border-color: var(--retro-accent); color: var(--retro-accent); }
+.retro-btn[data-active="true"] { background: color-mix(in srgb, var(--retro-accent) 16%, #14161a); border-color: var(--retro-accent); color: var(--retro-accent); }
 
 .retro-dials {
     display: flex;
@@ -437,15 +498,15 @@ const AUDIO_RETRO_CSS: &str = r#"
     font-weight: 700;
     color: #aaa;
 }
-.dial-range { width: 46px; margin: 0; accent-color: #ffb000; cursor: pointer; }
+.dial-range { width: 46px; margin: 0; accent-color: var(--retro-accent); cursor: pointer; }
 
 /* Drawers acoplables de EQ y Playlist */
 .retro-drawer {
     flex: 1;
     min-height: 110px;
     margin: 0 10px 8px;
-    background: #14161a;
-    border: 1px solid #282b33;
+    background: var(--retro-surface);
+    border: 1px solid var(--retro-border);
     border-radius: 4px;
     padding: 8px;
     display: flex;
@@ -473,7 +534,7 @@ const AUDIO_RETRO_CSS: &str = r#"
     text-overflow: ellipsis;
 }
 .playlist-row:hover { background: #22262e; }
-.playlist-row[data-active="true"] { background: #261d08; color: #ffb000; font-weight: 700; }
+.playlist-row[data-active="true"] { background: color-mix(in srgb, var(--retro-accent) 16%, #14161a); color: var(--retro-accent); font-weight: 700; }
 "#;
 
 pub fn document_head() -> String {

@@ -7,11 +7,107 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use dioxus::desktop::{DesktopContext, LogicalSize, use_window};
 use dioxus::prelude::*;
 
+use serde::{Deserialize, Serialize};
+
 use crate::core::audio::engine::{AudioAction, AudioSnapshot, spawn_audio_engine};
 use crate::core::audio::playlist::{load_playlist_cache, save_playlist_cache};
 use crate::ui::document::sync_document_attrs;
 use crate::ui::i18n::{Lang, strings};
+use crate::ui::prefs;
 use crate::ui::theme::Theme;
+
+const AUDIO_SKIN_PREF: &str = "audio_skin.json";
+const AUDIO_VIZ_PREF: &str = "audio_viz.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum RetroSkin {
+    #[default]
+    Amber,
+    Matrix,
+    Cobalt,
+    Vapor,
+    Silver,
+}
+
+impl RetroSkin {
+    const ALL: [Self; 5] = [
+        Self::Amber,
+        Self::Matrix,
+        Self::Cobalt,
+        Self::Vapor,
+        Self::Silver,
+    ];
+
+    fn attr(self) -> &'static str {
+        match self {
+            Self::Amber => "amber",
+            Self::Matrix => "matrix",
+            Self::Cobalt => "cobalt",
+            Self::Vapor => "vapor",
+            Self::Silver => "silver",
+        }
+    }
+
+    fn short_code(self) -> &'static str {
+        match self {
+            Self::Amber => "AMB",
+            Self::Matrix => "MTX",
+            Self::Cobalt => "CBL",
+            Self::Vapor => "VPR",
+            Self::Silver => "SLV",
+        }
+    }
+
+    fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    fn load() -> Self {
+        prefs::load(AUDIO_SKIN_PREF).unwrap_or_default()
+    }
+
+    fn save(self) {
+        prefs::save(AUDIO_SKIN_PREF, &self);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum RetroVizMode {
+    #[default]
+    Bars,
+    Scope,
+    Mirror,
+    VuMeter,
+}
+
+impl RetroVizMode {
+    const ALL: [Self; 4] = [Self::Bars, Self::Scope, Self::Mirror, Self::VuMeter];
+
+    fn short_code(self) -> &'static str {
+        match self {
+            Self::Bars => "BAR",
+            Self::Scope => "OSC",
+            Self::Mirror => "MIR",
+            Self::VuMeter => "VU",
+        }
+    }
+
+    fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|&v| v == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    fn load() -> Self {
+        prefs::load(AUDIO_VIZ_PREF).unwrap_or_default()
+    }
+
+    fn save(self) {
+        prefs::save(AUDIO_VIZ_PREF, &self);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct AudioLaunchContext {
@@ -77,6 +173,9 @@ pub fn AudioPlayerView() -> Element {
     let mut show_eq = use_signal(|| false);
     let mut show_playlist = use_signal(|| false);
     let mut last_ended_seq = use_signal(|| 0u64);
+    let mut skin = use_signal(RetroSkin::load);
+    let mut viz_mode = use_signal(RetroVizMode::load);
+    let mut viz_phase = use_signal(|| 0.0f32);
 
     let bridge = use_hook(|| {
         let snap_ref = Arc::clone(&snap_arc);
@@ -132,6 +231,10 @@ pub fn AudioPlayerView() -> Element {
                             }
                             save_playlist_cache(&pl_poll.peek());
                         }
+                    }
+                    if !s.paused && !s.stopped {
+                        let next_phase = (*viz_phase.peek() + 0.38) % std::f32::consts::TAU;
+                        viz_phase.set(next_phase);
                     }
                     ui_snap.set(s);
                 }
@@ -192,7 +295,7 @@ pub fn AudioPlayerView() -> Element {
     drop(pl_state);
 
     rsx! {
-        div { class: "retro-audio-shell",
+        div { class: "retro-audio-shell", "data-skin": skin.read().attr(),
             header { class: "retro-titlebar",
                 div {
                     class: "retro-brand",
@@ -201,6 +304,26 @@ pub fn AudioPlayerView() -> Element {
                     span { class: "retro-brand-text", "OTTERSWISS AUDIO" }
                 }
                 div { class: "row",
+                    button {
+                        class: "retro-btn",
+                        title: "Skin",
+                        onclick: move |_| {
+                            let next = skin.read().next();
+                            skin.set(next);
+                            next.save();
+                        },
+                        "{skin.read().short_code()}"
+                    }
+                    button {
+                        class: "retro-btn",
+                        title: "Visualizer",
+                        onclick: move |_| {
+                            let next = viz_mode.read().next();
+                            viz_mode.set(next);
+                            next.save();
+                        },
+                        "{viz_mode.read().short_code()}"
+                    }
                     button {
                         class: "retro-btn",
                         title: strings(is_en).switch_language,
@@ -238,35 +361,19 @@ pub fn AudioPlayerView() -> Element {
                         span { class: "amber-status-lbl", "{play_label}" }
                     }
 
-                    // Analizador de Espectro Ámbar Cálido (16 Bandas SVG)
-                    svg {
-                        class: "amber-spectrum-svg",
-                        view_box: "0 0 160 38",
-                        preserve_aspect_ratio: "none",
-                        for (i, (&lvl, &pk)) in snap.spectrum_levels.iter().zip(snap.spectrum_peaks.iter()).enumerate() {
-                            {
-                                let x = i * 10 + 1;
-                                let h = (lvl * 34.0).clamp(1.0, 34.0);
-                                let y = 36.0 - h;
-                                let pk_y = (36.0 - (pk * 34.0).clamp(1.0, 36.0)).clamp(0.0, 34.0);
-                                rsx! {
-                                    rect {
-                                        key: "{i}",
-                                        class: "spectrum-bar",
-                                        x: "{x}",
-                                        y: "{y:.1}",
-                                        width: "8",
-                                        height: "{h:.1}",
-                                    }
-                                    rect {
-                                        class: "spectrum-peak",
-                                        x: "{x}",
-                                        y: "{pk_y:.1}",
-                                        width: "8",
-                                        height: "2",
-                                    }
-                                }
-                            }
+                    // Visualizador Clásico Reactivo al Audio (Barras, Osciloscopio, Espejo, VU)
+                    div {
+                        class: "amber-viz-box",
+                        onclick: move |_| {
+                            let next = viz_mode.read().next();
+                            viz_mode.set(next);
+                            next.save();
+                        },
+                        RetroVisualizer {
+                            mode: *viz_mode.read(),
+                            levels: snap.spectrum_levels,
+                            peaks: snap.spectrum_peaks,
+                            phase: *viz_phase.read(),
                         }
                     }
 
@@ -567,6 +674,125 @@ pub fn AudioPlayerView() -> Element {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn RetroVisualizer(mode: RetroVizMode, levels: [f32; 16], peaks: [f32; 16], phase: f32) -> Element {
+    match mode {
+        RetroVizMode::Bars => rsx! {
+            svg {
+                class: "amber-spectrum-svg",
+                view_box: "0 0 160 38",
+                preserve_aspect_ratio: "none",
+                for (i, (&lvl, &pk)) in levels.iter().zip(peaks.iter()).enumerate() {
+                    {
+                        let x = i * 10 + 1;
+                        let h = (lvl * 34.0).clamp(1.0, 34.0);
+                        let y = 36.0 - h;
+                        let pk_y = (36.0 - (pk * 34.0).clamp(1.0, 36.0)).clamp(0.0, 34.0);
+                        rsx! {
+                            rect {
+                                key: "{i}",
+                                class: "spectrum-bar",
+                                x: "{x}",
+                                y: "{y:.1}",
+                                width: "8",
+                                height: "{h:.1}",
+                            }
+                            rect {
+                                class: "spectrum-peak",
+                                x: "{x}",
+                                y: "{pk_y:.1}",
+                                width: "8",
+                                height: "2",
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        RetroVizMode::Scope => {
+            let mut pts = Vec::with_capacity(48);
+            for step in 0..48 {
+                let x = (step as f32 / 47.0) * 160.0;
+                let band_f = (step as f32 / 47.0) * 15.0;
+                let idx = (band_f as usize).min(15);
+                let amp = levels[idx].clamp(0.0, 1.0);
+                let wave = (phase + step as f32 * 0.42).sin() * 0.65
+                    + (phase * 1.7 + step as f32 * 0.95).cos() * 0.35;
+                let y = 19.0 + wave * (amp * 16.5 + 0.8);
+                pts.push(format!("{x:.1},{y:.1}"));
+            }
+            let poly = pts.join(" ");
+            rsx! {
+                svg {
+                    class: "amber-spectrum-svg",
+                    view_box: "0 0 160 38",
+                    preserve_aspect_ratio: "none",
+                    line { class: "scope-axis", x1: "0", y1: "19", x2: "160", y2: "19" }
+                    polyline { class: "scope-glow", points: "{poly}" }
+                    polyline { class: "scope-line", points: "{poly}" }
+                }
+            }
+        }
+        RetroVizMode::Mirror => rsx! {
+            svg {
+                class: "amber-spectrum-svg",
+                view_box: "0 0 160 38",
+                preserve_aspect_ratio: "none",
+                line { class: "scope-axis", x1: "0", y1: "19", x2: "160", y2: "19" }
+                for (i, (&lvl, &pk)) in levels.iter().zip(peaks.iter()).enumerate() {
+                    {
+                        let x = i * 10 + 1;
+                        let half_h = (lvl * 17.0).clamp(1.0, 17.0);
+                        let y = 19.0 - half_h;
+                        let total_h = half_h * 2.0;
+                        let pk_off = (pk * 17.0).clamp(1.0, 18.0);
+                        let pk_top = (19.0 - pk_off).max(0.0);
+                        let pk_bot = (19.0 + pk_off - 1.5).min(36.5);
+                        rsx! {
+                            rect {
+                                key: "{i}",
+                                class: "spectrum-bar",
+                                x: "{x}",
+                                y: "{y:.1}",
+                                width: "8",
+                                height: "{total_h:.1}",
+                            }
+                            rect { class: "spectrum-peak", x: "{x}", y: "{pk_top:.1}", width: "8", height: "1.5" }
+                            rect { class: "spectrum-peak", x: "{x}", y: "{pk_bot:.1}", width: "8", height: "1.5" }
+                        }
+                    }
+                }
+            }
+        },
+        RetroVizMode::VuMeter => {
+            let left_lvl = levels[..8].iter().sum::<f32>() / 8.0;
+            let right_lvl = levels[8..].iter().sum::<f32>() / 8.0;
+            let left_pk = peaks[..8].iter().copied().fold(0.0f32, f32::max);
+            let right_pk = peaks[8..].iter().copied().fold(0.0f32, f32::max);
+            let l_w = (left_lvl * 138.0).clamp(2.0, 138.0);
+            let r_w = (right_lvl * 138.0).clamp(2.0, 138.0);
+            let l_pk_x = (18.0 + left_pk * 136.0).clamp(18.0, 156.0);
+            let r_pk_x = (18.0 + right_pk * 136.0).clamp(18.0, 156.0);
+            rsx! {
+                svg {
+                    class: "amber-spectrum-svg",
+                    view_box: "0 0 160 38",
+                    preserve_aspect_ratio: "none",
+                    text { class: "vu-lbl", x: "2", y: "14", "L" }
+                    rect { class: "vu-track", x: "18", y: "6", width: "138", height: "10", rx: "2" }
+                    rect { class: "vu-fill", x: "18", y: "6", width: "{l_w:.1}", height: "10", rx: "2" }
+                    rect { class: "vu-peak", x: "{l_pk_x:.1}", y: "5", width: "2.5", height: "12" }
+
+                    text { class: "vu-lbl", x: "2", y: "31", "R" }
+                    rect { class: "vu-track", x: "18", y: "23", width: "138", height: "10", rx: "2" }
+                    rect { class: "vu-fill", x: "18", y: "23", width: "{r_w:.1}", height: "10", rx: "2" }
+                    rect { class: "vu-peak", x: "{r_pk_x:.1}", y: "22", width: "2.5", height: "12" }
                 }
             }
         }

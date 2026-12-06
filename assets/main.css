@@ -2393,3 +2393,131 @@ button.badge {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
     border-radius: var(--radius-lg);
 }
+
+/* ── Gráficas en vivo del Monitor de Procesos ───────────────────────────────────────── */
+.mon-charts-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.mon-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+@media (max-width: 780px) {
+    .mon-charts-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.mon-chart-card {
+    background: var(--surface);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-lg);
+    padding: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+.mon-chart-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+.mon-chart-svg {
+    width: 100%;
+    height: 96px;
+    display: block;
+    background: var(--surface-alt);
+    border: 1px solid var(--stroke);
+    border-radius: var(--radius-md);
+}
+.mon-grid-line {
+    stroke: var(--stroke);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+.mon-area-total {
+    fill: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mon-line-total {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.mon-area-proc {
+    fill: color-mix(in srgb, var(--warning) 35%, transparent);
+}
+.mon-line-proc {
+    fill: none;
+    stroke: var(--warning);
+    stroke-width: 2.2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.mon-dot-total {
+    fill: var(--accent);
+}
+.mon-dot-proc {
+    fill: var(--warning);
+    stroke: var(--surface);
+    stroke-width: 1.5;
+}
+.mon-share-svg {
+    width: 100%;
+    height: 10px;
+    display: block;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    overflow: hidden;
+}
+.mon-share-total {
+    fill: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.mon-share-proc {
+    fill: var(--warning);
+}
+.mon-legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+}
+.mon-dot-swatch {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+    background: var(--accent);
+}
+.mon-dot-swatch-proc {
+    background: var(--warning);
+}
+.mon-proc-pill {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--stroke));
+    border-radius: var(--radius-md);
+}
+.table-data tbody tr.mon-row-selectable {
+    cursor: pointer;
+}
+.table-data tbody tr[data-selected="true"] {
+    background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+}
+.table-data tbody tr[data-selected="true"] td:first-child {
+    box-shadow: inset 3px 0 0 var(--warning);
+}

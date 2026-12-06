@@ -39,7 +39,7 @@ Excepción: en `ui/i18n/` los `static ES`/`EN` van tras su `struct`, y `hardware
 ## Registros
 
 - `docs/BUGS.md` y `docs/BUGS-detalle.md`: defectos. `docs/PRACTICAS.md` y `docs/PRACTICAS-detalle.md`: buenas prácticas.
-  Un hallazgo nuevo se registra antes de arreglarlo; al cerrarlo se anota el cierre con la evidencia.
+  **Regla obligatoria:** cada vez que se corrija un error se anota en `docs/BUGS.md` (conteo) y `docs/BUGS-detalle.md` (causa, archivos, prevención/test de regresión y cierre con evidencia). Un hallazgo nuevo se registra antes de arreglarlo; al cerrarlo se anota el cierre con la evidencia.
 - `.agents/relevo.md`: estado y siguiente paso entre sesiones.
 
 ## Configuración de agentes
@@ -49,7 +49,7 @@ Excepción: en `ui/i18n/` los `static ES`/`EN` van tras su `struct`, y `hardware
 
 ## Commits
 
-Asunto `Categoría: Verbo …` en español, un tema por commit y cada árbol compilando. No se hace commit ni push sin pedido.
+Asunto `Categoría: Verbo …` en español, un tema por commit y cada árbol compilando. **Regla obligatoria:** cada commit debe incluir en su mensaje qué se cambió y reflejar el cambio en la documentación correspondiente (`CHANGELOG.md`, `README.md`/`README.en.md` y `docs/BUGS*.md` si aplica). No se hace commit ni push sin pedido.
 
 ## Consulta obligatoria de documentación de versión
 

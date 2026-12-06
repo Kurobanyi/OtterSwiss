@@ -30,6 +30,12 @@ pub struct MonitorStrings {
     pub filter_established: &'static str,
     pub empty_processes: &'static str,
     pub empty_connections: &'static str,
+    pub chart_cpu_title: &'static str,
+    pub chart_ram_title: &'static str,
+    pub chart_total_label: &'static str,
+    pub chart_selected_label: &'static str,
+    pub chart_hint_select: &'static str,
+    pub chart_clear_selection: &'static str,
 }
 
 impl PartialEq for MonitorStrings {
@@ -62,6 +68,12 @@ impl PartialEq for MonitorStrings {
             && self.filter_established == other.filter_established
             && self.empty_processes == other.empty_processes
             && self.empty_connections == other.empty_connections
+            && self.chart_cpu_title == other.chart_cpu_title
+            && self.chart_ram_title == other.chart_ram_title
+            && self.chart_total_label == other.chart_total_label
+            && self.chart_selected_label == other.chart_selected_label
+            && self.chart_hint_select == other.chart_hint_select
+            && self.chart_clear_selection == other.chart_clear_selection
     }
 }
 
@@ -94,6 +106,12 @@ pub static ES: MonitorStrings = MonitorStrings {
     filter_established: "Establecidas",
     empty_processes: "Ningún proceso coincide con la búsqueda.",
     empty_connections: "Ninguna conexión de red coincide con los filtros.",
+    chart_cpu_title: "Uso de CPU en vivo",
+    chart_ram_title: "Memoria RAM en uso",
+    chart_total_label: "Total del sistema",
+    chart_selected_label: "Proceso seleccionado",
+    chart_hint_select: "Haz clic en un proceso de la tabla para resaltar cuánto abarca en la gráfica.",
+    chart_clear_selection: "Quitar selección",
 };
 
 pub static EN: MonitorStrings = MonitorStrings {
@@ -125,6 +143,12 @@ pub static EN: MonitorStrings = MonitorStrings {
     filter_established: "Established",
     empty_processes: "No process matches the search.",
     empty_connections: "No network connection matches the filters.",
+    chart_cpu_title: "Live CPU Usage",
+    chart_ram_title: "RAM Memory in Use",
+    chart_total_label: "System total",
+    chart_selected_label: "Selected process",
+    chart_hint_select: "Click any process in the table to highlight its share on the live graph.",
+    chart_clear_selection: "Clear selection",
 };
 
 #[cfg(test)]
@@ -162,6 +186,12 @@ mod tests {
                 s.filter_established,
                 s.empty_processes,
                 s.empty_connections,
+                s.chart_cpu_title,
+                s.chart_ram_title,
+                s.chart_total_label,
+                s.chart_selected_label,
+                s.chart_hint_select,
+                s.chart_clear_selection,
             ];
             for f in fields {
                 assert!(!f.trim().is_empty());

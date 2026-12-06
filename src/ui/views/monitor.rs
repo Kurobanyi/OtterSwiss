@@ -13,6 +13,15 @@ use crate::core::monitor::{
 use crate::ui::components::{ConfirmDialog, EmptyState, StatusBanner, Tone};
 use crate::ui::i18n::{Lang, Msg, strings};
 
+const MAX_HISTORY: usize = 30;
+
+#[derive(Debug, Clone, PartialEq)]
+struct MonitorSample {
+    total_cpu: f32,
+    total_ram_bytes: u64,
+    per_pid: HashMap<u32, (f32, u64)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveSubTab {
     Processes,
@@ -34,6 +43,7 @@ struct MonitorViewSignals {
     status_msg: Signal<Option<(Msg, Tone)>>,
     processes: Signal<Vec<ProcessSnapshot>>,
     connections: Signal<Vec<ConnectionSnapshot>>,
+    history: Signal<Vec<MonitorSample>>,
     pending_kill: Signal<Option<ProcessSnapshot>>,
 }
 
@@ -97,6 +107,26 @@ fn trigger_monitor_loop(mut sig: MonitorViewSignals, cancel_flag: Arc<AtomicBool
             .await;
 
             if let Ok((procs, conns)) = procs {
+                let mut total_cpu = 0.0f32;
+                let mut total_ram_bytes = 0u64;
+                let mut per_pid = HashMap::with_capacity(procs.len());
+                for p in &procs {
+                    total_cpu += p.cpu_percent;
+                    total_ram_bytes = total_ram_bytes.saturating_add(p.memory_working_set_bytes);
+                    per_pid.insert(p.pid, (p.cpu_percent, p.memory_working_set_bytes));
+                }
+                let sample = MonitorSample {
+                    total_cpu: total_cpu.clamp(0.0, 100.0),
+                    total_ram_bytes,
+                    per_pid,
+                };
+                sig.history.with_mut(|hist| {
+                    hist.push(sample);
+                    if hist.len() > MAX_HISTORY {
+                        let excess = hist.len() - MAX_HISTORY;
+                        hist.drain(0..excess);
+                    }
+                });
                 sig.processes.set(procs);
                 sig.connections.set(conns);
             }
@@ -146,6 +176,8 @@ pub fn MonitorView() -> Element {
     let status_msg = use_signal(|| None::<(Msg, Tone)>);
     let processes = use_signal(Vec::<ProcessSnapshot>::new);
     let connections = use_signal(Vec::<ConnectionSnapshot>::new);
+    let history = use_signal(Vec::<MonitorSample>::new);
+    let mut selected_pid = use_signal(|| None::<u32>);
     let mut pending_kill = use_signal(|| None::<ProcessSnapshot>);
 
     let cancel_flag = use_hook(|| Arc::new(AtomicBool::new(false)));
@@ -155,6 +187,7 @@ pub fn MonitorView() -> Element {
         status_msg,
         processes,
         connections,
+        history,
         pending_kill,
     };
 
@@ -165,6 +198,11 @@ pub fn MonitorView() -> Element {
     let q = search_query().trim().to_ascii_lowercase();
     let procs_list = processes();
     let conns_list = connections();
+    let hist_list = history();
+    let cur_selected_pid = selected_pid();
+    let selected_proc = cur_selected_pid
+        .and_then(|pid| procs_list.iter().find(|p| p.pid == pid))
+        .cloned();
 
     let filtered_procs: Vec<ProcessSnapshot> = procs_list
         .into_iter()
@@ -241,6 +279,15 @@ pub fn MonitorView() -> Element {
                 StatusBanner {
                     tone: tone,
                     text: msg.text(en),
+                }
+            }
+
+            if active_subtab() == ActiveSubTab::Processes {
+                MonitorCharts {
+                    history: hist_list,
+                    selected_proc: selected_proc,
+                    txt: txt,
+                    on_clear_selection: move |_| selected_pid.set(None),
                 }
             }
 
@@ -335,8 +382,16 @@ pub fn MonitorView() -> Element {
                                 for p in filtered_procs {
                                     ProcessTableRow {
                                         key: "{p.pid}",
+                                        is_selected: cur_selected_pid == Some(p.pid),
                                         proc: p,
                                         txt: txt,
+                                        on_select: move |pid: u32| {
+                                            if selected_pid() == Some(pid) {
+                                                selected_pid.set(None);
+                                            } else {
+                                                selected_pid.set(Some(pid));
+                                            }
+                                        },
                                         on_kill: move |target: ProcessSnapshot| {
                                             pending_kill.set(Some(target));
                                         },
@@ -385,18 +440,259 @@ pub fn MonitorView() -> Element {
     }
 }
 
+fn build_series_points(
+    values: &[f32],
+    max_val: f32,
+    width: f32,
+    height: f32,
+) -> (String, String, Option<(f32, f32)>) {
+    if values.is_empty() {
+        return (String::new(), String::new(), None);
+    }
+    let denom = max_val.max(1.0);
+    let pad_y = 6.0;
+    let usable_h = (height - pad_y * 2.0).max(1.0);
+    let count = values.len();
+    let mut line_pts = Vec::with_capacity(count);
+    let mut last_xy = None;
+
+    for (idx, &v) in values.iter().enumerate() {
+        let x = if count == 1 {
+            width
+        } else {
+            (idx as f32 / (count - 1) as f32) * width
+        };
+        let norm = (v / denom).clamp(0.0, 1.0);
+        let y = (height - pad_y) - norm * usable_h;
+        line_pts.push(format!("{x:.1},{y:.1}"));
+        last_xy = Some((x, y));
+    }
+
+    let first_x = 0.0f32;
+    let last_x = last_xy.map_or(width, |(x, _)| x);
+    let line_str = line_pts.join(" ");
+    let area_str = format!("{first_x:.1},{height:.1} {line_str} {last_x:.1},{height:.1}");
+    (line_str, area_str, last_xy)
+}
+
+#[component]
+fn MonitorCharts(
+    history: Vec<MonitorSample>,
+    selected_proc: Option<ProcessSnapshot>,
+    txt: &'static crate::ui::i18n::monitor::MonitorStrings,
+    on_clear_selection: EventHandler<()>,
+) -> Element {
+    const W: f32 = 320.0;
+    const H: f32 = 96.0;
+
+    let cpu_totals: Vec<f32> = history.iter().map(|s| s.total_cpu).collect();
+    let ram_totals_mb: Vec<f32> = history
+        .iter()
+        .map(|s| s.total_ram_bytes as f32 / (1024.0 * 1024.0))
+        .collect();
+    let max_ram_mb = ram_totals_mb
+        .iter()
+        .copied()
+        .fold(1024.0f32, f32::max)
+        .max(1.0);
+
+    let (cpu_line, cpu_area, cpu_last) = build_series_points(&cpu_totals, 100.0, W, H);
+    let (ram_line, ram_area, ram_last) = build_series_points(&ram_totals_mb, max_ram_mb, W, H);
+
+    let sel_pid = selected_proc.as_ref().map(|p| p.pid);
+    let sel_cpu_vals: Vec<f32> = sel_pid
+        .map(|pid| {
+            history
+                .iter()
+                .map(|s| {
+                    s.per_pid
+                        .get(&pid)
+                        .map_or(0.0, |(c, _)| c.clamp(0.0, 100.0))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let sel_ram_vals: Vec<f32> = sel_pid
+        .map(|pid| {
+            history
+                .iter()
+                .map(|s| {
+                    s.per_pid
+                        .get(&pid)
+                        .map_or(0.0, |(_, r)| *r as f32 / (1024.0 * 1024.0))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let (sel_cpu_line, sel_cpu_area, sel_cpu_last) =
+        build_series_points(&sel_cpu_vals, 100.0, W, H);
+    let (sel_ram_line, sel_ram_area, sel_ram_last) =
+        build_series_points(&sel_ram_vals, max_ram_mb, W, H);
+
+    let cur_total_cpu = history.last().map_or(0.0, |s| s.total_cpu);
+    let cur_total_ram = history.last().map_or(0, |s| s.total_ram_bytes);
+    let cur_total_ram_txt = fmt_size(cur_total_ram);
+
+    let (proc_cpu_pct, proc_ram_bytes, proc_cpu_share_w, proc_ram_share_w) =
+        if let Some(ref p) = selected_proc {
+            let cpu_w = (p.cpu_percent.clamp(0.0, 100.0) / 100.0) * 100.0;
+            let ram_ratio = if cur_total_ram > 0 {
+                (p.memory_working_set_bytes as f32 / cur_total_ram as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (
+                p.cpu_percent,
+                p.memory_working_set_bytes,
+                cpu_w,
+                ram_ratio * 100.0,
+            )
+        } else {
+            (0.0, 0, 0.0, 0.0)
+        };
+    let total_cpu_bar_w = cur_total_cpu.clamp(0.0, 100.0);
+
+    rsx! {
+        div { class: "mon-charts-wrap",
+            div { class: "mon-charts-grid",
+                // Gráfica de CPU %
+                div { class: "mon-chart-card",
+                    div { class: "mon-chart-head",
+                        span { class: "fw-semibold", "{txt.chart_cpu_title}" }
+                        span { class: "mono fw-semibold", "{cur_total_cpu:.1}%" }
+                    }
+                    svg {
+                        class: "mon-chart-svg",
+                        view_box: "0 0 320 96",
+                        preserve_aspect_ratio: "none",
+                        line { class: "mon-grid-line", x1: "0", y1: "24", x2: "320", y2: "24" }
+                        line { class: "mon-grid-line", x1: "0", y1: "48", x2: "320", y2: "48" }
+                        line { class: "mon-grid-line", x1: "0", y1: "72", x2: "320", y2: "72" }
+                        if !cpu_area.is_empty() {
+                            polygon { class: "mon-area-total", points: "{cpu_area}" }
+                            polyline { class: "mon-line-total", points: "{cpu_line}" }
+                        }
+                        if !sel_cpu_area.is_empty() {
+                            polygon { class: "mon-area-proc", points: "{sel_cpu_area}" }
+                            polyline { class: "mon-line-proc", points: "{sel_cpu_line}" }
+                        }
+                        if let Some((lx, ly)) = cpu_last {
+                            circle { class: "mon-dot-total", cx: "{lx:.1}", cy: "{ly:.1}", r: "3.2" }
+                        }
+                        if let Some((sx, sy)) = sel_cpu_last {
+                            circle { class: "mon-dot-proc", cx: "{sx:.1}", cy: "{sy:.1}", r: "3.8" }
+                        }
+                    }
+                    svg { class: "mon-share-svg", view_box: "0 0 100 10", preserve_aspect_ratio: "none",
+                        rect { class: "mon-share-total", x: "0", y: "0", width: "{total_cpu_bar_w:.1}", height: "10" }
+                        if selected_proc.is_some() {
+                            rect { class: "mon-share-proc", x: "0", y: "0", width: "{proc_cpu_share_w:.1}", height: "10" }
+                        }
+                    }
+                    div { class: "mon-legend-row",
+                        span {
+                            span { class: "mon-dot-swatch" }
+                            "{txt.chart_total_label}: {cur_total_cpu:.1}%"
+                        }
+                        if let Some(ref p) = selected_proc {
+                            span {
+                                span { class: "mon-dot-swatch mon-dot-swatch-proc" }
+                                "{p.name}: {proc_cpu_pct:.1}%"
+                            }
+                        }
+                    }
+                }
+
+                // Gráfica de RAM
+                div { class: "mon-chart-card",
+                    div { class: "mon-chart-head",
+                        span { class: "fw-semibold", "{txt.chart_ram_title}" }
+                        span { class: "mono fw-semibold", "{cur_total_ram_txt}" }
+                    }
+                    svg {
+                        class: "mon-chart-svg",
+                        view_box: "0 0 320 96",
+                        preserve_aspect_ratio: "none",
+                        line { class: "mon-grid-line", x1: "0", y1: "24", x2: "320", y2: "24" }
+                        line { class: "mon-grid-line", x1: "0", y1: "48", x2: "320", y2: "48" }
+                        line { class: "mon-grid-line", x1: "0", y1: "72", x2: "320", y2: "72" }
+                        if !ram_area.is_empty() {
+                            polygon { class: "mon-area-total", points: "{ram_area}" }
+                            polyline { class: "mon-line-total", points: "{ram_line}" }
+                        }
+                        if !sel_ram_area.is_empty() {
+                            polygon { class: "mon-area-proc", points: "{sel_ram_area}" }
+                            polyline { class: "mon-line-proc", points: "{sel_ram_line}" }
+                        }
+                        if let Some((lx, ly)) = ram_last {
+                            circle { class: "mon-dot-total", cx: "{lx:.1}", cy: "{ly:.1}", r: "3.2" }
+                        }
+                        if let Some((sx, sy)) = sel_ram_last {
+                            circle { class: "mon-dot-proc", cx: "{sx:.1}", cy: "{sy:.1}", r: "3.8" }
+                        }
+                    }
+                    svg { class: "mon-share-svg", view_box: "0 0 100 10", preserve_aspect_ratio: "none",
+                        rect { class: "mon-share-total", x: "0", y: "0", width: "100", height: "10" }
+                        if selected_proc.is_some() {
+                            rect { class: "mon-share-proc", x: "0", y: "0", width: "{proc_ram_share_w:.1}", height: "10" }
+                        }
+                    }
+                    div { class: "mon-legend-row",
+                        span {
+                            span { class: "mon-dot-swatch" }
+                            "{txt.chart_total_label}: {cur_total_ram_txt}"
+                        }
+                        if let Some(ref p) = selected_proc {
+                            span {
+                                span { class: "mon-dot-swatch mon-dot-swatch-proc" }
+                                "{p.name}: {fmt_size(proc_ram_bytes)} ({proc_ram_share_w:.1}%)"
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(ref p) = selected_proc {
+                div { class: "mon-proc-pill",
+                    div { class: "row",
+                        span { class: "mon-dot-swatch mon-dot-swatch-proc" }
+                        span { class: "fw-semibold", "{txt.chart_selected_label}: {p.name} (PID {p.pid})" }
+                        span { class: "mono text-xs text-muted",
+                            "CPU {p.cpu_percent:.1}% · RAM {fmt_size(p.memory_working_set_bytes)} ({proc_ram_share_w:.1}%)"
+                        }
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        onclick: move |_| on_clear_selection.call(()),
+                        "{txt.chart_clear_selection}"
+                    }
+                }
+            } else {
+                p { class: "text-xs text-muted", "{txt.chart_hint_select}" }
+            }
+        }
+    }
+}
+
 #[component]
 fn ProcessTableRow(
+    is_selected: bool,
     proc: ProcessSnapshot,
     txt: &'static crate::ui::i18n::monitor::MonitorStrings,
+    on_select: EventHandler<u32>,
     on_kill: EventHandler<ProcessSnapshot>,
 ) -> Element {
     let cpu_str = format!("{:.1}%", proc.cpu_percent);
     let ram_str = fmt_size(proc.memory_working_set_bytes);
     let disk_str = format!("{}/s", fmt_size(proc.disk_io_rate_bytes_sec));
+    let pid = proc.pid;
 
     rsx! {
         tr {
+            class: "mon-row-selectable",
+            "data-selected": if is_selected { "true" } else { "false" },
+            onclick: move |_| on_select.call(pid),
             td { class: "mono", "{proc.pid}" }
             td {
                 div { class: "row",
@@ -413,7 +709,10 @@ fn ProcessTableRow(
                 button {
                     class: "btn btn-sm btn-danger",
                     disabled: proc.is_critical,
-                    onclick: move |_| on_kill.call(proc.clone()),
+                    onclick: move |ev| {
+                        ev.stop_propagation();
+                        on_kill.call(proc.clone());
+                    },
                     "{txt.action_kill}"
                 }
             }

@@ -1,5 +1,19 @@
 # Changelog — OtterSwiss
 
+## [7.2.0] — 2026-12-05
+
+### Novedades
+- **Monitor de procesos con gráficas en tiempo real y resaltado por proceso (`src/ui/views/monitor.rs`):**
+  - Nuevas gráficas SVG en vivo (últimos 60 segundos) para **Uso de CPU (%)** y **Memoria RAM en uso**, junto a barras proporcionales instantáneas.
+  - Al seleccionar un proceso en la tabla, se resalta sobre ambas gráficas su consumo histórico y actual, mostrando su porcentaje respecto al total del sistema.
+- **Temas retro y visualizadores clásicos reactivos en `OtterSwiss Audio` (`src/ui/views/audio_player.rs`, `src/ui/document.rs`):**
+  - 5 temas seleccionables y persistidos (`audio_skin.json`): Ámbar Clásico (`AMB`), Verde Fósforo (`MTX`), Azul Cobalto (`CBL`), Synthwave Violeta (`VPR`) y Hi-Fi Aluminio (`SLV`).
+  - 4 visualizadores clásicos reactivos al audio (`audio_viz.json`): Barras con picos (`BAR`), Osciloscopio CRT (`OSC`), Espejo simétrico (`MIR`) y Vúmetro estéreo (`VU`).
+- **Reglas de proyecto (`AGENTS.md`, `.agents/rules/commits.md`):**
+  - Documentada la regla obligatoria de detallar qué cambió en cada commit y actualizar la documentación correspondiente.
+
+---
+
 ## [7.1.1] — 2026-12-05
 
 ### Novedades y correcciones
