@@ -1,8 +1,9 @@
 //! TE-31: Configuración de la apariencia: navegación (arriba o lateral), tema e idioma. Cada cambio se aplica al
-//! momento y queda guardado.
+//! momento y queda guardado. Incluye diagnóstico cuando corre como paquete de Microsoft Store.
 
 use dioxus::prelude::*;
 
+use crate::core::platform::package;
 use crate::ui::i18n::{Lang, strings};
 use crate::ui::layout::{LayoutPrefs, NavStyle};
 use crate::ui::theme::Theme;
@@ -16,6 +17,7 @@ pub fn SettingsView() -> Element {
     let txt = strings(en).settings;
     let current = *layout.read();
     let current_theme = *theme.read();
+    let is_store = package::is_packaged();
 
     let mut set_layout = move |next: LayoutPrefs| {
         layout.set(next);
@@ -24,6 +26,27 @@ pub fn SettingsView() -> Element {
 
     rsx! {
         div { class: "content-body",
+            if is_store {
+                section { class: "set-section",
+                    div { class: "set-head",
+                        div { class: "set-layout-text",
+                            h2 { class: "section-title", "{txt.store_section_title}" }
+                            span { class: "badge badge-info", "{txt.store_badge}" }
+                        }
+                        p { class: "text-muted", "{txt.store_section_hint}" }
+                    }
+                    div { class: "stack-2",
+                        p { class: "text-xs text-muted", "{txt.store_updates_note}" }
+                        p { class: "text-xs text-muted", "{txt.store_registry_note}" }
+                        div { class: "stack-1",
+                            span { class: "fw-semibold text-xs", "{txt.store_checklist_title}" }
+                            p { class: "text-xs text-muted", "{txt.store_check_1}" }
+                            p { class: "text-xs text-muted", "{txt.store_check_2}" }
+                        }
+                    }
+                }
+            }
+
             section { class: "set-section",
                 div { class: "set-head",
                     h2 { class: "section-title", "{txt.navigation}" }

@@ -8,6 +8,7 @@ pub(crate) mod handles;
 pub(crate) mod json_file;
 pub(crate) mod memory;
 pub(crate) mod mutex;
+pub mod package;
 pub(crate) mod power;
 pub(crate) mod process;
 pub mod registry;

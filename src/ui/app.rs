@@ -30,7 +30,7 @@ use dioxus::prelude::*;
 use crate::core::cli;
 use crate::core::error::CoreError;
 use crate::core::hardware::specs::SystemSpecs;
-use crate::core::platform::elevation;
+use crate::core::platform::{elevation, package};
 use crate::core::updater::{
     UpdateReleaseInfo, check_for_updates, download_and_install_update, launch_installer_and_exit,
 };
@@ -171,6 +171,7 @@ fn TitleBar(
     );
     let en = current_lang.read().is_en();
     let theme_val = *current_theme.read();
+    let is_store = package::is_packaged();
 
     // TE-10: icono de 64 px (unos 5 KB); el GIF animado de 1,7 MB queda solo para el README.
     let logo_data_uri = use_hook(|| {
@@ -195,12 +196,14 @@ fn TitleBar(
                 span { class: "top-title", "OtterSwiss" }
                 span { class: "top-version", "{version_badge(env!(\"CARGO_PKG_VERSION\"))}" }
             }
-            if let Some(upd) = update_info.read().as_ref() {
-                button {
-                    class: "update-chip",
-                    onclick: move |_| show_update_modal.set(true),
-                    span { class: "fluent-icon", "aria-hidden": "true", "\u{E896}" }
-                    "v{upd.version}"
+            if !is_store {
+                if let Some(upd) = update_info.read().as_ref() {
+                    button {
+                        class: "update-chip",
+                        onclick: move |_| show_update_modal.set(true),
+                        span { class: "fluent-icon", "aria-hidden": "true", "\u{E896}" }
+                        "v{upd.version}"
+                    }
                 }
             }
             if layout.read().nav == NavStyle::Top {
@@ -346,6 +349,10 @@ fn UpdateModal(
     let mut is_downloading_update = use_signal(|| false);
     let mut update_progress = use_signal(|| 0u8);
     let mut update_error = use_signal(|| None::<Msg>);
+
+    if package::is_packaged() {
+        return rsx! {};
+    }
 
     let Some(upd) = update_info.read().clone() else {
         return rsx! {};
@@ -570,6 +577,9 @@ pub fn App() -> Element {
     let mut update_info = use_signal(|| None::<UpdateReleaseInfo>);
     let show_update_modal = use_signal(|| false);
     use_future(move || async move {
+        if package::is_packaged() {
+            return;
+        }
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         if let Ok(Ok(Some(info))) = tokio::task::spawn_blocking(check_for_updates).await {
             update_info.set(Some(info));
@@ -599,6 +609,8 @@ pub fn App() -> Element {
     provide_context(tools_state);
     provide_context(dispatcher);
 
+    let is_store = package::is_packaged();
+
     rsx! {
         div {
             class: "app-root-frameless",
@@ -606,7 +618,7 @@ pub fn App() -> Element {
             "data-nav": "{layout.read().nav.css_name()}",
             "data-collapsed": if layout.read().sidebar_collapsed { "true" } else { "false" },
             TitleBar { active_tab, tools_state, update_info, show_update_modal }
-            if *show_update_modal.read() {
+            if !is_store && *show_update_modal.read() {
                 UpdateModal { update_info, show_update_modal }
             }
             div { class: "app-body",

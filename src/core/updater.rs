@@ -6,6 +6,8 @@
 // - Si `UPDATE_SIGNER_CN` está definido, además exige firma Authenticode de ese firmante.
 // - Se ejecuta reabriendo el archivo con `reopen_verified_for_exec` (nadie puede reemplazarlo entre la
 //   verificación y la ejecución) desde la carpeta de datos solo-admin.
+// - Si la aplicación se ejecuta empaquetada (Microsoft Store / MSIX), el auto-actualizador queda
+//   deshabilitado y devuelve estado `ManagedByStore`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use serde::Deserialize;
 
 use crate::core::error::{CoreError, CoreResult};
+use crate::core::platform::package;
 use crate::core::platform::safe_fs::delete_verified_file;
 use crate::core::security::data_dir::ensure_admin_only_data_dir;
 use crate::core::security::download::{
@@ -62,7 +65,7 @@ pub struct GitHubRelease {
     pub assets: Vec<GitHubAsset>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateReleaseInfo {
     pub version: String,
     pub tag_name: String,
@@ -72,6 +75,24 @@ pub struct UpdateReleaseInfo {
     pub asset_name: String,
     pub asset_size: u64,
     pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateStatus {
+    ManagedByStore,
+    UpToDate,
+    Available(UpdateReleaseInfo),
+}
+
+impl UpdateStatus {
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::ManagedByStore => "Gestionado por Microsoft Store",
+            Self::UpToDate => "Actualizado",
+            Self::Available(_) => "Actualización disponible",
+        }
+    }
 }
 
 /// Versión `MAJOR.MINOR.PATCH`, con la parte de pre-release (`-rc1`) aparte. Una pre-release es menor que
@@ -147,7 +168,21 @@ fn parse_sha256_digest(digest: Option<&str>) -> Option<String> {
     }
 }
 
+/// Devuelve el estado de actualización respetando la identidad de paquete MSIX sin consultar la red.
+pub fn check_update_status() -> CoreResult<UpdateStatus> {
+    if package::is_packaged() {
+        return Ok(UpdateStatus::ManagedByStore);
+    }
+    match check_for_updates()? {
+        Some(info) => Ok(UpdateStatus::Available(info)),
+        None => Ok(UpdateStatus::UpToDate),
+    }
+}
+
 pub fn check_for_updates() -> CoreResult<Option<UpdateReleaseInfo>> {
+    if package::is_packaged() {
+        return Ok(None);
+    }
     let response = http::get(
         GITHUB_LATEST_RELEASE_URL,
         Timeouts {
@@ -225,6 +260,11 @@ pub fn download_and_install_update(
     cancel_flag: &Arc<AtomicBool>,
     progress_sig: &Arc<AtomicU8>,
 ) -> CoreResult<PathBuf> {
+    if package::is_packaged() {
+        return Err(CoreError::Validation(
+            "Gestionado por Microsoft Store".to_string(),
+        ));
+    }
     if cancel_flag.load(Ordering::Acquire) {
         return Err(CoreError::Cancelled);
     }
@@ -267,6 +307,11 @@ pub fn launch_installer_and_exit(
     installer_path: &Path,
     info: &UpdateReleaseInfo,
 ) -> CoreResult<()> {
+    if package::is_packaged() {
+        return Err(CoreError::Validation(
+            "Gestionado por Microsoft Store".to_string(),
+        ));
+    }
     let policy = update_policy(info);
     let _exec_lock = reopen_verified_for_exec(installer_path, &policy)?;
     let working_dir = installer_path.parent().unwrap_or(installer_path);
@@ -317,6 +362,15 @@ mod tests {
         assert_eq!(parse_sha256_digest(Some("sha1:abcd")), None);
         assert_eq!(parse_sha256_digest(Some("sha256:xyz")), None);
         assert_eq!(parse_sha256_digest(None), None);
+    }
+
+    #[test]
+    fn estado_store_es_distinto() {
+        assert_eq!(
+            UpdateStatus::ManagedByStore.label(),
+            "Gestionado por Microsoft Store"
+        );
+        assert_ne!(UpdateStatus::ManagedByStore, UpdateStatus::UpToDate);
     }
 
     /// CL-03: la consulta real a GitHub con el cliente HTTPS compartido. Necesita red, por eso es `#[ignore]`:
