@@ -82,11 +82,16 @@ spanish.MenuPlayAudio=Reproducir con OtterSwiss Audio
 english.MenuPlayAudio=Play with OtterSwiss Audio
 spanish.MenuPlayFolder=Reproducir carpeta con OtterSwiss Audio
 english.MenuPlayFolder=Play folder with OtterSwiss Audio
+spanish.TaskMesh3DMenu=Integrar 'Abrir con OtterSwiss (Visor 3D)' en archivos 3D (.stl, .obj, .glb, .gltf)
+english.TaskMesh3DMenu=Add 'Open with OtterSwiss (3D Viewer)' to 3D files (.stl, .obj, .glb, .gltf)
+spanish.MenuOpen3D=Abrir con OtterSwiss (Visor 3D)
+english.MenuOpen3D=Open with OtterSwiss (3D Viewer)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "videomenu"; Description: "{cm:TaskVideoMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "audiomenu"; Description: "{cm:TaskAudioMenu}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "mesh3dmenu"; Description: "{cm:TaskMesh3DMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -141,6 +146,38 @@ Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAudioExeName}\SupportedTy
 Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAudioExeName}\SupportedTypes"; ValueType: string; ValueName: ".opus"; ValueData: ""; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithList\{#MyAudioExeName}"; Tasks: audiomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithList\{#MyAudioExeName}"; Tasks: audiomenu; Flags: uninsdeletekey
+
+; Menú y Abrir con para modelos 3D (.stl, .obj, .glb, .gltf)
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\OtterSwiss3D"; ValueType: string; ValueData: "{cm:MenuOpen3D}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\OtterSwiss3D"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.stl\shell\OtterSwiss3D\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\OtterSwiss3D"; ValueType: string; ValueData: "{cm:MenuOpen3D}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\OtterSwiss3D"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.obj\shell\OtterSwiss3D\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.glb\shell\OtterSwiss3D"; ValueType: string; ValueData: "{cm:MenuOpen3D}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.glb\shell\OtterSwiss3D"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.glb\shell\OtterSwiss3D\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gltf\shell\OtterSwiss3D"; ValueType: string; ValueData: "{cm:MenuOpen3D}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gltf\shell\OtterSwiss3D"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gltf\shell\OtterSwiss3D\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "OtterSwiss"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".stl"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".obj"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".glb"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".gltf"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\OtterSwiss.Mesh3D"; ValueType: string; ValueData: "Modelo 3D (OtterSwiss)"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\OtterSwiss.Mesh3D\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\OtterSwiss.Mesh3D\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.stl\OpenWithList\{#MyAppExeName}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.obj\OpenWithList\{#MyAppExeName}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.glb\OpenWithList\{#MyAppExeName}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.gltf\OpenWithList\{#MyAppExeName}"; Tasks: mesh3dmenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.glb\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.gltf\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

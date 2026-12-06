@@ -1,5 +1,27 @@
 # Changelog — OtterSwiss
 
+## [7.3.0] — 2026-12-06
+
+### Novedades y mejoras
+- **Visor y Editor 3D Offline (`src/core/viewer3d.rs`, `src/ui/views/viewer3d_panel.rs`, `src/core/cli.rs`):**
+  - Ventana independiente (`--viewer3d` o al abrir `.stl`, `.obj`, `.glb`, `.gltf`) con renderizador WebGL2, cámara orbital, modos de sombreado (`Sólido`, `Alambre`, `Mixto`, `Rayos X`, `Normales`), grilla/ejes y estadísticas de malla.
+  - Opciones de edición local (rotación X/Y/Z, escala uniforme, traslación, centrado en origen e inversión de normales) y botones **Guardar** (sobrescribe `.stl`/`.obj`) y **Guardar como…**.
+- **Menú contextual y «Abrir con» de Windows (`src/core/context_menu.rs`, `installer/otterswiss.iss`, `docs/STORE.md`):**
+  - Registro de `.stl`, `.obj`, `.glb` y `.gltf` en el menú contextual, `Applications\otter_swiss.exe\SupportedTypes`, `OpenWithList` y `OpenWithProgids` (`OtterSwiss.Mesh3D`).
+- **Tema «Noche estrellada» (`src/ui/theme.rs`, `assets/main.css`):**
+  - Nuevo tema nocturno con doble capa de estrellas animadas con parpadeo escalonado (`starry-blink-a` / `starry-blink-b`).
+- **Orden en `Herramientas` (`src/ui/views/tools.rs`):**
+  - Las herramientas nativas del sistema aparecen antes que la pestaña de App Store.
+- **Documentación y flujo de Release (`.github/workflows/release.yml`, `README*.md`, `scripts/ensure-libmpv.ps1`):**
+  - Las notas de cada GitHub Release ahora extraen únicamente la sección de la versión actual de `CHANGELOG.md`.
+  - Actualizados `README.md` y `README.en.md` y generados los READMEs para los 6 idiomas adicionales (`pt`, `fr`, `de`, `it`, `ja`, `zh`).
+  - Añadido `scripts/ensure-libmpv.ps1` y regla `.agents/rules/libmpv-test.md` para asegurar `libmpv-2.dll` en pruebas locales.
+
+### Correcciones
+- **Sincronización A/V en `OtterSwiss Player` (`UI-29`):** fijado `video-sync=audio` y desactivada la interpolación temporal en modos `OtterMotion`/`RifeNcnn`, evitando aceleración ~2× y desfase de audio, con registro en `docs/BUGS*.md` y test de regresión.
+
+---
+
 ## [7.2.3] — 2026-12-06
 
 ### Novedades y mejoras

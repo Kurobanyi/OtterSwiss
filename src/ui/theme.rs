@@ -20,11 +20,12 @@ pub enum Theme {
     TokyoNight,
     Solarized,
     Sakura,
+    StarryNight,
 }
 
 impl Theme {
     /// Orden en el selector de tema.
-    pub const ALL: [Theme; 11] = [
+    pub const ALL: [Theme; 12] = [
         Self::System,
         Self::Dark,
         Self::Light,
@@ -36,6 +37,7 @@ impl Theme {
         Self::TokyoNight,
         Self::Solarized,
         Self::Sakura,
+        Self::StarryNight,
     ];
 
     /// Identificador estable: se guarda en `theme.json` y es el `value` del selector.
@@ -52,6 +54,7 @@ impl Theme {
             Self::TokyoNight => "tokyonight",
             Self::Solarized => "solarized",
             Self::Sakura => "sakura",
+            Self::StarryNight => "starrynight",
         }
     }
 
@@ -89,6 +92,7 @@ impl Theme {
             Self::TokyoNight => (0x16, 0x16, 0x1e, 0xff),
             Self::Solarized => (0x00, 0x2b, 0x36, 0xff),
             Self::Sakura => (0x19, 0x17, 0x24, 0xff),
+            Self::StarryNight => (0x0b, 0x13, 0x2b, 0xff),
         }
     }
 
@@ -111,6 +115,8 @@ impl Theme {
             (Self::Solarized, false) => "Solarizado",
             (Self::Solarized, true) => "Solarized",
             (Self::Sakura, _) => "Sakura",
+            (Self::StarryNight, false) => "Noche estrellada",
+            (Self::StarryNight, true) => "Starry Night",
         }
     }
 

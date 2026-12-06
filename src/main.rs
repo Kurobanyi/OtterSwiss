@@ -21,11 +21,13 @@ use otter_swiss::ui::theme::Theme;
 use otter_swiss::ui::views::eq_panel::EqPanelView;
 use otter_swiss::ui::views::extract_panel::ExtractPanelView;
 use otter_swiss::ui::views::mini_archive::{MiniArchiveJob, MiniArchiveView};
+use otter_swiss::ui::views::viewer3d_panel::Viewer3DPanelView;
 
 enum SatelliteLaunch {
     MiniArchive(MiniArchiveJob),
     EqPanel(CliCommand),
     ExtractPanel(CliCommand),
+    Viewer3D(Option<PathBuf>),
 }
 
 fn main() {
@@ -99,6 +101,7 @@ fn main() {
         )),
         cmd @ CliCommand::EqPanel { .. } => Some(SatelliteLaunch::EqPanel(cmd)),
         cmd @ CliCommand::ExtractPanel { .. } => Some(SatelliteLaunch::ExtractPanel(cmd)),
+        CliCommand::Viewer3D(path) => Some(SatelliteLaunch::Viewer3D(path)),
         CliCommand::Gui => None,
     };
 
@@ -166,6 +169,22 @@ fn main() {
                 ))
                 .with_context(cmd)
                 .launch(ExtractPanelView);
+        }
+        Some(SatelliteLaunch::Viewer3D(path)) => {
+            let window = WindowBuilder::new()
+                .with_title(strings(en).tools.viewer3d_title)
+                .with_decorations(false)
+                .with_inner_size(LogicalSize::new(780.0, 560.0))
+                .with_min_inner_size(LogicalSize::new(560.0, 420.0))
+                .with_resizable(true);
+            dioxus::LaunchBuilder::desktop()
+                .with_cfg(base_config(
+                    window,
+                    Some("otterswiss-viewer3d-webview"),
+                    false,
+                ))
+                .with_context(path)
+                .launch(Viewer3DPanelView);
         }
         None => {
             let window = WindowBuilder::new()

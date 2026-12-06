@@ -122,6 +122,21 @@ Por defecto, Windows redirige las escrituras a `HKEY_CURRENT_USER` dentro de un 
           </uap2:SupportedVerbs>
         </uap3:FileTypeAssociation>
       </uap3:Extension>
+
+      <uap3:Extension Category="windows.fileTypeAssociation">
+        <uap3:FileTypeAssociation Name="otterswiss3d">
+          <uap:DisplayName>OtterSwiss 3D Viewer</uap:DisplayName>
+          <uap:SupportedFileTypes>
+            <uap:FileType>.stl</uap:FileType>
+            <uap:FileType>.obj</uap:FileType>
+            <uap:FileType>.glb</uap:FileType>
+            <uap:FileType>.gltf</uap:FileType>
+          </uap:SupportedFileTypes>
+          <uap2:SupportedVerbs>
+            <uap3:Verb Id="View3D" Parameters='"%1"'>Abrir con OtterSwiss (Visor 3D)</uap3:Verb>
+          </uap2:SupportedVerbs>
+        </uap3:FileTypeAssociation>
+      </uap3:Extension>
     </Extensions>
   </Application>
 

@@ -116,13 +116,43 @@ pub fn ToolsView() -> Element {
             if let Some((msg, tone)) = state.tool_log.clone() {
                 StatusBanner { tone, text: msg.text(en) }
             }
-            BatchAppStoreCard {}
-            RuntimesCard { any_busy }
             RepairCard { any_busy, local_working }
             DiagnosticsReportCard { any_busy }
             HashCheckerCard {}
             ContextMenuCard { any_busy, local_working }
             PowerPlanCard { any_busy }
+            Viewer3DCard {}
+            BatchAppStoreCard {}
+            RuntimesCard { any_busy }
+        }
+    }
+}
+
+#[component]
+fn Viewer3DCard() -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let launch = move |_| {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe)
+                .arg(crate::core::cli::VIEWER_3D)
+                .spawn();
+        }
+    };
+
+    rsx! {
+        ToolsGroup { title: txt.viewer3d_title.to_string(), note: Some(txt.viewer3d_desc.to_string()),
+            div { class: "tl-panel",
+                div { class: "tl-row",
+                    div { class: "tl-row-main",
+                        span { class: "tl-icon fluent-icon", "aria-hidden": "true", "\u{F158}" }
+                        div { class: "grow text-xs text-muted", "{txt.viewer3d_empty}" }
+                    }
+                    div { class: "tl-status",
+                        button { class: "btn btn-sm btn-primary", onclick: launch, "{txt.viewer3d_open}" }
+                    }
+                }
+            }
         }
     }
 }

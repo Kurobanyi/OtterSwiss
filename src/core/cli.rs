@@ -14,6 +14,7 @@ pub const PLAY: &str = "--play";
 pub const PLAY_AUDIO: &str = "--music";
 pub const EQ_PANEL: &str = "--eq-panel";
 pub const EXTRACT_PANEL: &str = "--extract-panel";
+pub const VIEWER_3D: &str = "--viewer3d";
 pub const PIPE_ARG: &str = "--pipe";
 pub const VIDEO_ARG: &str = "--video";
 pub const DURATION_MS_ARG: &str = "--duration-ms";
@@ -28,6 +29,9 @@ pub const VIDEO_EXTENSIONS: [&str; 8] = ["mp4", "mkv", "webm", "avi", "mov", "fl
 pub const AUDIO_EXTENSIONS: [&str; 10] = [
     "mp3", "flac", "wav", "aac", "m4a", "ogg", "opus", "wma", "alac", "ape",
 ];
+
+/// Extensiones de malla 3D soportadas para abrir en el visor WebGL2 independiente.
+pub const MESH_EXTENSIONS: [&str; 4] = ["obj", "stl", "glb", "gltf"];
 
 /// Flags que se pueden pedir al relanzar la app como administrador. Cada uno tiene su rama en `CliCommand::parse`.
 pub const RELAUNCH_FLAGS: &[&str] = &[
@@ -64,6 +68,8 @@ pub enum CliCommand {
         video: Option<PathBuf>,
         duration_ms: u64,
     },
+    /// Ventana independiente del visor 3D WebGL2.
+    Viewer3D(Option<PathBuf>),
     /// Lista los perfiles disponibles en consola sin abrir ventana.
     ListProfiles,
     /// Aplica un perfil de hardware, preset opt-in o ruta JSON sin abrir ventana.
@@ -110,6 +116,8 @@ impl CliCommand {
                 video: path_after(VIDEO_ARG),
                 duration_ms,
             }
+        } else if has(VIEWER_3D) {
+            Self::Viewer3D(path_after(VIEWER_3D))
         } else if let Some(src) = path_after(EXTRACT) {
             Self::Extract(src)
         } else if let Some(src) = path_after(COMPRESS_ZIP) {
@@ -118,6 +126,8 @@ impl CliCommand {
             Self::Play(src)
         } else if let Some(src) = path_after(PLAY_AUDIO) {
             Self::PlayAudio(src)
+        } else if let Some(mesh_arg) = args.iter().find(|a| is_mesh_path(a)) {
+            Self::Viewer3D(Some(PathBuf::from(mesh_arg.trim().trim_matches('"'))))
         } else if let Some(audio_arg) = args.iter().find(|a| is_audio_path(a)) {
             Self::PlayAudio(PathBuf::from(audio_arg.trim().trim_matches('"')))
         } else if let Some(video_arg) = args.iter().find(|a| is_video_path(a)) {
@@ -130,6 +140,10 @@ impl CliCommand {
 
 fn is_video_path(raw: &str) -> bool {
     check_ext(raw, &VIDEO_EXTENSIONS)
+}
+
+fn is_mesh_path(raw: &str) -> bool {
+    check_ext(raw, &MESH_EXTENSIONS)
 }
 
 fn is_audio_path(raw: &str) -> bool {

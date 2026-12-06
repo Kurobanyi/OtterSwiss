@@ -104,4 +104,14 @@ jobs:
             Get-ChildItem dist
             throw "No se encontró $storeZip"
           }
-          gh release create "${{ github.ref_name }}" $setup $storeSetup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file CHANGELOG.md
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $changelog = Get-Content -Raw "CHANGELOG.md"
+          $pattern = "(?ms)^## \[" + [regex]::Escape($ver) + "\].*?(?=^## \[|\z)"
+          $match = [regex]::Match($changelog, $pattern)
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          if ($match.Success) {
+            Set-Content -Path $notesFile -Value $match.Value.Trim() -Encoding UTF8
+          } else {
+            Set-Content -Path $notesFile -Value "OtterSwiss ${{ github.ref_name }}" -Encoding UTF8
+          }
+          gh release create "${{ github.ref_name }}" $setup $storeSetup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file $notesFile

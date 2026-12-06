@@ -17,3 +17,4 @@ pub mod settings;
 pub mod startup;
 pub mod tools;
 pub mod uninstaller;
+pub mod viewer3d_panel;

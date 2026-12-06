@@ -40,7 +40,8 @@ pub struct PlayerLaunchContext {
     pub video_path: PathBuf,
 }
 
-const MPV_VIDEO_SYNC_MAX_CHANGE: &str = "1";
+const MPV_VIDEO_SYNC_DEFAULT: &str = "audio";
+const MPV_VIDEO_SYNC_GPU_TSCALE: &str = "display-vdrop";
 const MPV_AUTOSYNC: &str = "30";
 const MPV_INTERPOLATION_THRESHOLD: &str = "0.01";
 
@@ -322,9 +323,8 @@ impl EngineRuntime {
             ("demuxer-max-back-bytes", "32MiB"),
             ("framedrop", "vo"),
             ("autosync", MPV_AUTOSYNC),
-            ("video-sync", "display-resample"),
-            ("video-sync-max-video-change", MPV_VIDEO_SYNC_MAX_CHANGE),
-            ("interpolation", "yes"),
+            ("video-sync", MPV_VIDEO_SYNC_DEFAULT),
+            ("interpolation", "no"),
             ("interpolation-threshold", MPV_INTERPOLATION_THRESHOLD),
             ("interpolation-preserve", "no"),
             ("tscale", "mitchell"),
@@ -720,7 +720,11 @@ impl EngineRuntime {
                 }
             }
             SmoothMode::OtterMotion | SmoothMode::RifeNcnn => {
-                self.apply_gpu_tscale("mitchell", "0.0", "0.0");
+                // UI-29: bloquear al reloj de audio evita ráfagas ~2× y desfase A/V con el shader OtterMotionFg.
+                let _ = self.mpv.set_property_string("interpolation", "no");
+                let _ = self
+                    .mpv
+                    .set_property_string("video-sync", MPV_VIDEO_SYNC_DEFAULT);
                 self.set_shader(ShaderPreset::OtterMotionFg);
             }
         }
@@ -738,10 +742,7 @@ impl EngineRuntime {
     fn apply_gpu_tscale(&self, tscale: &str, blur: &str, clamp: &str) {
         let _ = self
             .mpv
-            .set_property_string("video-sync", "display-resample");
-        let _ = self
-            .mpv
-            .set_property_string("video-sync-max-video-change", MPV_VIDEO_SYNC_MAX_CHANGE);
+            .set_property_string("video-sync", MPV_VIDEO_SYNC_GPU_TSCALE);
         let _ = self.mpv.set_property_string("interpolation", "yes");
         let _ = self
             .mpv
@@ -1534,13 +1535,13 @@ fn kill_child(slot: &mut Option<Child>) {
 mod tests {
     use super::*;
 
-    /// Regresión (`UI-28`): los límites de sincronización A/V deben evitar ráfagas de velocidad y desfase.
+    /// Regresión (`UI-28`, `UI-29`): nunca usar `display-resample` en `WS_CHILD` para evitar ráfagas ~2× y desfase A/V.
     #[test]
     fn av_sync_opciones_seguras() {
-        let max_change: f64 = MPV_VIDEO_SYNC_MAX_CHANGE.parse().expect("numérico");
         let autosync: u32 = MPV_AUTOSYNC.parse().expect("numérico");
         let threshold: f64 = MPV_INTERPOLATION_THRESHOLD.parse().expect("numérico");
-        assert!(max_change <= 1.0);
+        assert_eq!(MPV_VIDEO_SYNC_DEFAULT, "audio");
+        assert_ne!(MPV_VIDEO_SYNC_GPU_TSCALE, "display-resample");
         assert!(autosync >= 30);
         assert!(threshold > 0.0);
     }

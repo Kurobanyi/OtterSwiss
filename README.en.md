@@ -1,10 +1,10 @@
-<div align="center">
+﻿<div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v7.1</h1>
-  <p><strong>Portable optimization, diagnostics, repair, native utilities, and multimedia player suite (GPU video + retro music) for Windows 10 / 11 (x64)</strong></p>
+  <h1>OtterSwiss v7.3</h1>
+  <p><strong>Portable optimization, diagnostics, repair, native utilities, 3D viewer, and multimedia player suite (GPU video + retro music) for Windows 10 / 11 (x64)</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-7.2.3-informational" alt="Version 7.2.3" />
+    <img src="https://img.shields.io/badge/Version-7.3.0-informational" alt="Version 7.3.0" />
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
     <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
   </p>
 
-  <p>🌐 <strong>Language:</strong> <a href="README.md">Español</a> | English</p>
+  <p>🌐 <strong>Language:</strong> <a href="README.md">Español</a> | English | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.it.md">Italiano</a> | <a href="README.ja.md">日本語</a> | <a href="README.zh.md">中文</a></p>
 </div>
 
 ---
@@ -23,17 +23,20 @@
 
 Unlike conventional tools built on opaque PowerShell scripts or utilities that apply counterproductive tweaks ("placebos"), OtterSwiss operates through **native Win32 API calls**, atomic transactions with mandatory **Rollback**, and race-condition-safe architectures (anti-TOCTOU).
 
-Distributed in **two separately compiled editions**: **GitHub** (classic installer with verified self-updater) and **Microsoft Store** (`--features ms-store`, with the self-updater stripped at compile time so updates come exclusively from the Store channel).
+Distributed in **two separately compiled editions**: **GitHub** (classic installer with verified self-updater) and **Microsoft Store** (`--features ms-store`, with the self-updater stripped at compile time so updates come exclusively from the Store channel). Each GitHub Release publishes 3 artifacts:
+- `OtterSwiss-Setup-vX.Y.Z.exe`: standard Windows installer with GitHub auto-updater.
+- `OtterSwiss-Store-Setup-vX.Y.Z.exe`: silent installer built with `--features ms-store` (no self-updater, intended for MSIX packaging).
+- `OtterSwiss-Store-vX.Y.Z-x64.zip`: portable/staged archive of the Store build (`exe` + `libmpv-2.dll` + legal notices) for MSIX packaging or inspection without running the installer.
 
 The project ships as **three independent executables**:
 
 | Executable | Purpose |
 |---|---|
-| `otter_swiss.exe` | Main suite (optimization, tools, diagnostics, and utilities). |
+| `otter_swiss.exe` | Main suite (optimization, tools, diagnostics, 3D viewer/editor, and utilities). |
 | `otterswiss-player.exe` | GPU video player with shaders, equalizer, and FLAC extractor. |
 | `otterswiss-audio.exe` | Retro music player with spectrum analyzer, equalizer, and playlist. |
 
-When you open a video or audio file, `otter_swiss.exe` detects it and hands playback over to the matching satellite, closing immediately without loading the full suite.
+When you open a video, audio, or 3D model file (`.stl`, `.obj`, `.glb`, `.gltf`), `otter_swiss.exe` detects it and opens the matching satellite player or the standalone 3D viewer window directly without loading the full suite. The UI supports **8 languages** (ES, EN, PT, FR, DE, IT, JA, ZH) and visual themes including **Starry Night** with an animated night sky.
 
 ---
 
@@ -136,6 +139,11 @@ When you open a video or audio file, `otter_swiss.exe` detects it and hands play
 * **Shuffle (`SHF`), Repeat (`RPT`), and `+ FOLDER`**, with automatic advance to the next track and window auto-resize when panels are opened.
 * **Persistence** of preferences and playlist in `%APPDATA%\OtterSwiss\audio_prefs.json`.
 * **Windows integration:** the Inno Setup installer (`otterswiss.iss`) offers *"Play with OtterSwiss Audio"* and "Open with" association for `.mp3`, `.flac`, `.wav`, `.aac`, `.m4a`, `.ogg`, `.opus`, and `.wma`.
+
+### 17. 🧊 Offline 3D Viewer & Editor (`--viewer3d`)
+* **Standalone offline window:** Opens from the `Tools` tab, via `--viewer3d`, or by opening `.stl` (ASCII & binary), `.obj`, `.glb`, and `.gltf` files directly from Windows ("Open with" or context menu).
+* **Interactive WebGL2 engine:** Orbit camera (drag to rotate, right-click to pan, wheel to zoom), shading modes (`Solid`, `Wireframe`, `Mixed`, `X-Ray`, `Normals`), toggleable grid & XYZ axes, and mesh stats (vertices, triangles, bounding box dimensions).
+* **Local editing & export:** Rotation (X/Y/Z), uniform scale, translation, center to origin, flip normals, and local saving (**Save** overwrites open `.stl`/`.obj` files; **Save As…** exports to binary `.stl` or `.obj`).
 
 ---
 

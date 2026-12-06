@@ -537,11 +537,151 @@ const AUDIO_RETRO_CSS: &str = r#"
 .playlist-row[data-active="true"] { background: color-mix(in srgb, var(--retro-accent) 16%, #14161a); color: var(--retro-accent); font-weight: 700; }
 "#;
 
+const VIEWER3D_SCRIPT: &str = r#"<script>
+window.osViewer3D = (function() {
+  let gl = null, prog = null, posBuf = null, normBuf = null, gridBuf = null, count = 0, gridCount = 0;
+  let yaw = 0.6, pitch = 0.35, dist = 3.2, renderMode = 0, autoRotate = true, showGrid = true;
+  let baseCol = [0.24, 0.56, 0.92];
+  let dragging = false, lx = 0, ly = 0, raf = 0, boundCanvas = null;
+
+  const VS = `#version 300 es
+  in vec3 aPos; in vec3 aNorm;
+  uniform mat4 uMvp; uniform mat3 uNormMat;
+  out vec3 vNorm;
+  void main() { vNorm = normalize(uNormMat * aNorm); gl_Position = uMvp * vec4(aPos, 1.0); }`;
+  const FS = `#version 300 es
+  precision highp float;
+  in vec3 vNorm; out vec4 frag;
+  uniform vec3 uColor; uniform int uMode;
+  void main() {
+    if (uMode == 4) { frag = vec4(uColor, 0.38); return; }
+    vec3 n = normalize(vNorm);
+    if (uMode == 2) { frag = vec4(n * 0.5 + 0.5, 1.0); return; }
+    vec3 l1 = normalize(vec3(0.6, 0.85, 0.9));
+    vec3 l2 = normalize(vec3(-0.7, -0.3, 0.5));
+    float d1 = max(dot(n, l1), 0.0);
+    float d2 = max(dot(n, l2), 0.0) * 0.35;
+    float rim = pow(1.0 - abs(n.z), 2.2) * 0.32;
+    vec3 col = uColor * (0.22 + d1 * 0.72 + d2) + vec3(0.96, 0.82, 0.42) * rim;
+    float alpha = (uMode == 3) ? 0.42 : 1.0;
+    frag = vec4(col, alpha);
+  }`;
+
+  function compile(g, type, src) {
+    const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s;
+  }
+  function mul4(a, b) {
+    const r = new Float32Array(16);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++)
+      r[j*4+i] = a[i]*b[j*4] + a[4+i]*b[j*4+1] + a[8+i]*b[j*4+2] + a[12+i]*b[j*4+3];
+    return r;
+  }
+  function persp(fov, aspect, n, f) {
+    const t = 1 / Math.tan(fov / 2), nf = 1 / (n - f);
+    return new Float32Array([t/aspect,0,0,0, 0,t,0,0, 0,0,(f+n)*nf,-1, 0,0,2*f*n*nf,0]);
+  }
+  function buildGrid(g) {
+    const pts = [];
+    const y = -0.95;
+    for (let i = -5; i <= 5; i++) {
+      const p = i * 0.35;
+      pts.push(p, y, -1.75, p, y, 1.75, -1.75, y, p, 1.75, y, p);
+    }
+    gridBuf = g.createBuffer();
+    g.bindBuffer(g.ARRAY_BUFFER, gridBuf);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array(pts), g.STATIC_DRAW);
+    gridCount = pts.length / 3;
+  }
+  function ensure() {
+    const c = document.getElementById('os-viewer3d-canvas');
+    if (!c) return false;
+    if (boundCanvas !== c) {
+      boundCanvas = c;
+      gl = c.getContext('webgl2', { antialias: true, alpha: true });
+      if (!gl) return false;
+      prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
+      gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      posBuf = gl.createBuffer(); normBuf = gl.createBuffer();
+      buildGrid(gl);
+      c.onmousedown = e => { dragging = true; lx = e.clientX; ly = e.clientY; };
+      window.addEventListener('mouseup', () => dragging = false);
+      window.addEventListener('mousemove', e => {
+        if (!dragging) return;
+        yaw += (e.clientX - lx) * 0.01; pitch = Math.max(-1.48, Math.min(1.48, pitch + (e.clientY - ly) * 0.01));
+        lx = e.clientX; ly = e.clientY;
+      });
+      c.onwheel = e => { e.preventDefault(); dist = Math.max(1.0, Math.min(12.0, dist + e.deltaY * 0.002)); };
+    }
+    return !!gl;
+  }
+  function draw() {
+    raf = requestAnimationFrame(draw);
+    if (!gl || !boundCanvas) return;
+    if (autoRotate && !dragging) yaw += 0.007;
+    const w = boundCanvas.clientWidth || 640, h = boundCanvas.clientHeight || 360;
+    if (boundCanvas.width !== w || boundCanvas.height !== h) { boundCanvas.width = w; boundCanvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(prog);
+
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cx = Math.cos(pitch), sx = Math.sin(pitch);
+    const ry = new Float32Array([cy,0,-sy,0, 0,1,0,0, sy,0,cy,0, 0,0,0,1]);
+    const rx = new Float32Array([1,0,0,0, 0,cx,sx,0, 0,-sx,cx,0, 0,0,0,1]);
+    const tr = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,-dist,1]);
+    const mv = mul4(tr, mul4(rx, ry));
+    const mvp = mul4(persp(0.8, w / h, 0.1, 50.0), mv);
+    const nm = new Float32Array([mv[0],mv[1],mv[2], mv[4],mv[5],mv[6], mv[8],mv[9],mv[10]]);
+    gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uMvp'), false, mvp);
+    gl.uniformMatrix3fv(gl.getUniformLocation(prog, 'uNormMat'), false, nm);
+
+    const ap = gl.getAttribLocation(prog, 'aPos');
+    const an = gl.getAttribLocation(prog, 'aNorm');
+
+    if (showGrid && gridCount > 0) {
+      gl.uniform3fv(gl.getUniformLocation(prog, 'uColor'), [0.55, 0.65, 0.82]);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), 4);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(an); gl.vertexAttrib3f(an, 0, 1, 0);
+      gl.drawArrays(gl.LINES, 0, gridCount);
+    }
+
+    if (count > 0) {
+      if (renderMode === 3) gl.depthMask(false);
+      gl.uniform3fv(gl.getUniformLocation(prog, 'uColor'), baseCol);
+      gl.uniform1i(gl.getUniformLocation(prog, 'uMode'), renderMode);
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf); gl.enableVertexAttribArray(an); gl.vertexAttribPointer(an, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(renderMode === 1 ? gl.LINES : gl.TRIANGLES, 0, count);
+      if (renderMode === 3) gl.depthMask(true);
+    }
+  }
+  return {
+    load(pos, norm) {
+      if (!ensure()) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norm), gl.STATIC_DRAW);
+      count = Math.floor(pos.length / 3);
+      if (!raf) draw();
+    },
+    setRenderMode(m) { renderMode = m | 0; },
+    setColor(r, g, b) { baseCol = [r, g, b]; },
+    setGrid(v) { showGrid = !!v; },
+    setAutoRotate(v) { autoRotate = !!v; },
+    setView(y, p, d) { yaw = y; pitch = p; dist = d; autoRotate = false; },
+    reset() { yaw = 0.6; pitch = 0.35; dist = 3.2; }
+  };
+})();
+</script>"#;
+
 pub fn document_head() -> String {
     format!(
-        "<style>{}</style>{}",
+        "<style>{}</style>{}{}",
         include_str!("../../assets/main.css"),
-        FOCUS_TRAP_SCRIPT
+        FOCUS_TRAP_SCRIPT,
+        VIEWER3D_SCRIPT
     )
 }
 

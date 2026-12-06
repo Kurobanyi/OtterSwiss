@@ -94,7 +94,39 @@ const MENU_ENTRIES: &[MenuEntrySpec] = &[
         applies_to: None,
         target: SiblingExe::Audio,
     },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\.stl\shell\OtterSwiss3D",
+        label: "Abrir con OtterSwiss (Visor 3D)",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Main,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\.obj\shell\OtterSwiss3D",
+        label: "Abrir con OtterSwiss (Visor 3D)",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Main,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\.glb\shell\OtterSwiss3D",
+        label: "Abrir con OtterSwiss (Visor 3D)",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Main,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\.gltf\shell\OtterSwiss3D",
+        label: "Abrir con OtterSwiss (Visor 3D)",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Main,
+    },
 ];
+
+const OPEN_WITH_3D_EXTS: &[&str] = &[".stl", ".obj", ".glb", ".gltf"];
+const MESH_PROGID: &str = "OtterSwiss.Mesh3D";
+const APP_REG_SUBKEY: &str = r"Software\Classes\Applications\otter_swiss.exe";
 
 struct MenuEntrySpec {
     subkey: &'static str,
@@ -208,6 +240,8 @@ pub fn install() -> CoreResult<()> {
         cmd_key.set_value("", &final_cmd)?;
     }
 
+    install_open_with_3d(&hklm, &exe_str)?;
+
     notify_shell_assoc_changed();
     Ok(())
 }
@@ -230,8 +264,73 @@ pub fn uninstall() -> CoreResult<()> {
         }
     }
 
+    uninstall_open_with_3d(&hklm);
+
     notify_shell_assoc_changed();
     Ok(())
+}
+
+fn install_open_with_3d(hklm: &RegKey, exe_str: &str) -> CoreResult<()> {
+    let open_cmd = format!("\"{}\" \"%1\"", exe_str);
+    let icon_val = format!("{},0", exe_str);
+
+    let _ = hklm.delete_subkey_all(APP_REG_SUBKEY);
+    let (app_key, _) = hklm
+        .create_subkey_with_flags(APP_REG_SUBKEY, KEY_WRITE | KEY_WOW64_64KEY)
+        .map_err(|e| CoreError::Registry {
+            path: APP_REG_SUBKEY.to_string(),
+            message: format!("Error registrando Applications\\otter_swiss.exe: {}", e),
+            source: Some(Box::new(e)),
+        })?;
+    app_key.set_value("FriendlyAppName", &"OtterSwiss")?;
+    let (app_cmd, _) =
+        app_key.create_subkey_with_flags(r"shell\open\command", KEY_WRITE | KEY_WOW64_64KEY)?;
+    app_cmd.set_value("", &open_cmd)?;
+    let (sup_key, _) =
+        app_key.create_subkey_with_flags("SupportedTypes", KEY_WRITE | KEY_WOW64_64KEY)?;
+    for ext in OPEN_WITH_3D_EXTS {
+        sup_key.set_value(ext, &"")?;
+    }
+
+    let progid_subkey = format!(r"Software\Classes\{}", MESH_PROGID);
+    let _ = hklm.delete_subkey_all(&progid_subkey);
+    let (prog_key, _) =
+        hklm.create_subkey_with_flags(&progid_subkey, KEY_WRITE | KEY_WOW64_64KEY)?;
+    prog_key.set_value("", &"Modelo 3D (OtterSwiss)")?;
+    let (prog_icon, _) =
+        prog_key.create_subkey_with_flags("DefaultIcon", KEY_WRITE | KEY_WOW64_64KEY)?;
+    prog_icon.set_value("", &icon_val)?;
+    let (prog_cmd, _) =
+        prog_key.create_subkey_with_flags(r"shell\open\command", KEY_WRITE | KEY_WOW64_64KEY)?;
+    prog_cmd.set_value("", &open_cmd)?;
+
+    for ext in OPEN_WITH_3D_EXTS {
+        let list_subkey = format!(r"Software\Classes\{}\OpenWithList\otter_swiss.exe", ext);
+        let _ = hklm.create_subkey_with_flags(&list_subkey, KEY_WRITE | KEY_WOW64_64KEY)?;
+        let progids_subkey = format!(r"Software\Classes\{}\OpenWithProgids", ext);
+        let (progids_key, _) =
+            hklm.create_subkey_with_flags(&progids_subkey, KEY_WRITE | KEY_WOW64_64KEY)?;
+        progids_key.set_value(MESH_PROGID, &"")?;
+    }
+
+    Ok(())
+}
+
+fn uninstall_open_with_3d(hklm: &RegKey) {
+    let _ = hklm.delete_subkey_all(APP_REG_SUBKEY);
+    let _ = hklm.delete_subkey_all(format!(r"Software\Classes\{}", MESH_PROGID));
+    for ext in OPEN_WITH_3D_EXTS {
+        let _ = hklm.delete_subkey_all(format!(
+            r"Software\Classes\{}\OpenWithList\otter_swiss.exe",
+            ext
+        ));
+        if let Ok(key) = hklm.open_subkey_with_flags(
+            format!(r"Software\Classes\{}\OpenWithProgids", ext),
+            KEY_WRITE | KEY_WOW64_64KEY,
+        ) {
+            let _ = key.delete_value(MESH_PROGID);
+        }
+    }
 }
 
 fn notify_shell_assoc_changed() {
@@ -260,6 +359,23 @@ mod tests {
                 .any(|e| e.subkey.contains(r"audio\shell\OtterSwissAudio")),
             "Falta OtterSwissAudio en MENU_ENTRIES"
         );
+    }
+
+    /// Regresión: las 4 extensiones 3D soportadas deben tener entrada en menú contextual y "Abrir con".
+    #[test]
+    fn el_menu_incluye_los_cuatro_formatos_3d() {
+        for ext in crate::core::cli::MESH_EXTENSIONS {
+            let dot_ext = format!(".{}", ext);
+            assert!(
+                OPEN_WITH_3D_EXTS.contains(&dot_ext.as_str()),
+                "Falta {dot_ext} en OPEN_WITH_3D_EXTS"
+            );
+            let expected = format!(r"{}\shell\OtterSwiss3D", dot_ext);
+            assert!(
+                MENU_ENTRIES.iter().any(|e| e.subkey.contains(&expected)),
+                "Falta {expected} en MENU_ENTRIES"
+            );
+        }
     }
 
     /// AR-12: las órdenes del menú contextual solo usan flags que `CliCommand::parse` entiende.

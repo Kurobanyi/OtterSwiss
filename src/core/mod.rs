@@ -35,3 +35,4 @@ pub mod system_report;
 pub(crate) mod test_util;
 pub mod uninstall;
 pub mod updater;
+pub mod viewer3d;
