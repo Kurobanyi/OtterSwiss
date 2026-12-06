@@ -1,5 +1,12 @@
 # Changelog — OtterSwiss
 
+## [7.2.1] — 2026-12-05
+
+### Correcciones
+- **Monitor → Conexiones de red (`UI-27`):** corregido el panic `invalid key` en Dioxus cuando existen múltiples conexiones con el mismo protocolo, dirección local y PID, garantizando claves únicas por índice de fila en `src/ui/views/monitor.rs` con test de regresión y registro en `docs/BUGS*.md`.
+
+---
+
 ## [7.2.0] — 2026-12-05
 
 ### Novedades

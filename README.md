@@ -4,7 +4,7 @@
   <p><strong>Suite portable de optimización, diagnóstico, reparación, utilidades nativas y reproductores multimedia (video por GPU y música retro) para Windows 10 / 11 (x64)</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-7.2.0-informational" alt="Version 7.2.0" />
+    <img src="https://img.shields.io/badge/Version-7.2.1-informational" alt="Version 7.2.1" />
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
     <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />

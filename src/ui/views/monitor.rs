@@ -422,9 +422,9 @@ pub fn MonitorView() -> Element {
                                 }
                             }
                             tbody {
-                                for c in filtered_conns {
+                                for (idx, c) in filtered_conns.into_iter().enumerate() {
                                     ConnectionTableRow {
-                                        key: "{c.protocol:?}-{c.local_addr}-{c.pid}",
+                                        key: "{connection_row_key(idx, &c)}",
                                         conn: c,
                                         txt: txt,
                                     }
@@ -720,6 +720,10 @@ fn ProcessTableRow(
     }
 }
 
+fn connection_row_key(idx: usize, conn: &ConnectionSnapshot) -> String {
+    format!("{idx}-{:?}-{}-{}", conn.protocol, conn.local_addr, conn.pid)
+}
+
 #[component]
 fn ConnectionTableRow(
     conn: ConnectionSnapshot,
@@ -748,5 +752,30 @@ fn ConnectionTableRow(
             td { class: "mono text-xs", "{state_txt}" }
             td { class: "text-xs", "{owner_txt}" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+    /// Regresión (`UI-27`): múltiples conexiones con el mismo `(protocol, local_addr, pid)` deben producir claves únicas.
+    #[test]
+    fn connection_row_key_es_unico_con_duplicados() {
+        let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 49664);
+        let c1 = ConnectionSnapshot {
+            protocol: NetworkProtocol::Tcp,
+            local_addr: local,
+            remote_addr: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 443)),
+            state: Some(TcpState::Established),
+            pid: 1800,
+            process_name: Some("lsass.exe".to_string()),
+        };
+        let c2 = ConnectionSnapshot {
+            remote_addr: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)), 443)),
+            ..c1.clone()
+        };
+        assert_ne!(connection_row_key(0, &c1), connection_row_key(1, &c2));
     }
 }
