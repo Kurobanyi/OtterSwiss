@@ -1,5 +1,18 @@
 # Changelog — OtterSwiss
 
+## [7.1.1] — 2026-12-05
+
+### Novedades y correcciones
+- **Soporte ampliado a 8 idiomas en la interfaz:**
+  - `Español`, `English`, `Português`, `Français`, `Deutsch`, `Italiano`, `日本語` y `中文` disponibles en el selector de **Configuración**, barra de título y reproductores (`src/ui/i18n/`).
+- **Instaladores personalizados (`GitHub` vs `Microsoft Store` silencioso):**
+  - Instalador de GitHub (`installer/otterswiss.iss`) personalizado con banner lateral y miniatura de la nutria (`assets/brand/wizard-banner.bmp`, `wizard-small.bmp`) y textos de bienvenida propios de `OtterSwiss`.
+  - Edición Microsoft Store (`iscc /DStoreEdition installer\otterswiss.iss`) configurada para instalación silenciosa/desatendida (`OtterSwiss-Store-Setup-v7.1.1.exe`) además del paquete `.zip`.
+- **Corrección del menú contextual «Reproducir con OtterSwiss» (`SYS-28`):**
+  - Registradas las entradas `OtterSwissPlayer` (video) y `OtterSwissAudio` (audio y carpetas) también desde `src/core/context_menu.rs` y reforzado `otterswiss.iss` con `ChangesAssociations=yes`, `Applications\otterswiss-player.exe` y `OpenWithList`, con test de regresión.
+
+---
+
 ## [7.1.0] — 2026-12-05
 
 ### Novedades y mejoras

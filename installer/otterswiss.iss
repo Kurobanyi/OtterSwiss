@@ -5,7 +5,14 @@
 #define MyAppExeName "otter_swiss.exe"
 #define MyPlayerExeName "otterswiss-player.exe"
 #define MyAudioExeName "otterswiss-audio.exe"
-#define SourceExe "..\target\release\" + MyAppExeName
+#ifdef StoreEdition
+  #define SourceDir "..\target-store\release"
+  #define OutputName "OtterSwiss-Store-Setup-v"
+#else
+  #define SourceDir "..\target\release"
+  #define OutputName "OtterSwiss-Setup-v"
+#endif
+#define SourceExe SourceDir + "\" + MyAppExeName
 #define VerMajor 0
 #define VerMinor 0
 #define VerRev 0
@@ -32,11 +39,21 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=OtterSwiss-Setup-v{#MyAppVersion}
+OutputBaseFilename={#OutputName}{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=..\assets\brand\wizard-banner.bmp
+WizardSmallImageFile=..\assets\brand\wizard-small.bmp
 SetupIconFile=..\assets\brand\icon.ico
+ChangesAssociations=yes
+#ifdef StoreEdition
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+#endif
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 VersionInfoVersion={#MyAppVersion}.0
@@ -47,6 +64,12 @@ MinVersion=10.0.17763
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+spanish.WelcomeLabel1=Bienvenido a [name/ver]
+spanish.WelcomeLabel2=Este asistente instalará OtterSwiss (Suite Nativa Win32, OtterSwiss Player y OtterSwiss Audio) en tu equipo.%n%nIncluye optimización segura con respaldo, reproductor de video interpolado por GPU y reproductor de audio retro.
+english.WelcomeLabel1=Welcome to [name/ver]
+english.WelcomeLabel2=This wizard will install OtterSwiss (Native Win32 Suite, OtterSwiss Player and OtterSwiss Audio) on your computer.%n%nIncludes safe optimization with backup, GPU-interpolated video player and retro audio player.
 
 [CustomMessages]
 spanish.TaskVideoMenu=Integrar 'Reproducir con OtterSwiss (Interpolado)' en el menú de videos
@@ -66,10 +89,10 @@ Name: "videomenu"; Description: "{cm:TaskVideoMenu}"; GroupDescription: "{cm:Add
 Name: "audiomenu"; Description: "{cm:TaskAudioMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\target\release\{#MyPlayerExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\target\release\{#MyAudioExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\target\release\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\{#MyPlayerExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\{#MyAudioExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
@@ -84,6 +107,18 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSw
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyPlayerExeName},0"; Tasks: videomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: videomenu; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer\command"; ValueType: string; ValueData: """{app}\{#MyPlayerExeName}"" ""%1"""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "OtterSwiss Player"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyPlayerExeName}"" ""%1"""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\{#MyPlayerExeName}\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithList\{#MyPlayerExeName}"; Tasks: videomenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\.mkv\OpenWithList\{#MyPlayerExeName}"; Tasks: videomenu; Flags: uninsdeletekey
 
 ; Menú de Música y Carpetas (OtterSwiss Audio)
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio"; ValueType: string; ValueData: "{cm:MenuPlayAudio}"; Tasks: audiomenu; Flags: uninsdeletekey

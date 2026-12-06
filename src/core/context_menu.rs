@@ -8,42 +8,55 @@ use crate::core::platform::elevation;
 use crate::core::platform::folders::{program_files_dir, program_files_x86_dir};
 use crate::core::platform::safe_fs::{canonical_dos_path, path_is_strictly_under};
 
+#[derive(Clone, Copy)]
+enum SiblingExe {
+    Main,
+    Player,
+    Audio,
+}
+
 const MENU_ENTRIES: &[MenuEntrySpec] = &[
     MenuEntrySpec {
         subkey: r"Software\Classes\Directory\Background\shell\OtterSwiss",
         label: "Abrir OtterSwiss",
         cmd_template: "\"{exe}\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\Directory\shell\OtterSwissCompress",
         label: "Comprimir carpeta a .zip (OtterSwiss)",
         cmd_template: "\"{exe}\" --compress-zip \"%V\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\*\shell\OtterSwissCompress",
         label: "Comprimir a .zip (OtterSwiss)",
         cmd_template: "\"{exe}\" --compress-zip \"%1\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.zip\shell\OtterSwissExtract",
         label: "Extraer aquí con OtterSwiss",
         cmd_template: "\"{exe}\" --extract \"%1\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.7z\shell\OtterSwissExtract",
         label: "Extraer aquí con OtterSwiss",
         cmd_template: "\"{exe}\" --extract \"%1\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.tar\shell\OtterSwissExtract",
         label: "Extraer aquí con OtterSwiss",
         cmd_template: "\"{exe}\" --extract \"%1\"",
         applies_to: None,
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.gz\shell\OtterSwissExtract",
@@ -51,12 +64,35 @@ const MENU_ENTRIES: &[MenuEntrySpec] = &[
         cmd_template: "\"{exe}\" --extract \"%1\"",
         // UI-15: solo se extraen .tar.gz; un .gz suelto no debe ofrecer el verbo.
         applies_to: Some("System.FileName:\"*.tar.gz\""),
+        target: SiblingExe::Main,
     },
     MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.tgz\shell\OtterSwissExtract",
         label: "Extraer aquí con OtterSwiss",
         cmd_template: "\"{exe}\" --extract \"%1\"",
         applies_to: None,
+        target: SiblingExe::Main,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\video\shell\OtterSwissPlayer",
+        label: "Reproducir con OtterSwiss (Interpolado)",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Player,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\audio\shell\OtterSwissAudio",
+        label: "Reproducir con OtterSwiss Audio",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Audio,
+    },
+    MenuEntrySpec {
+        subkey: r"Software\Classes\Directory\shell\OtterSwissAudioFolder",
+        label: "Reproducir carpeta con OtterSwiss Audio",
+        cmd_template: "\"{exe}\" \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Audio,
     },
 ];
 
@@ -66,6 +102,7 @@ struct MenuEntrySpec {
     cmd_template: &'static str,
     /// Filtro AQS del verbo (`AppliesTo`); `None` = todos los archivos de la clase.
     applies_to: Option<&'static str>,
+    target: SiblingExe,
 }
 
 pub fn is_installed() -> CoreResult<bool> {
@@ -118,9 +155,28 @@ pub fn install() -> CoreResult<()> {
             ))
         })?
         .to_string();
+    let exe_dir = exe_canon.parent();
+    let player_str = exe_dir
+        .map(|d| d.join("otterswiss-player.exe"))
+        .filter(|p| p.is_file())
+        .and_then(|p| p.to_str().map(str::to_string));
+    let audio_str = exe_dir
+        .map(|d| d.join("otterswiss-audio.exe"))
+        .filter(|p| p.is_file())
+        .and_then(|p| p.to_str().map(str::to_string));
+
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
 
     for entry in MENU_ENTRIES {
+        let target_exe = match entry.target {
+            SiblingExe::Main => Some(exe_str.as_str()),
+            SiblingExe::Player => player_str.as_deref(),
+            SiblingExe::Audio => audio_str.as_deref(),
+        };
+        let Some(target_exe) = target_exe else {
+            continue;
+        };
+
         let _ = hklm.delete_subkey_all(entry.subkey);
 
         let (menu_key, _) = hklm
@@ -132,7 +188,10 @@ pub fn install() -> CoreResult<()> {
             })?;
 
         menu_key.set_value("", &entry.label)?;
-        menu_key.set_value("Icon", &format!("{},0", exe_str))?;
+        menu_key.set_value("Icon", &format!("{},0", target_exe))?;
+        if matches!(entry.target, SiblingExe::Player | SiblingExe::Audio) {
+            menu_key.set_value("MultiSelectModel", &"Single")?;
+        }
         if let Some(filter) = entry.applies_to {
             menu_key.set_value("AppliesTo", &filter)?;
         }
@@ -145,7 +204,7 @@ pub fn install() -> CoreResult<()> {
                 source: Some(Box::new(e)),
             })?;
 
-        let final_cmd = entry.cmd_template.replace("{exe}", &exe_str);
+        let final_cmd = entry.cmd_template.replace("{exe}", target_exe);
         cmd_key.set_value("", &final_cmd)?;
     }
 
@@ -185,6 +244,23 @@ fn notify_shell_assoc_changed() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regresión (`SYS-28`): el menú contextual debe conservar las entradas de video y audio.
+    #[test]
+    fn el_menu_incluye_reproductor_de_video_y_audio() {
+        assert!(
+            MENU_ENTRIES
+                .iter()
+                .any(|e| e.subkey.contains(r"video\shell\OtterSwissPlayer")),
+            "Falta OtterSwissPlayer en MENU_ENTRIES"
+        );
+        assert!(
+            MENU_ENTRIES
+                .iter()
+                .any(|e| e.subkey.contains(r"audio\shell\OtterSwissAudio")),
+            "Falta OtterSwissAudio en MENU_ENTRIES"
+        );
+    }
 
     /// AR-12: las órdenes del menú contextual solo usan flags que `CliCommand::parse` entiende.
     #[test]

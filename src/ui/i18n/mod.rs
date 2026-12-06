@@ -1,4 +1,4 @@
-//! Arquitectura multilingüe de OtterSwiss (ES / EN con verificación estricta de compilación).
+//! Arquitectura multilingüe de OtterSwiss (8 idiomas con verificación estricta de compilación).
 
 pub mod analyzer;
 pub mod archiver;
@@ -21,6 +21,8 @@ pub mod strings;
 pub mod tools;
 pub mod uninstaller;
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use serde::{Deserialize, Serialize};
 
 pub use msg::Msg;
@@ -29,6 +31,7 @@ pub use strings::{Strings, plural};
 use crate::ui::prefs;
 
 const PREF_FILE: &str = "lang.json";
+static ACTIVE_LANG: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -36,25 +39,63 @@ pub enum Lang {
     #[default]
     Es,
     En,
+    Pt,
+    Fr,
+    De,
+    It,
+    Ja,
+    Zh,
 }
 
 impl Lang {
+    /// Todos los idiomas disponibles en la interfaz, en orden de presentación.
+    pub const ALL: [Self; 8] = [
+        Self::Es,
+        Self::En,
+        Self::Pt,
+        Self::Fr,
+        Self::De,
+        Self::It,
+        Self::Ja,
+        Self::Zh,
+    ];
+
     pub fn is_en(self) -> bool {
-        matches!(self, Self::En)
+        !matches!(self, Self::Es)
     }
 
     pub fn toggle(self) -> Self {
-        match self {
-            Self::Es => Self::En,
-            Self::En => Self::Es,
-        }
+        let idx = Self::ALL.iter().position(|&l| l == self).unwrap_or(0);
+        let next = Self::ALL[(idx + 1) % Self::ALL.len()];
+        next.set_active();
+        next
     }
 
-    /// Etiqueta del botón de idioma.
+    /// Etiqueta corta del botón de idioma.
     pub fn code(self) -> &'static str {
         match self {
             Self::Es => "ES",
             Self::En => "EN",
+            Self::Pt => "PT",
+            Self::Fr => "FR",
+            Self::De => "DE",
+            Self::It => "IT",
+            Self::Ja => "JA",
+            Self::Zh => "ZH",
+        }
+    }
+
+    /// Nombre nativo del idioma para el selector en Configuración.
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Self::Es => "Español",
+            Self::En => "English",
+            Self::Pt => "Português",
+            Self::Fr => "Français",
+            Self::De => "Deutsch",
+            Self::It => "Italiano",
+            Self::Ja => "日本語",
+            Self::Zh => "中文",
         }
     }
 
@@ -63,7 +104,25 @@ impl Lang {
         match self {
             Self::Es => "es",
             Self::En => "en",
+            Self::Pt => "pt",
+            Self::Fr => "fr",
+            Self::De => "de",
+            Self::It => "it",
+            Self::Ja => "ja",
+            Self::Zh => "zh",
         }
+    }
+
+    /// Registra el idioma activo para las vistas que aún consultan `strings(en)`.
+    pub fn set_active(self) {
+        ACTIVE_LANG.store(self as u8, Ordering::Relaxed);
+    }
+
+    fn active() -> Self {
+        Self::ALL
+            .get(ACTIVE_LANG.load(Ordering::Relaxed) as usize)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// IN-01: sin preferencia guardada se usa el idioma de Windows (español si es español, si no inglés).
@@ -80,25 +139,59 @@ impl Lang {
         match self {
             Self::Es => &strings::ES,
             Self::En => &strings::EN,
+            Self::Pt => &strings::PT,
+            Self::Fr => &strings::FR,
+            Self::De => &strings::DE,
+            Self::It => &strings::IT,
+            Self::Ja => &strings::JA,
+            Self::Zh => &strings::ZH,
         }
     }
 
     pub fn load_persisted() -> Self {
-        prefs::load(PREF_FILE).unwrap_or_else(Self::from_system)
+        let lang = prefs::load(PREF_FILE).unwrap_or_else(Self::from_system);
+        lang.set_active();
+        lang
     }
 
     pub fn save_persisted(self) {
+        self.set_active();
         prefs::save(PREF_FILE, &self);
     }
 }
 
 /// Catálogo para las vistas que ya tienen `en: bool` a mano.
 pub fn strings(en: bool) -> &'static Strings {
-    if en { &strings::EN } else { &strings::ES }
+    if !en {
+        &strings::ES
+    } else {
+        match Lang::active() {
+            Lang::Es => &strings::EN,
+            other => other.t(),
+        }
+    }
 }
 
 /// Elige entre los dos textos de un dato bilingüe de core (la política de privacidad de un proveedor de DNS, la
 /// descripción de una app de la tienda): core guarda el par y la interfaz escoge según el idioma.
 pub fn pick<'a>(en: bool, es_text: &'a str, en_text: &'a str) -> &'a str {
     if en { en_text } else { es_text }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ocho_idiomas_completos_y_ciclo_cerrado() {
+        assert_eq!(Lang::ALL.len(), 8);
+        let mut cur = Lang::Es;
+        for _ in 0..8 {
+            assert!(!cur.code().is_empty());
+            assert!(!cur.html_code().is_empty());
+            assert!(!cur.native_name().is_empty());
+            cur = cur.toggle();
+        }
+        assert_eq!(cur, Lang::Es);
+    }
 }

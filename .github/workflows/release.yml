@@ -64,9 +64,11 @@ jobs:
             }
           }
 
-      - name: Generar el instalador
+      - name: Generar el instalador (GitHub y Store silencioso)
         shell: pwsh
-        run: iscc installer\otterswiss.iss
+        run: |
+          iscc installer\otterswiss.iss
+          iscc /DStoreEdition installer\otterswiss.iss
 
       - name: Empaquetar build Microsoft Store
         shell: pwsh
@@ -88,13 +90,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $setup = "dist\OtterSwiss-Setup-${{ github.ref_name }}.exe"
+          $storeSetup = "dist\OtterSwiss-Store-Setup-${{ github.ref_name }}.exe"
           $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"
           if (-not (Test-Path $setup)) {
             Get-ChildItem dist
             throw "No se encontró $setup"
           }
+          if (-not (Test-Path $storeSetup)) {
+            Get-ChildItem dist
+            throw "No se encontró $storeSetup"
+          }
           if (-not (Test-Path $storeZip)) {
             Get-ChildItem dist
             throw "No se encontró $storeZip"
           }
-          gh release create "${{ github.ref_name }}" $setup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file CHANGELOG.md
+          gh release create "${{ github.ref_name }}" $setup $storeSetup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file CHANGELOG.md

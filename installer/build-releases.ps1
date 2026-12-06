@@ -48,6 +48,12 @@ if (Test-Path "docs\STORE.md") { Copy-Item "docs\STORE.md" $stage }
 $storeZip = "dist\OtterSwiss-Store-v$version-x64.zip"
 Compress-Archive -Path "$stage\*" -DestinationPath $storeZip -Force
 
+if (Get-Command iscc -ErrorAction SilentlyContinue) {
+    Write-Host "==> Generando instalador silencioso Microsoft Store..." -ForegroundColor Cyan
+    iscc /DStoreEdition installer\otterswiss.iss
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
 Write-Host "Listo:" -ForegroundColor Green
 Write-Host "  GitHub:          target\release\ (y dist\OtterSwiss-Setup-v$version.exe si iscc está disponible)"
-Write-Host "  Microsoft Store: $storeZip"
+Write-Host "  Microsoft Store: $storeZip (y dist\OtterSwiss-Store-Setup-v$version.exe si iscc está disponible)"

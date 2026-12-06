@@ -134,16 +134,17 @@ pub fn SettingsView() -> Element {
                     p { class: "text-muted", "{txt.language_hint}" }
                 }
                 div { class: "arc-segmented", role: "group", "aria-label": "{txt.language}",
-                    for (l, name) in [(Lang::Es, "Español"), (Lang::En, "English")] {
+                    for l in Lang::ALL {
                         button {
                             key: "{l.code()}",
                             class: "btn btn-sm",
                             "aria-pressed": if *lang.read() == l { "true" } else { "false" },
                             onclick: move |_| {
+                                l.set_active();
                                 lang.set(l);
                                 l.save_persisted();
                             },
-                            "{name}"
+                            "{l.native_name()}"
                         }
                     }
                 }
