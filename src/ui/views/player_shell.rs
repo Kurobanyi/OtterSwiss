@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -22,7 +22,8 @@ use crate::core::player::ipc::{
 };
 use crate::core::player::mpv_ffi::{MpvEvent, MpvHandle, MpvLibrary};
 use crate::core::player::rife::{
-    detect_rife_environment, interpolate_video_with_rife, unique_rife_output_path,
+    RifeModel, detect_rife_environment, install_rife_runtime, interpolate_video_with_rife,
+    unique_rife_output_path,
 };
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
 use crate::ui::components::{ConfirmDialog, StatusBanner, Tone};
@@ -38,6 +39,10 @@ const EQ_FREQS: [u32; 10] = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 1600
 pub struct PlayerLaunchContext {
     pub video_path: PathBuf,
 }
+
+const MPV_VIDEO_SYNC_MAX_CHANGE: &str = "1";
+const MPV_AUTOSYNC: &str = "30";
+const MPV_INTERPOLATION_THRESHOLD: &str = "0.01";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmoothMode {
@@ -181,6 +186,8 @@ struct PlayerSnapshot {
     is_fullscreen: bool,
     wake_seq: u64,
     rife_prompt_seq: u64,
+    rife_active: bool,
+    rife_progress: u8,
     should_close: bool,
 }
 
@@ -199,6 +206,8 @@ impl Default for PlayerSnapshot {
             is_fullscreen: false,
             wake_seq: 0,
             rife_prompt_seq: 0,
+            rife_active: false,
+            rife_progress: 0,
             should_close: false,
         }
     }
@@ -211,7 +220,8 @@ enum PlayerAction {
     SetVolume(f64),
     ToggleMute,
     SetSmooth(SmoothMode),
-    ConfirmRifeNcnn,
+    ConfirmRifeNcnn(RifeModel),
+    CancelRife,
     CycleSmooth,
     SetUpscale(UpscaleMode),
     CycleUpscale,
@@ -254,6 +264,7 @@ struct EngineRuntime {
     extract_done_rx: Receiver<Result<PathBuf, String>>,
     rife_cancel: Arc<AtomicBool>,
     rife_busy: Arc<AtomicBool>,
+    rife_progress: Arc<AtomicU8>,
     rife_done_tx: Sender<Result<PathBuf, String>>,
     rife_done_rx: Receiver<Result<PathBuf, String>>,
     eq_child: Option<Child>,
@@ -305,19 +316,19 @@ impl EngineRuntime {
             ("input-vo-keyboard", "yes"),
             ("vo", "gpu-next,gpu"),
             ("gpu-api", "d3d11"),
-            ("swapchain-depth", "3"),
             ("hwdec", "auto-safe"),
             ("vd-lavc-threads", &lavc_threads),
             ("demuxer-max-bytes", "64MiB"),
             ("demuxer-max-back-bytes", "32MiB"),
             ("framedrop", "vo"),
+            ("autosync", MPV_AUTOSYNC),
             ("video-sync", "display-resample"),
-            ("video-sync-max-video-change", "5"),
+            ("video-sync-max-video-change", MPV_VIDEO_SYNC_MAX_CHANGE),
             ("interpolation", "yes"),
-            ("interpolation-threshold", "0.01"),
+            ("interpolation-threshold", MPV_INTERPOLATION_THRESHOLD),
             ("interpolation-preserve", "no"),
-            ("tscale", "sphinx"),
-            ("tscale-blur", "1.15"),
+            ("tscale", "mitchell"),
+            ("tscale-blur", "0.0"),
             ("tscale-clamp", "0.0"),
             ("scale", UpscaleMode::Balanced.filter_name()),
             ("cscale", UpscaleMode::Balanced.filter_name()),
@@ -361,6 +372,7 @@ impl EngineRuntime {
             extract_done_rx,
             rife_cancel: Arc::new(AtomicBool::new(false)),
             rife_busy: Arc::new(AtomicBool::new(false)),
+            rife_progress: Arc::new(AtomicU8::new(0)),
             rife_done_tx,
             rife_done_rx,
             eq_child: None,
@@ -412,7 +424,10 @@ impl EngineRuntime {
                 PlayerAction::SetVolume(vol) => self.apply_volume(vol),
                 PlayerAction::ToggleMute => self.toggle_mute(),
                 PlayerAction::SetSmooth(mode) => self.request_smooth(mode),
-                PlayerAction::ConfirmRifeNcnn => self.activate_rife_ncnn(),
+                PlayerAction::ConfirmRifeNcnn(model) => self.activate_rife_ncnn(model),
+                PlayerAction::CancelRife => {
+                    self.rife_cancel.store(true, Ordering::Release);
+                }
                 PlayerAction::CycleSmooth => self.request_smooth(self.state.smooth.next()),
                 PlayerAction::SetUpscale(mode) => self.set_upscale(mode),
                 PlayerAction::CycleUpscale => self.set_upscale(self.state.upscale.next()),
@@ -493,7 +508,7 @@ impl EngineRuntime {
         self.set_smooth(mode);
     }
 
-    fn activate_rife_ncnn(&mut self) {
+    fn activate_rife_ncnn(&mut self, model: RifeModel) {
         let txt = strings(self.is_en).multimedia;
         let Some(env) = detect_rife_environment() else {
             self.show_toast(txt.rife_warn_missing);
@@ -504,6 +519,8 @@ impl EngineRuntime {
             self.show_toast(txt.rife_processing);
             return;
         }
+        self.rife_cancel.store(false, Ordering::Release);
+        self.rife_progress.store(0, Ordering::Release);
         let input = self.video_path.clone();
         let fps = self
             .mpv
@@ -513,12 +530,22 @@ impl EngineRuntime {
             .unwrap_or(24.0);
         let cancel = Arc::clone(&self.rife_cancel);
         let busy = Arc::clone(&self.rife_busy);
+        let progress = Arc::clone(&self.rife_progress);
         let done_tx = self.rife_done_tx.clone();
         self.show_toast(txt.rife_processing);
 
         std::thread::spawn(move || {
             let result = unique_rife_output_path(&input).and_then(|out| {
-                interpolate_video_with_rife(&env, &input, &out, fps, &cancel).map(|()| out)
+                interpolate_video_with_rife(
+                    &env,
+                    &input,
+                    &out,
+                    fps,
+                    model,
+                    Some(&progress),
+                    &cancel,
+                )
+                .map(|()| out)
             });
             busy.store(false, Ordering::Release);
             let _ = done_tx.send(result);
@@ -641,6 +668,8 @@ impl EngineRuntime {
         if let Some(muted) = self.mpv.get_property_string("mute") {
             self.state.muted = muted == "yes";
         }
+        self.state.rife_active = self.rife_busy.load(Ordering::Acquire);
+        self.state.rife_progress = self.rife_progress.load(Ordering::Relaxed);
         self.publish_snapshot();
     }
 
@@ -691,7 +720,7 @@ impl EngineRuntime {
                 }
             }
             SmoothMode::OtterMotion | SmoothMode::RifeNcnn => {
-                self.apply_gpu_tscale("sphinx", "1.15", "0.0");
+                self.apply_gpu_tscale("mitchell", "0.0", "0.0");
                 self.set_shader(ShaderPreset::OtterMotionFg);
             }
         }
@@ -710,10 +739,13 @@ impl EngineRuntime {
         let _ = self
             .mpv
             .set_property_string("video-sync", "display-resample");
+        let _ = self
+            .mpv
+            .set_property_string("video-sync-max-video-change", MPV_VIDEO_SYNC_MAX_CHANGE);
         let _ = self.mpv.set_property_string("interpolation", "yes");
         let _ = self
             .mpv
-            .set_property_string("interpolation-threshold", "-1.0");
+            .set_property_string("interpolation-threshold", MPV_INTERPOLATION_THRESHOLD);
         let _ = self.mpv.set_property_string("interpolation-preserve", "no");
         let _ = self.mpv.set_property_string("tscale", tscale);
         let _ = self.mpv.set_property_string("tscale-blur", blur);
@@ -1109,6 +1141,7 @@ pub fn PlayerShellView() -> Element {
 
     let sa_play = send_action.clone();
     let sa_rife_confirm = send_action.clone();
+    let sa_rife_cancel = send_action.clone();
     let sa_back = send_action.clone();
     let sa_fwd = send_action.clone();
     let sa_seek = send_action.clone();
@@ -1123,7 +1156,13 @@ pub fn PlayerShellView() -> Element {
 
     let eng_rife_cancel = engine.clone();
     let eng_rife_ok = engine;
-    let rife_env_ready = use_hook(|| detect_rife_environment().is_some());
+    let mut rife_env_ready = use_signal(|| detect_rife_environment().is_some());
+    let mut rife_model = use_signal(|| RifeModel::General);
+    let mut rife_dl_busy = use_signal(|| false);
+    let mut rife_dl_pct = use_signal(|| 0u8);
+    let mut rife_dl_err = use_signal(|| Option::<String>::None);
+    let rife_dl_cancel = use_hook(|| Arc::new(AtomicBool::new(false)));
+    let rife_dl_cancel_close = Arc::clone(&rife_dl_cancel);
 
     rsx! {
         div {
@@ -1147,6 +1186,7 @@ pub fn PlayerShellView() -> Element {
                     cancel_label: strings(is_en).cancel.to_string(),
                     tone: Tone::Warning,
                     on_cancel: move |_| {
+                        rife_dl_cancel_close.store(true, Ordering::Release);
                         show_rife_warn.set(false);
                         if let Some(ref eng) = eng_rife_cancel {
                             eng.video_stage.set_visible(true);
@@ -1157,13 +1197,75 @@ pub fn PlayerShellView() -> Element {
                         if let Some(ref eng) = eng_rife_ok {
                             eng.video_stage.set_visible(true);
                         }
-                        sa_rife_confirm(PlayerAction::ConfirmRifeNcnn);
+                        sa_rife_confirm(PlayerAction::ConfirmRifeNcnn(*rife_model.read()));
                     },
                     p { class: "text-xs", "{txt.rife_warn_body}" }
-                    if !rife_env_ready {
+                    div { class: "row gap-2 wrap",
+                        span { class: "text-xs fw-semibold", "{txt.rife_model_label}" }
+                        div { class: "arc-segmented", role: "group",
+                            button {
+                                class: "btn btn-sm",
+                                "aria-pressed": if *rife_model.read() == RifeModel::General { "true" } else { "false" },
+                                onclick: move |_| rife_model.set(RifeModel::General),
+                                "{txt.rife_model_general}"
+                            }
+                            button {
+                                class: "btn btn-sm",
+                                "aria-pressed": if *rife_model.read() == RifeModel::Anime { "true" } else { "false" },
+                                onclick: move |_| rife_model.set(RifeModel::Anime),
+                                "{txt.rife_model_anime}"
+                            }
+                        }
+                    }
+                    if !*rife_env_ready.read() {
                         StatusBanner {
                             text: txt.rife_warn_missing.to_string(),
                             tone: Tone::Warning,
+                        }
+                        div { class: "row gap-2 wrap",
+                            button {
+                                class: "btn btn-sm btn-primary",
+                                disabled: *rife_dl_busy.read(),
+                                onclick: move |_| {
+                                    let cancel_dl = Arc::clone(&rife_dl_cancel);
+                                    cancel_dl.store(false, Ordering::Release);
+                                    let pct_arc = Arc::new(AtomicU8::new(0));
+                                    let pct_poll = Arc::clone(&pct_arc);
+                                    rife_dl_busy.set(true);
+                                    rife_dl_err.set(None);
+                                    rife_dl_pct.set(0);
+                                    spawn(async move {
+                                        let mut handle = tokio::task::spawn_blocking(move || {
+                                            install_rife_runtime(Some(&pct_arc), &cancel_dl)
+                                        });
+                                        let res = loop {
+                                            tokio::select! {
+                                                done = &mut handle => break done,
+                                                _ = tokio::time::sleep(std::time::Duration::from_millis(120)) => {
+                                                    rife_dl_pct.set(pct_poll.load(Ordering::Relaxed));
+                                                }
+                                            }
+                                        };
+                                        match res {
+                                            Ok(Ok(())) => {
+                                                rife_dl_pct.set(100);
+                                                rife_env_ready.set(detect_rife_environment().is_some());
+                                            }
+                                            Ok(Err(e)) => rife_dl_err.set(Some(e)),
+                                            Err(e) => rife_dl_err.set(Some(e.to_string())),
+                                        }
+                                        rife_dl_busy.set(false);
+                                    });
+                                },
+                                if *rife_dl_busy.read() {
+                                    "{txt.rife_installing} ({rife_dl_pct()}%)"
+                                } else {
+                                    "{txt.rife_install_btn}"
+                                }
+                            }
+                        }
+                        if let Some(err) = rife_dl_err.read().as_ref() {
+                            StatusBanner { text: err.clone(), tone: Tone::Danger }
                         }
                     }
                 }
@@ -1181,7 +1283,15 @@ pub fn PlayerShellView() -> Element {
                     onmousedown: move |_| { win_drag_strip.drag(); },
                 }
                 div { class: "top-controls",
-                    if !toast_txt.is_empty() {
+                    if snap.rife_active {
+                        span { class: "player-toast mono", "RIFE {snap.rife_progress}%" }
+                        button {
+                            class: "theme-toggle-btn",
+                            title: txt.rife_cancel_btn,
+                            onclick: move |_| sa_rife_cancel(PlayerAction::CancelRife),
+                            "\u{E711}"
+                        }
+                    } else if !toast_txt.is_empty() {
                         span { class: "player-toast mono", "{toast_txt}" }
                     }
                     button {
@@ -1417,5 +1527,21 @@ fn kill_child(slot: &mut Option<Child>) {
     if let Some(mut child) = slot.take() {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regresión (`UI-28`): los límites de sincronización A/V deben evitar ráfagas de velocidad y desfase.
+    #[test]
+    fn av_sync_opciones_seguras() {
+        let max_change: f64 = MPV_VIDEO_SYNC_MAX_CHANGE.parse().expect("numérico");
+        let autosync: u32 = MPV_AUTOSYNC.parse().expect("numérico");
+        let threshold: f64 = MPV_INTERPOLATION_THRESHOLD.parse().expect("numérico");
+        assert!(max_change <= 1.0);
+        assert!(autosync >= 30);
+        assert!(threshold > 0.0);
     }
 }

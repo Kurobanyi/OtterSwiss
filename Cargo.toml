@@ -1,6 +1,6 @@
 [package]
 name = "otter_swiss"
-version = "7.2.1"
+version = "7.2.3"
 edition = "2024"
 rust-version = "1.93"
 description = "OtterSwiss — Suite portable de optimización y utilidades nativas para Windows"
@@ -95,6 +95,7 @@ features = [
     "Win32_System_UpdateAgent",
     "Win32_System_Variant",
     "Win32_System_Wmi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]

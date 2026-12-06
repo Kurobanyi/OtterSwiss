@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 
 use crate::core::monitor::{
     ConnectionSnapshot, NetworkProtocol, ProcessCpuCache, ProcessSnapshot, TcpState,
-    collect_processes_snapshot, list_network_connections, terminate_process_safe,
+    collect_processes_snapshot, firewall, list_network_connections, terminate_process_safe,
 };
 use crate::ui::components::{ConfirmDialog, EmptyState, StatusBanner, Tone};
 use crate::ui::i18n::{Lang, Msg, strings};
@@ -19,7 +19,29 @@ const MAX_HISTORY: usize = 30;
 struct MonitorSample {
     total_cpu: f32,
     total_ram_bytes: u64,
-    per_pid: HashMap<u32, (f32, u64)>,
+    total_disk_bytes_sec: u64,
+    per_pid: HashMap<u32, (f32, u64, u64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SortKey {
+    Cpu,
+    Ram,
+    Disk,
+    Name,
+}
+
+fn sort_processes(list: &mut [ProcessSnapshot], key: SortKey) {
+    match key {
+        SortKey::Cpu => list.sort_by(|a, b| b.cpu_percent.total_cmp(&a.cpu_percent)),
+        SortKey::Ram => {
+            list.sort_by_key(|a| std::cmp::Reverse(a.memory_working_set_bytes));
+        }
+        SortKey::Disk => {
+            list.sort_by_key(|a| std::cmp::Reverse(a.disk_io_rate_bytes_sec));
+        }
+        SortKey::Name => list.sort_by_key(|p| p.name.to_ascii_lowercase()),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,15 +131,25 @@ fn trigger_monitor_loop(mut sig: MonitorViewSignals, cancel_flag: Arc<AtomicBool
             if let Ok((procs, conns)) = procs {
                 let mut total_cpu = 0.0f32;
                 let mut total_ram_bytes = 0u64;
+                let mut total_disk = 0u64;
                 let mut per_pid = HashMap::with_capacity(procs.len());
                 for p in &procs {
                     total_cpu += p.cpu_percent;
                     total_ram_bytes = total_ram_bytes.saturating_add(p.memory_working_set_bytes);
-                    per_pid.insert(p.pid, (p.cpu_percent, p.memory_working_set_bytes));
+                    total_disk = total_disk.saturating_add(p.disk_io_rate_bytes_sec);
+                    per_pid.insert(
+                        p.pid,
+                        (
+                            p.cpu_percent,
+                            p.memory_working_set_bytes,
+                            p.disk_io_rate_bytes_sec,
+                        ),
+                    );
                 }
                 let sample = MonitorSample {
                     total_cpu: total_cpu.clamp(0.0, 100.0),
                     total_ram_bytes,
+                    total_disk_bytes_sec: total_disk,
                     per_pid,
                 };
                 sig.history.with_mut(|hist| {
@@ -171,6 +203,7 @@ pub fn MonitorView() -> Element {
     let mut active_subtab = use_signal(|| ActiveSubTab::Processes);
     let mut conn_filter = use_signal(|| ConnectionFilter::All);
     let mut search_query = use_signal(String::new);
+    let mut sort_key = use_signal(|| SortKey::Cpu);
 
     let is_active = use_signal(|| true);
     let status_msg = use_signal(|| None::<(Msg, Tone)>);
@@ -204,7 +237,7 @@ pub fn MonitorView() -> Element {
         .and_then(|pid| procs_list.iter().find(|p| p.pid == pid))
         .cloned();
 
-    let filtered_procs: Vec<ProcessSnapshot> = procs_list
+    let mut filtered_procs: Vec<ProcessSnapshot> = procs_list
         .into_iter()
         .filter(|p| {
             if q.is_empty() {
@@ -217,6 +250,7 @@ pub fn MonitorView() -> Element {
                     .is_some_and(|ex| ex.to_string_lossy().to_ascii_lowercase().contains(&q))
         })
         .collect();
+    sort_processes(&mut filtered_procs, sort_key());
 
     let filtered_conns: Vec<ConnectionSnapshot> = conns_list
         .into_iter()
@@ -285,9 +319,12 @@ pub fn MonitorView() -> Element {
             if active_subtab() == ActiveSubTab::Processes {
                 MonitorCharts {
                     history: hist_list,
-                    selected_proc: selected_proc,
+                    selected_proc: selected_proc.clone(),
                     txt: txt,
                     on_clear_selection: move |_| selected_pid.set(None),
+                }
+                if let Some(p) = selected_proc {
+                    FirewallBar { key: "{p.pid}", proc: p, txt: txt }
                 }
             }
 
@@ -316,6 +353,28 @@ pub fn MonitorView() -> Element {
                         "aria-label": txt.search_placeholder,
                         value: "{search_query()}",
                         oninput: move |ev| search_query.set(ev.value()),
+                    }
+                }
+
+                if active_subtab() == ActiveSubTab::Processes {
+                    div { class: "tl-toolbar wrap",
+                        span { class: "text-xs text-muted", "{txt.sort_by}" }
+                        div { class: "arc-segmented", role: "group", "aria-label": "{txt.sort_by}",
+                            for (key, label) in [
+                                (SortKey::Cpu, txt.th_cpu),
+                                (SortKey::Ram, txt.th_ram),
+                                (SortKey::Disk, txt.th_disk),
+                                (SortKey::Name, txt.th_name),
+                            ] {
+                                button {
+                                    key: "{label}",
+                                    class: "btn btn-sm",
+                                    "aria-pressed": if sort_key() == key { "true" } else { "false" },
+                                    onclick: move |_| sort_key.set(key),
+                                    "{label}"
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -476,6 +535,103 @@ fn build_series_points(
 }
 
 #[component]
+fn FirewallBar(
+    proc: ProcessSnapshot,
+    txt: &'static crate::ui::i18n::monitor::MonitorStrings,
+) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let mut blocked = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let mut status = use_signal(|| Option::<(Msg, Tone)>::None);
+
+    let exe = proc.exe_path.clone();
+    let exe_for_probe = exe.clone();
+    use_future(move || {
+        let exe = exe_for_probe.clone();
+        async move {
+            if let Some(path) = exe
+                && let Ok(state) =
+                    tokio::task::spawn_blocking(move || firewall::is_blocked(&path)).await
+            {
+                blocked.set(state);
+            }
+        }
+    });
+
+    let Some(exe_path) = exe else {
+        return rsx! { p { class: "text-xs text-muted", "{txt.fw_no_path}" } };
+    };
+
+    let pid = proc.pid;
+    let name = proc.name.clone();
+    let can_block = !proc.is_critical;
+    let toggle = move |_| {
+        let target_blocked = !*blocked.read();
+        let path = exe_path.clone();
+        let name = name.clone();
+        busy.set(true);
+        status.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(move || {
+                if target_blocked {
+                    firewall::block_executable(pid, &name, &path)
+                } else {
+                    firewall::unblock_executable(&path)
+                }
+            })
+            .await;
+            match res {
+                Ok(Ok(())) => {
+                    blocked.set(target_blocked);
+                    status.set(Some((
+                        Msg::new(move |en| {
+                            let t = &strings(en).monitor;
+                            if target_blocked {
+                                t.fw_blocked_ok
+                            } else {
+                                t.fw_unblocked_ok
+                            }
+                            .to_string()
+                        }),
+                        Tone::Success,
+                    )));
+                }
+                Ok(Err(e)) => status.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            busy.set(false);
+        });
+    };
+
+    rsx! {
+        div { class: "mon-proc-pill",
+            div { class: "row",
+                if *blocked.read() {
+                    span { class: "badge badge-warning", "{txt.fw_blocked_badge}" }
+                }
+                span { class: "mono text-xs text-muted", "{exe_path_display(&proc)}" }
+            }
+            button {
+                class: if *blocked.read() { "btn btn-sm" } else { "btn btn-sm btn-danger" },
+                disabled: *busy.read() || !can_block,
+                onclick: toggle,
+                if *blocked.read() { "{txt.fw_unblock}" } else { "{txt.fw_block}" }
+            }
+        }
+        if let Some((msg, tone)) = status.read().clone() {
+            StatusBanner { tone: tone, text: msg.text(en) }
+        }
+    }
+}
+
+fn exe_path_display(proc: &ProcessSnapshot) -> String {
+    proc.exe_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[component]
 fn MonitorCharts(
     history: Vec<MonitorSample>,
     selected_proc: Option<ProcessSnapshot>,
@@ -499,6 +655,17 @@ fn MonitorCharts(
     let (cpu_line, cpu_area, cpu_last) = build_series_points(&cpu_totals, 100.0, W, H);
     let (ram_line, ram_area, ram_last) = build_series_points(&ram_totals_mb, max_ram_mb, W, H);
 
+    let disk_totals_mb: Vec<f32> = history
+        .iter()
+        .map(|s| s.total_disk_bytes_sec as f32 / (1024.0 * 1024.0))
+        .collect();
+    let max_disk_mb = disk_totals_mb.iter().copied().fold(1.0f32, f32::max);
+    let (disk_line, disk_area, disk_last) = build_series_points(&disk_totals_mb, max_disk_mb, W, H);
+    let cur_disk_txt = format!(
+        "{}/s",
+        fmt_size(history.last().map_or(0, |s| s.total_disk_bytes_sec))
+    );
+
     let sel_pid = selected_proc.as_ref().map(|p| p.pid);
     let sel_cpu_vals: Vec<f32> = sel_pid
         .map(|pid| {
@@ -507,7 +674,7 @@ fn MonitorCharts(
                 .map(|s| {
                     s.per_pid
                         .get(&pid)
-                        .map_or(0.0, |(c, _)| c.clamp(0.0, 100.0))
+                        .map_or(0.0, |(c, _, _)| c.clamp(0.0, 100.0))
                 })
                 .collect()
         })
@@ -519,7 +686,7 @@ fn MonitorCharts(
                 .map(|s| {
                     s.per_pid
                         .get(&pid)
-                        .map_or(0.0, |(_, r)| *r as f32 / (1024.0 * 1024.0))
+                        .map_or(0.0, |(_, r, _)| *r as f32 / (1024.0 * 1024.0))
                 })
                 .collect()
         })
@@ -529,6 +696,20 @@ fn MonitorCharts(
         build_series_points(&sel_cpu_vals, 100.0, W, H);
     let (sel_ram_line, sel_ram_area, sel_ram_last) =
         build_series_points(&sel_ram_vals, max_ram_mb, W, H);
+    let sel_disk_vals: Vec<f32> = sel_pid
+        .map(|pid| {
+            history
+                .iter()
+                .map(|s| {
+                    s.per_pid
+                        .get(&pid)
+                        .map_or(0.0, |(_, _, d)| *d as f32 / (1024.0 * 1024.0))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (sel_disk_line, sel_disk_area, sel_disk_last) =
+        build_series_points(&sel_disk_vals, max_disk_mb, W, H);
 
     let cur_total_cpu = history.last().map_or(0.0, |s| s.total_cpu);
     let cur_total_ram = history.last().map_or(0, |s| s.total_ram_bytes);
@@ -647,6 +828,48 @@ fn MonitorCharts(
                             span {
                                 span { class: "mon-dot-swatch mon-dot-swatch-proc" }
                                 "{p.name}: {fmt_size(proc_ram_bytes)} ({proc_ram_share_w:.1}%)"
+                            }
+                        }
+                    }
+                }
+
+                // Gráfica de disco (E/S)
+                div { class: "mon-chart-card",
+                    div { class: "mon-chart-head",
+                        span { class: "fw-semibold", "{txt.chart_disk_title}" }
+                        span { class: "mono fw-semibold", "{cur_disk_txt}" }
+                    }
+                    svg {
+                        class: "mon-chart-svg",
+                        view_box: "0 0 320 96",
+                        preserve_aspect_ratio: "none",
+                        line { class: "mon-grid-line", x1: "0", y1: "24", x2: "320", y2: "24" }
+                        line { class: "mon-grid-line", x1: "0", y1: "48", x2: "320", y2: "48" }
+                        line { class: "mon-grid-line", x1: "0", y1: "72", x2: "320", y2: "72" }
+                        if !disk_area.is_empty() {
+                            polygon { class: "mon-area-total", points: "{disk_area}" }
+                            polyline { class: "mon-line-total", points: "{disk_line}" }
+                        }
+                        if !sel_disk_area.is_empty() {
+                            polygon { class: "mon-area-proc", points: "{sel_disk_area}" }
+                            polyline { class: "mon-line-proc", points: "{sel_disk_line}" }
+                        }
+                        if let Some((lx, ly)) = disk_last {
+                            circle { class: "mon-dot-total", cx: "{lx:.1}", cy: "{ly:.1}", r: "3.2" }
+                        }
+                        if let Some((sx, sy)) = sel_disk_last {
+                            circle { class: "mon-dot-proc", cx: "{sx:.1}", cy: "{sy:.1}", r: "3.8" }
+                        }
+                    }
+                    div { class: "mon-legend-row",
+                        span {
+                            span { class: "mon-dot-swatch" }
+                            "{txt.chart_total_label}: {cur_disk_txt}"
+                        }
+                        if let Some(ref p) = selected_proc {
+                            span {
+                                span { class: "mon-dot-swatch mon-dot-swatch-proc" }
+                                "{p.name}: {fmt_size(p.disk_io_rate_bytes_sec)}/s"
                             }
                         }
                     }

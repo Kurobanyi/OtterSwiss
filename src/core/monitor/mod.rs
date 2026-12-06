@@ -4,6 +4,7 @@
 //! procesos críticos de Windows y tabla extendida de sockets TCP/UDP con identificación de procesos dueños.
 
 pub mod connections;
+pub mod firewall;
 pub mod processes;
 pub mod protect;
 

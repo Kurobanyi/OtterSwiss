@@ -6,11 +6,45 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+
 use crate::core::audio::playlist::TrackItem;
 use crate::core::player::ipc::load_eq_profile;
 use crate::core::player::mpv_ffi::{MpvEvent, MpvHandle, MpvLibrary};
 
 const EQ_FREQS: [u32; 10] = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+/// Consulta por flanco de subida las teclas multimedia globales (`Next`, `Prev`, `Stop`, `Play/Pause`).
+#[must_use]
+pub fn poll_global_media_keys(prev_mask: u8) -> (u8, bool, bool, bool, bool) {
+    const VK_MEDIA_NEXT: i32 = 0xB0;
+    const VK_MEDIA_PREV: i32 = 0xB1;
+    const VK_MEDIA_STOP: i32 = 0xB2;
+    const VK_MEDIA_PLAY_PAUSE: i32 = 0xB3;
+
+    let keys = [
+        VK_MEDIA_NEXT,
+        VK_MEDIA_PREV,
+        VK_MEDIA_STOP,
+        VK_MEDIA_PLAY_PAUSE,
+    ];
+    let mut mask = 0u8;
+    for (bit, vk) in keys.into_iter().enumerate() {
+        // SAFETY: `GetAsyncKeyState` solo consulta el estado global de una tecla virtual sin punteros.
+        let down = unsafe { GetAsyncKeyState(vk) } < 0;
+        if down {
+            mask |= 1 << bit;
+        }
+    }
+    let rising = mask & !prev_mask;
+    (
+        mask,
+        (rising & 1) != 0,
+        (rising & 2) != 0,
+        (rising & 4) != 0,
+        (rising & 8) != 0,
+    )
+}
 
 #[derive(Debug, Clone)]
 pub struct AudioSnapshot {

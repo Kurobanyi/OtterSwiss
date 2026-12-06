@@ -23,6 +23,15 @@ use crate::core::progress::{StepProgress, report_step};
 
 pub const WEEKLY_CLEANUP_TASK_NAME: &str = r"\OtterSwiss\WeeklySafeCleanup";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Cachés de shaders de DirectX y de los drivers de GPU: se regeneran solas al abrir juegos y apps (CLN-08).
+const SHADER_CACHE_DIRS: [(&str, &str); 6] = [
+    ("Caché de shaders de DirectX", "D3DSCache"),
+    ("Caché de shaders NVIDIA (DX)", r"NVIDIA\DXCache"),
+    ("Caché de shaders NVIDIA (GL)", r"NVIDIA\GLCache"),
+    ("Caché de shaders AMD (DX)", r"AMD\DxCache"),
+    ("Caché de shaders AMD (DXC)", r"AMD\DxcCache"),
+    ("Caché de shaders AMD (Vulkan)", r"AMD\VkCache"),
+];
 
 #[derive(Debug, Clone, Default)]
 pub struct CategoryCleanResult {
@@ -278,6 +287,14 @@ pub fn run_full_cleanup_with_progress(
     if let Some(inet_cache) = known_folder(&FOLDERID_InternetCache) {
         targets.push(("Caché de Internet", inet_cache, 3));
     }
+    if let Some(local_app_data) = known_folder(&FOLDERID_LocalAppData) {
+        for (name, rel) in SHADER_CACHE_DIRS {
+            let dir = local_app_data.join(rel);
+            if dir.is_dir() {
+                targets.push((name, dir, 3));
+            }
+        }
+    }
 
     let total_steps = targets.len() + usize::from(clean_recycle);
     let update_step = |step: usize, label: &str| report_step(progress, step, total_steps, label);
@@ -316,6 +333,48 @@ pub fn run_full_cleanup_with_progress(
     }
 
     results
+}
+
+/// Limpieza de componentes de Windows (`DISM /Online /Cleanup-Image /StartComponentCleanup`): quita versiones
+/// reemplazadas del almacén WinSxS. No usa `/ResetBase`, así que las actualizaciones instaladas se pueden
+/// seguir desinstalando (CLN-09).
+pub fn run_component_cleanup(cancel: &AtomicBool) -> CoreResult<()> {
+    elevation::require_elevated("Limpiar componentes de Windows (DISM)")?;
+    let dism = system32_dir()
+        .ok_or_else(|| CoreError::system_tool_msg("No se pudo localizar System32"))?
+        .join("Dism.exe");
+    let mut child = Command::new(dism)
+        .args([
+            "/Online",
+            "/Cleanup-Image",
+            "/StartComponentCleanup",
+            "/Quiet",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| CoreError::system_tool_msg(format!("No se pudo ejecutar DISM: {e}")))?;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CoreError::Cancelled);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(CoreError::system_tool_msg(format!(
+                    "DISM terminó con código {}",
+                    status.code().unwrap_or(-1)
+                )));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(500)),
+            Err(e) => {
+                return Err(CoreError::system_tool_msg(format!(
+                    "No se pudo esperar a DISM: {e}"
+                )));
+            }
+        }
+    }
 }
 
 /// Indica si la tarea programada semanal de limpieza segura (> 24 h, sin Papelera) existe.

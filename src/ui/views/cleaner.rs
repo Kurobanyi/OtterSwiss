@@ -28,6 +28,8 @@ pub fn CleanerView() -> Element {
     let mut weekly_scheduled = use_signal(cleaner::is_weekly_cleanup_scheduled);
     let mut schedule_busy = use_signal(|| false);
     let mut schedule_error = use_signal(|| Option::<Msg>::None);
+    let mut dism_busy = use_signal(|| false);
+    let mut dism_status = use_signal(|| Option::<(Msg, Tone)>::None);
 
     let cancel_for_start = Arc::clone(&cancel_flag);
     let mut start_cleanup = move || {
@@ -222,6 +224,44 @@ pub fn CleanerView() -> Element {
                 }
                 if let Some(err) = schedule_error.read().clone() {
                     StatusBanner { text: err.text(en), tone: Tone::Danger }
+                }
+                div { class: "item-row row-between gap-3",
+                    div { class: "row gap-3 grow",
+                        span { class: "fluent-icon cln-icon", "aria-hidden": "true", "\u{E770}" }
+                        div { class: "grow stack-1",
+                            span { "{txt.dism_cleanup_title}" }
+                            span { class: "text-xs text-muted", "{txt.dism_cleanup_desc}" }
+                        }
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        disabled: *is_cleaning.read() || *dism_busy.read(),
+                        onclick: move |_| {
+                            let cancel_dism = Arc::clone(&cancel_flag);
+                            cancel_dism.store(false, Ordering::Release);
+                            dism_busy.set(true);
+                            dism_status.set(None);
+                            spawn(async move {
+                                let res = tokio::task::spawn_blocking(move || {
+                                    cleaner::run_component_cleanup(&cancel_dism)
+                                })
+                                .await;
+                                match res {
+                                    Ok(Ok(())) => dism_status.set(Some((
+                                        Msg::new(|en| strings(en).cleaner.dism_done.to_string()),
+                                        Tone::Success,
+                                    ))),
+                                    Ok(Err(e)) => dism_status.set(Some((Msg::from(e), Tone::Danger))),
+                                    Err(e) => dism_status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+                                }
+                                dism_busy.set(false);
+                            });
+                        },
+                        if *dism_busy.read() { "{txt.dism_running}" } else { "{txt.dism_cleanup_btn}" }
+                    }
+                }
+                if let Some((msg, tone)) = dism_status.read().clone() {
+                    StatusBanner { text: msg.text(en), tone: tone }
                 }
             }
 

@@ -1,10 +1,14 @@
 //! Integración local de `rife-ncnn-vulkan` (interpolación neuronal 2x por GPU Vulkan, 100% offline).
 
 use std::fs;
+use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::Duration;
+
+use crate::core::security::http::{self, Timeouts};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -88,11 +92,39 @@ fn detect_video_encoder(ffmpeg: &Path) -> HwVideoEncoder {
     HwVideoEncoder::Libx264
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RifeModel {
+    #[default]
+    General,
+    Anime,
+}
+
+impl RifeModel {
+    pub const fn dir_name(self) -> &'static str {
+        match self {
+            Self::General => "rife-v4.6",
+            Self::Anime => "rife-anime",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RifeEnvironment {
     pub rife_exe: PathBuf,
     pub model_dir: PathBuf,
     pub ffmpeg_exe: Option<PathBuf>,
+}
+
+/// Resuelve la carpeta del modelo elegido (`rife-v4.6` o `rife-anime`), o usa la detectada por defecto.
+#[must_use]
+pub fn resolve_model_dir(env: &RifeEnvironment, model: RifeModel) -> PathBuf {
+    if let Some(rife_parent) = env.rife_exe.parent() {
+        let candidate = rife_parent.join(model.dir_name());
+        if candidate.is_dir() {
+            return candidate;
+        }
+    }
+    env.model_dir.clone()
 }
 
 /// Busca `rife-ncnn-vulkan.exe`, una carpeta de modelo `rife*` y `ffmpeg.exe` junto al ejecutable.
@@ -149,6 +181,8 @@ pub fn interpolate_video_with_rife(
     input: &Path,
     output: &Path,
     source_fps: f64,
+    model: RifeModel,
+    progress: Option<&AtomicU8>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let ffmpeg = env
@@ -156,6 +190,7 @@ pub fn interpolate_video_with_rife(
         .as_ref()
         .ok_or_else(|| "Falta ffmpeg.exe junto al ejecutable o en el PATH.".to_string())?;
 
+    set_progress(progress, 2);
     let work_dir = std::env::temp_dir().join(format!("otterswiss_rife_{}", std::process::id()));
     let in_frames = work_dir.join("in");
     let out_frames = work_dir.join("out");
@@ -165,21 +200,47 @@ pub fn interpolate_video_with_rife(
     fs::create_dir_all(&out_frames)
         .map_err(|e| format!("No se pudo crear carpeta de salida temporal: {e}"))?;
 
+    let model_dir = resolve_model_dir(env, model);
     let res = run_rife_pipeline(
         env,
+        &model_dir,
         ffmpeg,
         input,
         output,
         &in_frames,
         &out_frames,
         source_fps,
+        progress,
         cancel,
     );
     let _ = fs::remove_dir_all(&work_dir);
     if res.is_err() {
         let _ = fs::remove_file(output);
+    } else {
+        set_progress(progress, 100);
     }
     res
+}
+
+fn set_progress(progress: Option<&AtomicU8>, pct: u8) {
+    if let Some(p) = progress {
+        p.store(pct.min(100), Ordering::Relaxed);
+    }
+}
+
+fn count_jpg_frames(dir: &Path) -> usize {
+    fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| {
+                    e.path()
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+                })
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 #[allow(
@@ -188,12 +249,14 @@ pub fn interpolate_video_with_rife(
 )]
 fn run_rife_pipeline(
     env: &RifeEnvironment,
+    model_dir: &Path,
     ffmpeg: &Path,
     input: &Path,
     output: &Path,
     in_frames: &Path,
     out_frames: &Path,
     source_fps: f64,
+    progress: Option<&AtomicU8>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let parallelism = std::thread::available_parallelism()
@@ -201,6 +264,7 @@ fn run_rife_pipeline(
         .unwrap_or(4);
     let threading = compute_rife_threading(parallelism);
 
+    set_progress(progress, 5);
     let in_pattern = in_frames.join("%08d.jpg");
     let extract = Command::new(ffmpeg)
         .args([
@@ -225,30 +289,51 @@ fn run_rife_pipeline(
         return Err("Interpolación RIFE cancelada.".into());
     }
 
-    let rife = Command::new(&env.rife_exe)
+    let expected_out = (count_jpg_frames(in_frames).saturating_mul(2)).max(1);
+    set_progress(progress, 12);
+
+    let mut rife_child = Command::new(&env.rife_exe)
         .args([
             "-i",
             &in_frames.to_string_lossy(),
             "-o",
             &out_frames.to_string_lossy(),
             "-m",
-            &env.model_dir.to_string_lossy(),
+            &model_dir.to_string_lossy(),
             "-f",
             "%08d.jpg",
             "-j",
             &threading.rife_jobs,
         ])
         .creation_flags(RIFE_PROCESS_FLAGS)
-        .output()
+        .spawn()
         .map_err(|e| format!("Error ejecutando rife-ncnn-vulkan: {e}"))?;
-    if !rife.status.success() {
-        let err = String::from_utf8_lossy(&rife.stderr);
-        return Err(format!("rife-ncnn-vulkan falló: {}", err.trim()));
-    }
-    if cancel.load(Ordering::Acquire) {
-        return Err("Interpolación RIFE cancelada.".into());
+
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            let _ = rife_child.kill();
+            let _ = rife_child.wait();
+            return Err("Interpolación RIFE cancelada.".into());
+        }
+        match rife_child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "rife-ncnn-vulkan falló (código {}).",
+                    status.code().unwrap_or(-1)
+                ));
+            }
+            Ok(None) => {
+                let done = count_jpg_frames(out_frames);
+                let pct = 12 + ((done.saturating_mul(75)) / expected_out).min(75) as u8;
+                set_progress(progress, pct);
+                std::thread::sleep(Duration::from_millis(350));
+            }
+            Err(e) => return Err(format!("Error esperando rife-ncnn-vulkan: {e}")),
+        }
     }
 
+    set_progress(progress, 90);
     let target_fps = (source_fps.clamp(12.0, 120.0) * 2.0).round();
     let fps_str = format!("{target_fps:.0}");
     let out_pattern = out_frames.join("%08d.jpg");
@@ -285,6 +370,194 @@ fn run_rife_pipeline(
         return Err("ffmpeg falló al reensamblar el vídeo interpolado.".into());
     }
     Ok(())
+}
+
+/// Descarga e instala bajo demanda `rife-ncnn-vulkan` y `ffmpeg.exe` en `<exe_dir>\rife\`.
+pub fn install_rife_runtime(
+    progress: Option<&AtomicU8>,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let exe =
+        std::env::current_exe().map_err(|e| format!("Ruta del ejecutable no disponible: {e}"))?;
+    let app_dir = exe
+        .parent()
+        .ok_or_else(|| "Carpeta del ejecutable no disponible".to_string())?;
+    let rife_dir = app_dir.join("rife");
+    fs::create_dir_all(&rife_dir).map_err(|e| format!("No se pudo crear carpeta rife: {e}"))?;
+
+    set_progress(progress, 5);
+    let need_rife = !rife_dir.join("rife-ncnn-vulkan.exe").is_file()
+        && !app_dir.join("rife-ncnn-vulkan.exe").is_file();
+    if need_rife {
+        let url = find_github_asset_url(
+            "https://api.github.com/repos/nihui/rife-ncnn-vulkan/releases/latest",
+            |name| name.ends_with("windows.zip"),
+        )?;
+        let zip_path = std::env::temp_dir().join("otterswiss_rife_dl.zip");
+        download_to_file(&url, &zip_path, progress, 10, 45, cancel)?;
+        extract_rife_zip(&zip_path, &rife_dir)?;
+        let _ = fs::remove_file(&zip_path);
+    }
+
+    if cancel.load(Ordering::Acquire) {
+        return Err("Descarga cancelada.".into());
+    }
+
+    let has_ffmpeg = rife_dir.join("ffmpeg.exe").is_file()
+        || app_dir.join("ffmpeg.exe").is_file()
+        || find_in_path("ffmpeg.exe").is_some();
+    if !has_ffmpeg {
+        let url = find_github_asset_url(
+            "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest",
+            |name| name.ends_with("win64-lgpl.zip"),
+        )?;
+        let zip_path = std::env::temp_dir().join("otterswiss_ffmpeg_dl.zip");
+        download_to_file(&url, &zip_path, progress, 50, 92, cancel)?;
+        extract_ffmpeg_exe(&zip_path, &rife_dir.join("ffmpeg.exe"))?;
+        let _ = fs::remove_file(&zip_path);
+    }
+
+    set_progress(progress, 100);
+    Ok(())
+}
+
+fn find_github_asset_url(api_url: &str, matcher: impl Fn(&str) -> bool) -> Result<String, String> {
+    let resp = http::get_with_agent(
+        api_url,
+        "OtterSwiss-RifeSetup",
+        Timeouts {
+            connect_ms: 15_000,
+            io_ms: 30_000,
+        },
+    )
+    .map_err(|e| format!("Error consultando GitHub: {e}"))?;
+    resp.require_ok()
+        .map_err(|e| format!("Respuesta HTTP inválida: {e}"))?;
+    let body = resp
+        .read_to_end_capped(2 * 1024 * 1024)
+        .map_err(|e| format!("Error leyendo JSON de release: {e}"))?;
+    let json: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| format!("JSON inválido: {e}"))?;
+    let assets = json
+        .get("assets")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "La release no contiene assets".to_string())?;
+    for asset in assets {
+        let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if matcher(name)
+            && let Some(url) = asset.get("browser_download_url").and_then(|v| v.as_str())
+        {
+            return Ok(url.to_string());
+        }
+    }
+    Err("No se encontró el archivo compatible en la última release".into())
+}
+
+fn download_to_file(
+    url: &str,
+    dest: &Path,
+    progress: Option<&AtomicU8>,
+    pct_start: u8,
+    pct_end: u8,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let resp = http::get_with_agent(
+        url,
+        "OtterSwiss-RifeSetup",
+        Timeouts {
+            connect_ms: 15_000,
+            io_ms: 60_000,
+        },
+    )
+    .map_err(|e| format!("Error descargando runtime: {e}"))?;
+    resp.require_ok()
+        .map_err(|e| format!("Descarga fallida: {e}"))?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut file = fs::File::create(dest).map_err(|e| format!("No se pudo crear temporal: {e}"))?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut downloaded = 0u64;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err("Descarga cancelada.".into());
+        }
+        let n = resp
+            .read_chunk(&mut buf)
+            .map_err(|e| format!("Error de lectura en descarga: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n])
+            .map_err(|e| format!("Error escribiendo archivo temporal: {e}"))?;
+        downloaded = downloaded.saturating_add(n as u64);
+        let span = u64::from(pct_end.saturating_sub(pct_start));
+        if let Some(ratio) = downloaded.saturating_mul(span).checked_div(total) {
+            let pct = pct_start + ratio.min(span) as u8;
+            set_progress(progress, pct);
+        }
+    }
+    Ok(())
+}
+
+fn extract_rife_zip(zip_path: &Path, rife_dir: &Path) -> Result<(), String> {
+    let file = fs::File::open(zip_path).map_err(|e| format!("No se pudo abrir ZIP: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Archivo ZIP corrupto: {e}"))?;
+    for i in 0..archive.len() {
+        let mut item = archive
+            .by_index(i)
+            .map_err(|e| format!("Error leyendo entrada ZIP: {e}"))?;
+        if item.is_dir() {
+            continue;
+        }
+        let Some(rel) = item.enclosed_name() else {
+            continue;
+        };
+        let comps: Vec<_> = rel.components().collect();
+        let trimmed = if comps.len() > 1 {
+            comps[1..].iter().collect::<PathBuf>()
+        } else {
+            rel.to_path_buf()
+        };
+        let out_path = rife_dir.join(&trimmed);
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("No se pudo crear carpeta destino: {e}"))?;
+        }
+        let mut out_file = fs::File::create(&out_path)
+            .map_err(|e| format!("No se pudo extraer {}: {e}", trimmed.display()))?;
+        std::io::copy(&mut item, &mut out_file)
+            .map_err(|e| format!("Error copiando {}: {e}", trimmed.display()))?;
+    }
+    Ok(())
+}
+
+fn extract_ffmpeg_exe(zip_path: &Path, dest_exe: &Path) -> Result<(), String> {
+    let file =
+        fs::File::open(zip_path).map_err(|e| format!("No se pudo abrir ZIP de FFmpeg: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("ZIP de FFmpeg corrupto: {e}"))?;
+    for i in 0..archive.len() {
+        let mut item = archive
+            .by_index(i)
+            .map_err(|e| format!("Error leyendo entrada FFmpeg: {e}"))?;
+        if item.is_dir() {
+            continue;
+        }
+        let Some(rel) = item.enclosed_name() else {
+            continue;
+        };
+        if rel
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("ffmpeg.exe"))
+        {
+            let mut out = fs::File::create(dest_exe)
+                .map_err(|e| format!("No se pudo crear ffmpeg.exe: {e}"))?;
+            std::io::copy(&mut item, &mut out)
+                .map_err(|e| format!("Error extrayendo ffmpeg.exe: {e}"))?;
+            return Ok(());
+        }
+    }
+    Err("No se encontró ffmpeg.exe dentro del archivo descargado".into())
 }
 
 fn find_model_dir(base: &Path) -> Option<PathBuf> {

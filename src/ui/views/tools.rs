@@ -8,6 +8,7 @@ use crate::core::context_menu;
 use crate::core::diagnostics::{self, BootCrashDiagnostics};
 use crate::core::error::CoreError;
 use crate::core::hash::{self, FileHashResult, HashCompareOutcome};
+use crate::core::optimize::power_plan::{self, PowerPlanChoice};
 use crate::core::platform::elevation;
 use crate::core::repair::{self, RepairAction, RepairReport};
 use crate::core::store::app_store::{self, AppCategory, CuratedPackage, InstallSource};
@@ -121,6 +122,98 @@ pub fn ToolsView() -> Element {
             DiagnosticsReportCard { any_busy }
             HashCheckerCard {}
             ContextMenuCard { any_busy, local_working }
+            PowerPlanCard { any_busy }
+        }
+    }
+}
+
+#[component]
+fn PowerPlanCard(any_busy: bool) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let mut current = use_signal(power_plan::current_power_plan);
+    let mut has_backup = use_signal(power_plan::has_quick_power_backup);
+    let mut busy = use_signal(|| false);
+    let mut status = use_signal(|| Option::<(Msg, Tone)>::None);
+
+    let mut apply = move |choice: PowerPlanChoice| {
+        busy.set(true);
+        status.set(None);
+        spawn(async move {
+            let res =
+                tokio::task::spawn_blocking(move || power_plan::apply_quick_power_plan(choice))
+                    .await;
+            match res {
+                Ok(Ok(())) => status.set(Some((
+                    Msg::new(|en| strings(en).tools.power_applied.to_string()),
+                    Tone::Success,
+                ))),
+                Ok(Err(e)) => status.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            current.set(power_plan::current_power_plan());
+            has_backup.set(power_plan::has_quick_power_backup());
+            busy.set(false);
+        });
+    };
+    let restore = move |_| {
+        busy.set(true);
+        status.set(None);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(power_plan::restore_quick_power_plan).await;
+            match res {
+                Ok(Ok(())) => status.set(Some((
+                    Msg::new(|en| strings(en).tools.power_restored.to_string()),
+                    Tone::Success,
+                ))),
+                Ok(Err(e)) => status.set(Some((Msg::from(e), Tone::Danger))),
+                Err(e) => status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+            }
+            current.set(power_plan::current_power_plan());
+            has_backup.set(power_plan::has_quick_power_backup());
+            busy.set(false);
+        });
+    };
+
+    let disabled = any_busy || *busy.read();
+    let plans = [
+        (PowerPlanChoice::Balanced, txt.power_balanced),
+        (PowerPlanChoice::HighPerformance, txt.power_high),
+        (PowerPlanChoice::UltimatePerformance, txt.power_ultimate),
+    ];
+
+    rsx! {
+        ToolsGroup { title: txt.power_title.to_string(), note: Some(txt.power_desc.to_string()),
+            div { class: "tl-panel",
+                div { class: "tl-row",
+                    div { class: "tl-row-main",
+                        span { class: "tl-icon fluent-icon", "aria-hidden": "true", "\u{E945}" }
+                        div { class: "arc-segmented", role: "group", "aria-label": "{txt.power_title}",
+                            for (choice, label) in plans {
+                                button {
+                                    key: "{label}",
+                                    class: "btn btn-sm",
+                                    disabled: disabled,
+                                    "aria-pressed": if *current.read() == Some(choice) { "true" } else { "false" },
+                                    onclick: move |_| apply(choice),
+                                    "{label}"
+                                }
+                            }
+                        }
+                    }
+                    div { class: "tl-status",
+                        button {
+                            class: "btn btn-sm",
+                            disabled: disabled || !*has_backup.read(),
+                            onclick: restore,
+                            "{txt.power_restore}"
+                        }
+                    }
+                }
+            }
+            if let Some((msg, tone)) = status.read().clone() {
+                StatusBanner { text: msg.text(en), tone: tone }
+            }
         }
     }
 }

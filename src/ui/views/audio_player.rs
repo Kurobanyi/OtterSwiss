@@ -9,7 +9,9 @@ use dioxus::prelude::*;
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::audio::engine::{AudioAction, AudioSnapshot, spawn_audio_engine};
+use crate::core::audio::engine::{
+    AudioAction, AudioSnapshot, poll_global_media_keys, spawn_audio_engine,
+};
 use crate::core::audio::playlist::{load_playlist_cache, save_playlist_cache};
 use crate::ui::document::sync_document_attrs;
 use crate::ui::i18n::{Lang, strings};
@@ -176,6 +178,7 @@ pub fn AudioPlayerView() -> Element {
     let mut skin = use_signal(RetroSkin::load);
     let mut viz_mode = use_signal(RetroVizMode::load);
     let mut viz_phase = use_signal(|| 0.0f32);
+    let mut always_on_top = use_signal(|| false);
 
     let bridge = use_hook(|| {
         let snap_ref = Arc::clone(&snap_arc);
@@ -209,8 +212,42 @@ pub fn AudioPlayerView() -> Element {
         let desktop_poll = desktop_poll.clone();
         let bridge_poll = bridge_poll.clone();
         async move {
+            let mut prev_media_mask = 0u8;
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                let (mask, next_hit, prev_hit, stop_hit, play_hit) =
+                    poll_global_media_keys(prev_media_mask);
+                prev_media_mask = mask;
+                if let Some(ref b) = bridge_poll {
+                    if play_hit {
+                        let _ = b.action_tx.send(AudioAction::TogglePause);
+                    }
+                    if stop_hit {
+                        let _ = b.action_tx.send(AudioAction::Stop);
+                    }
+                    if next_hit {
+                        let next_opt = pl_poll.read().next_index();
+                        if let Some(idx) = next_opt {
+                            pl_poll.write().current_idx = Some(idx);
+                            if let Some(p) = pl_poll.read().tracks.get(idx).map(|t| t.path.clone())
+                            {
+                                let _ = b.action_tx.send(AudioAction::PlayTrack(p));
+                            }
+                            save_playlist_cache(&pl_poll.peek());
+                        }
+                    }
+                    if prev_hit {
+                        let prev_opt = pl_poll.read().prev_index();
+                        if let Some(idx) = prev_opt {
+                            pl_poll.write().current_idx = Some(idx);
+                            if let Some(p) = pl_poll.read().tracks.get(idx).map(|t| t.path.clone())
+                            {
+                                let _ = b.action_tx.send(AudioAction::PlayTrack(p));
+                            }
+                            save_playlist_cache(&pl_poll.peek());
+                        }
+                    }
+                }
                 let latest = snap_poll.lock().ok().map(|g| g.clone());
                 if let Some(s) = latest {
                     if s.should_close {
@@ -262,7 +299,8 @@ pub fn AudioPlayerView() -> Element {
         "--- KBPS".to_string()
     };
 
-    let (win_drag, win_min, win_close, win_eq, win_pl) = (
+    let (win_drag, win_min, win_close, win_eq, win_pl, win_pin) = (
+        desktop.clone(),
         desktop.clone(),
         desktop.clone(),
         desktop.clone(),
@@ -304,6 +342,17 @@ pub fn AudioPlayerView() -> Element {
                     span { class: "retro-brand-text", "OTTERSWISS AUDIO" }
                 }
                 div { class: "row",
+                    button {
+                        class: "retro-btn",
+                        title: "Always on Top",
+                        "data-active": if *always_on_top.read() { "true" } else { "false" },
+                        onclick: move |_| {
+                            let next = !*always_on_top.peek();
+                            always_on_top.set(next);
+                            win_pin.set_always_on_top(next);
+                        },
+                        "PIN"
+                    }
                     button {
                         class: "retro-btn",
                         title: "Skin",

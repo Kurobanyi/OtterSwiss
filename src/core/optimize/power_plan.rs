@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::ptr;
 use windows::Win32::Foundation::WIN32_ERROR;
 use windows::Win32::System::Power::{
@@ -8,8 +9,121 @@ use windows::core::GUID;
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::optimize::backup::PowerSnapshot;
+use crate::core::platform::elevation;
 use crate::core::platform::guid::{format_guid, parse_guid_strict};
+use crate::core::platform::json_file::{read_backup, write_backup};
 use crate::core::platform::memory::LocalMem;
+use crate::core::security::data_dir::ensure_admin_only_data_dir;
+
+const QUICK_POWER_BACKUP_FILE: &str = "quick_power_backup.json";
+const MAX_QUICK_POWER_BACKUP_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PowerPlanChoice {
+    Balanced,
+    HighPerformance,
+    UltimatePerformance,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct QuickPowerBackup {
+    snapshot: PowerSnapshot,
+    choice: PowerPlanChoice,
+}
+
+/// Plan rápido activo actualmente según el GUID de Windows o el respaldo guardado.
+#[must_use]
+pub fn current_power_plan() -> Option<PowerPlanChoice> {
+    let guid = get_active_scheme_guid().ok()?;
+    let active = format_guid(&guid);
+    if active.eq_ignore_ascii_case(GUID_BALANCED) {
+        return Some(PowerPlanChoice::Balanced);
+    }
+    if active.eq_ignore_ascii_case(GUID_HIGH_PERFORMANCE) {
+        return Some(PowerPlanChoice::HighPerformance);
+    }
+    if active.eq_ignore_ascii_case(GUID_ULTIMATE_PERFORMANCE) {
+        return Some(PowerPlanChoice::UltimatePerformance);
+    }
+    if let Ok(Some(saved)) = load_quick_backup()
+        && active.eq_ignore_ascii_case(&saved.snapshot.active_after_apply_guid)
+    {
+        return Some(saved.choice);
+    }
+    None
+}
+
+#[must_use]
+pub fn has_quick_power_backup() -> bool {
+    load_quick_backup().ok().flatten().is_some()
+}
+
+/// Activa un plan de energía estándar (o duplica Máximo Rendimiento si está oculto), guardando respaldo previo.
+pub fn apply_quick_power_plan(choice: PowerPlanChoice) -> CoreResult<()> {
+    elevation::require_elevated("Cambiar el plan de energía de Windows")?;
+    let target_guid = match choice {
+        PowerPlanChoice::Balanced => GUID_BALANCED,
+        PowerPlanChoice::HighPerformance => GUID_HIGH_PERFORMANCE,
+        PowerPlanChoice::UltimatePerformance => GUID_ULTIMATE_PERFORMANCE,
+    };
+
+    let existing_backup = load_quick_backup()?;
+    let known_created: Vec<String> = existing_backup
+        .as_ref()
+        .and_then(|b| b.snapshot.created_scheme_guid.clone())
+        .into_iter()
+        .collect();
+
+    let report =
+        capture_and_prepare_power_scheme(target_guid, Some(GUID_HIGH_PERFORMANCE), &known_created)?;
+
+    let previous_guid = existing_backup
+        .as_ref()
+        .map(|b| b.snapshot.previous_scheme_guid.clone())
+        .unwrap_or_else(|| report.snapshot.previous_scheme_guid.clone());
+
+    let snapshot = PowerSnapshot {
+        previous_scheme_guid: previous_guid,
+        created_scheme_guid: report.snapshot.created_scheme_guid.clone(),
+        active_after_apply_guid: report.snapshot.active_after_apply_guid,
+    };
+
+    let backup = QuickPowerBackup {
+        snapshot: snapshot.clone(),
+        choice,
+    };
+    let path = ensure_admin_only_data_dir()?.join(QUICK_POWER_BACKUP_FILE);
+    write_backup(&path, &backup)?;
+
+    if let Err(err) = activate_prepared_power_scheme(&snapshot) {
+        if let Some(created) = snapshot.created_scheme_guid.as_deref() {
+            discard_unused_scheme(created);
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Revierte el plan de energía rápido al plan original guardado antes de cambiarlo.
+pub fn restore_quick_power_plan() -> CoreResult<()> {
+    elevation::require_elevated("Restaurar el plan de energía previo")?;
+    let Some(saved) = load_quick_backup()? else {
+        return Ok(());
+    };
+    let _ = restore_power_snapshot(&saved.snapshot, true)?;
+    let path = ensure_admin_only_data_dir()?.join(QUICK_POWER_BACKUP_FILE);
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+fn load_quick_backup() -> CoreResult<Option<QuickPowerBackup>> {
+    let path = ensure_admin_only_data_dir()?.join(QUICK_POWER_BACKUP_FILE);
+    read_backup(
+        &path,
+        MAX_QUICK_POWER_BACKUP_BYTES,
+        "no se puede restaurar el plan de energía previo con él",
+    )
+}
 
 /// GUIDs integrados estándar de Windows.
 pub const GUID_BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";

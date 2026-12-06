@@ -603,6 +603,12 @@ fn english(es: &str) -> Option<&'static str> {
         "Temporales de Windows" => "Windows temporary files",
         "Descargas de Windows Update" => "Windows Update downloads",
         "Caché de Internet" => "Internet cache",
+        "Caché de shaders de DirectX" => "DirectX shader cache",
+        "Caché de shaders NVIDIA (DX)" => "NVIDIA shader cache (DX)",
+        "Caché de shaders NVIDIA (GL)" => "NVIDIA shader cache (GL)",
+        "Caché de shaders AMD (DX)" => "AMD shader cache (DX)",
+        "Caché de shaders AMD (DXC)" => "AMD shader cache (DXC)",
+        "Caché de shaders AMD (Vulkan)" => "AMD shader cache (Vulkan)",
         "Papelera de reciclaje" => "Recycle Bin",
         "Limpieza completada" => "Cleanup complete",
         // Restos de una desinstalación.

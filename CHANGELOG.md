@@ -1,5 +1,26 @@
 # Changelog — OtterSwiss
 
+## [7.2.3] — 2026-12-06
+
+### Novedades y mejoras
+- **Limpieza profunda en `Limpiador` (`src/core/cleaner.rs`, `src/ui/views/cleaner.rs`):**
+  - Añadidas cachés de shaders (`DirectX`, `NVIDIA DX/GL`, `AMD DX/DXC/Vulkan`) y limpieza cancelable de componentes `WinSxS` mediante `DISM /StartComponentCleanup`.
+- **Planes de energía con respaldo (`src/core/optimize/power_plan.rs`, `src/ui/views/tools.rs`):**
+  - Selector rápido en **Herramientas** para alternar entre *Equilibrado*, *Alto rendimiento* y *Máximo rendimiento*, guardando el plan previo para restaurarlo.
+- **Firewall y disco en `Monitor` (`src/core/monitor/firewall.rs`, `src/ui/views/monitor.rs`):**
+  - Bloqueo y desbloqueo de red por ejecutable desde el proceso seleccionado (`OtterSwiss-Block-…`), tercera gráfica en vivo de actividad de disco (`E/S`) y ordenamiento por columnas.
+- **RIFE NCNN mejorado (`src/core/player/rife.rs`, `src/ui/views/player_shell.rs`):**
+  - Progreso real por fotogramas con cancelación, selector de modelo (`rife-v4.6` / `rife-anime`) y descarga bajo demanda de `rife-ncnn-vulkan` + `ffmpeg.exe`.
+- **`OtterSwiss Audio` (`src/core/audio/engine.rs`, `src/ui/views/audio_player.rs`):**
+  - Botón `PIN` (*Always on Top*) y soporte global de teclas multimedia físicas (`Play/Pause`, `Stop`, `Next`, `Prev`).
+- **Idiomas (`src/ui/i18n/`):**
+  - Catálogos de `monitor`, `cleaner` y `multimedia` traducidos a los 8 idiomas (`ES`, `EN`, `PT`, `FR`, `DE`, `IT`, `JA`, `ZH`).
+
+### Correcciones
+- **Sincronización A/V en `OtterSwiss Player` (`UI-28`):** eliminado `swapchain-depth=3`, limitado `MPV_VIDEO_SYNC_MAX_CHANGE = "1"`, añadido `MPV_AUTOSYNC = "30"`, fijado `MPV_INTERPOLATION_THRESHOLD = "0.01"` y ajustado `OtterMotion` a `tscale=mitchell` para evitar ráfagas ~2× y desfase de audio, con registro en `docs/BUGS*.md` y test de regresión.
+
+---
+
 ## [7.2.1] — 2026-12-05
 
 ### Correcciones
