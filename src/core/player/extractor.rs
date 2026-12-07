@@ -177,11 +177,11 @@ fn open_symphonia_audio(input: &Path) -> Result<SymphoniaAudio, String> {
 
     let channels = params
         .channels
-        .ok_or("Canales de audio desconocidos")?
+        .ok_or_else(|| "UNSUPPORTED_CODEC".to_string())?
         .count() as u16;
     let sample_rate = params
         .sample_rate
-        .ok_or("Frecuencia de muestreo desconocida")?;
+        .ok_or_else(|| "UNSUPPORTED_CODEC".to_string())?;
 
     Ok(SymphoniaAudio {
         format,

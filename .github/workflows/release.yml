@@ -53,6 +53,13 @@ jobs:
           Copy-Item $dll.FullName "target\release\libmpv-2.dll" -Force
           Copy-Item $dll.FullName "target-store\release\libmpv-2.dll" -Force
 
+      - name: Descargar rife-ncnn-vulkan y ffmpeg.exe (LGPL x64)
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\ensure-rife.ps1 -TargetDir "target\release"
+          New-Item -ItemType Directory -Force -Path "target-store\release\rife" | Out-Null
+          Copy-Item "target\release\rife\*" "target-store\release\rife" -Recurse -Force
+
       - name: Instalar Inno Setup
         shell: pwsh
         run: |
@@ -79,6 +86,7 @@ jobs:
           Copy-Item "target-store\release\otterswiss-player.exe" $stage
           Copy-Item "target-store\release\otterswiss-audio.exe" $stage
           Copy-Item "target-store\release\libmpv-2.dll" $stage
+          Copy-Item "target-store\release\rife" (Join-Path $stage "rife") -Recurse -Force
           Copy-Item "THIRD_PARTY_NOTICES.md" $stage
           Copy-Item "docs\STORE.md" $stage
           $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"

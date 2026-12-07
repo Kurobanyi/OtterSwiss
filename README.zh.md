@@ -4,7 +4,7 @@
   <p><strong>适用于 Windows 10 / 11 (x64) 的便携式系统优化、硬件诊断、系统修复、原生实用工具、3D 查看器及多媒体播放器套件（GPU 视频 + 复古音乐）</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-7.3.0-informational" alt="Version 7.3.0" />
+    <img src="https://img.shields.io/badge/Version-7.3.1-informational" alt="Version 7.3.1" />
     <img src="https://img.shields.io/badge/Rust-1.93%2B-orange?logo=rust" alt="Rust Version" />
     <img src="https://img.shields.io/badge/GUI-Dioxus%200.7-blue" alt="Dioxus 0.7" />
     <img src="https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D6?logo=windows" alt="Platform Windows" />

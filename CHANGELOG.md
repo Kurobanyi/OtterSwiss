@@ -1,5 +1,19 @@
 # Changelog — OtterSwiss
 
+## [7.3.1] — 2026-12-06
+
+### Novedades y mejoras
+- **RIFE y FFmpeg integrados en la release (`.github/workflows/release.yml`, `installer/otterswiss.iss`, `scripts/ensure-rife.ps1`):**
+  - Empaquetado automático de `rife-ncnn-vulkan.exe`, modelos (`rife-v4.6`, `rife-anime`) y `ffmpeg.exe` LGPL x64 dentro de la carpeta `rife\` del instalador y del paquete Store, evitando errores de permisos al intentar descargarlos en tiempo de ejecución.
+- **Fichas de Microsoft Store (`docs/STORE-LISTINGS.md`):**
+  - Añadidas las descripciones, características destacadas, novedades y términos de búsqueda para los 8 idiomas (`es`, `en`, `pt`, `fr`, `de`, `it`, `ja`, `zh`).
+
+### Correcciones
+- **Extractor de audio a FLAC (`src/core/player/extractor.rs`):**
+  - Corregido el error `Canales de audio desconocidos` en archivos `.mp4` donde `symphonia` no expone `channels` o `sample_rate` a nivel de contenedor, activando automáticamente el respaldo PCM con `libmpv-2.dll`.
+
+---
+
 ## [7.3.0] — 2026-12-06
 
 ### Novedades y mejoras
