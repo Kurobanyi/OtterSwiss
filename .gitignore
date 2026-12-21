@@ -21,3 +21,7 @@ staging/
 
 # HE-08: permisos y rutas locales de Claude Code
 .claude/settings.local.json
+
+# Skills locales instaladas con npx skills
+.agents/skills/
+skills-lock.json

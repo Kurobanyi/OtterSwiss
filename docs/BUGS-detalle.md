@@ -1361,3 +1361,10 @@ corrección, buenas prácticas), sin ejecutar las acciones de sistema. Lo que do
 - **Qué pasa**: incluso con `video-sync-max-video-change=1` y `tscale=mitchell`, `video-sync=display-resample` sobre una ventana `WS_CHILD` (`wid`) sigue remuestreando la velocidad de vídeo/audio cuando fluctúa el refresco de DWM o el shader `OtterMotionFg`, generando aceleraciones y desfase progresivo de audio.
 - **Dónde**: `src/ui/views/player_shell.rs` (`PlayerEngine::start`, `set_smooth`, `apply_gpu_tscale`).
 - **Prevención y cierre** (2026-12-06): `OtterMotion` y el arranque del reproductor ahora usan `video-sync=audio` (`MPV_VIDEO_SYNC_DEFAULT = "audio"`) con `interpolation=no` manteniendo el shader `OtterMotionFg`, y los modos `Gpu*` explícitos usan `video-sync=display-vdrop` (que nunca altera la velocidad del audio). Actualizado el test de regresión `av_sync_opciones_seguras`. Verificado con `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test --lib ui::views::player_shell`, `cargo test --test temas` y `cargo build --bin otterswiss-player`.
+
+<a id="ui-30"></a>
+### UI-30 · Extractor FLAC fallaba con «Canales de audio desconocidos» en ciertos `.mp4`
+- **Afecta**: Usuario · **Severidad**: Media · **Origen**: prueba del usuario en v7.3.0 (2026-12-06) · **Evidencia**: confirmado · **Estado**: Resuelto
+- **Qué pasa**: al abrir ciertos `.mp4` con `symphonia`, `params.channels` o `params.sample_rate` pueden venir como `None` a nivel de contenedor antes de decodificar, haciendo que `open_symphonia_audio` devolviera un error fatal en lugar de activar el respaldo PCM con `libmpv-2.dll`.
+- **Dónde**: `src/core/player/extractor.rs` (`open_symphonia_audio`).
+- **Prevención y cierre** (2026-12-06): cuando `channels` o `sample_rate` faltan en `symphonia`, ahora devuelve `"UNSUPPORTED_CODEC"` para que `extract_audio_range` utilice automáticamente `extract_with_mpv_pcm`. Verificado con `cargo fmt`, `cargo clippy --bin otterswiss-player -- -D warnings` y `cargo build --bin otterswiss-player` en v7.3.1.
