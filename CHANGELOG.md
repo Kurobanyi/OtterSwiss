@@ -1,5 +1,22 @@
 # Changelog — OtterSwiss
 
+## [7.3.2] — 2026-12-23
+
+### Seguridad y legal
+- **Versiones fijadas y verificación SHA-256 (`scripts/ensure-libmpv.ps1`, `scripts/ensure-rife.ps1`, `.github/workflows/release.yml`, `src/core/player/rife.rs`):**
+  - Reemplazadas las descargas de `releases/latest` por URLs fijas verificadas con SHA-256 para `libmpv` (`2026-12-23-af4a2cd749`), `FFmpeg` (`n8.1.4-43-gfc652537fd`) y `RIFE` (`20221029`).
+  - Eliminado `find_github_asset_url` en `rife.rs`; los temporales se borran ante error o cancelación y solo se extrae el subconjunto necesario de RIFE (`rife-ncnn-vulkan.exe`, `*.dll`, `LICENSE`, `rife-v4.6/`, `rife-anime/`).
+- **Licencias y avisos (`licenses/`, `THIRD_PARTY_NOTICES.md`, `installer/otterswiss.iss`, `.github/workflows/release.yml`):**
+  - Añadidos `licenses/LGPL-2.1.txt`, `LGPL-3.0.txt`, `GPL-3.0.txt` y `RIFE-MIT.txt` e incluidos junto a `LICENSE`, `PRIVACY.md` y `THIRD_PARTY_NOTICES.md` en el instalador y en el zip de Microsoft Store.
+  - Reescrito `THIRD_PARTY_NOTICES.md` con versiones fijadas, hashes SHA-256 y atribución a AMD FidelityFX CAS (MIT).
+- **Privacidad y etiquetas de shaders (`PRIVACY.md`, `src/ui/views/settings.rs`, `src/core/player/shaders.rs`, `README*.md`, `docs/STORE-LISTINGS.md`):**
+  - Reescrito `PRIVACY.md` (ES/EN) enumerando todas las conexiones de salida reales y enlazado junto a `THIRD_PARTY_NOTICES.md` desde **Configuración**.
+  - Actualizadas las etiquetas de presets integrados a «Estilo FSR» / «Estilo Anime4K».
+- **Dependencias (`Cargo.lock`):**
+  - Actualizados `serde_json` (`1.0.154` → `1.0.157`) y `serde`/`serde_core`/`serde_derive` (`1.0.229` → `1.0.230`) para resolver avisos de RustSec y crates *yanked*.
+
+---
+
 ## [7.3.1] — 2026-12-06
 
 ### Novedades y mejoras
