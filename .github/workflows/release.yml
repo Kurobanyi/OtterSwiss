@@ -34,26 +34,11 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo build --release --locked --features ms-store --target-dir target-store
 
-      - name: Descargar libmpv-2.dll (LGPL x64)
+      - name: Descargar libmpv-2.dll fijado (LGPL x64 + SHA-256)
         shell: pwsh
         run: |
-          $url = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-23-af4a2cd749/mpv-dev-lgpl-x86_64-20261223-git-af4a2cd749.7z"
-          $sha = "832335f33d41f659cd246e0497b931c7ce3c315dd6cb76718ba999bedf9c7774"
-          $tmp = Join-Path $env:RUNNER_TEMP "mpv-dev-lgpl.7z"
-          $extDir = Join-Path $env:RUNNER_TEMP "mpv-dev-lgpl"
-          Invoke-WebRequest -Uri $url -OutFile $tmp
-          $actual = (Get-FileHash -Path $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $sha) {
-            Remove-Item $tmp -Force -ErrorAction SilentlyContinue
-            throw "SHA-256 inválido para libmpv-dev-lgpl: esperado $sha, obtenido $actual"
-          }
-          7z e $tmp "-o$extDir" "libmpv-2.dll" -r -y | Out-Null
-          $dll = Get-ChildItem -Path $extDir -Filter "libmpv-2.dll" -Recurse | Select-Object -First 1
-          if (-not $dll) {
-            throw "libmpv-2.dll no estaba dentro del archivo descargado"
-          }
-          Copy-Item $dll.FullName "target\release\libmpv-2.dll" -Force
-          Copy-Item $dll.FullName "target-store\release\libmpv-2.dll" -Force
+          powershell -ExecutionPolicy Bypass -File scripts\ensure-libmpv.ps1 -TargetDir "target\release"
+          Copy-Item "target\release\libmpv-2.dll" "target-store\release\libmpv-2.dll" -Force
 
       - name: Descargar rife-ncnn-vulkan y ffmpeg.exe (LGPL x64)
         shell: pwsh
