@@ -55,7 +55,7 @@ Aprendo un file video, audio o modello 3D (`.stl`, `.obj`, `.glb`, `.gltf`), `ot
 11. **🚀 Gestore Avvio:** Chiavi `Run`/`RunOnce`, cartelle Startup, attività pianificate, servizi e firma Authenticode.
 12. **📊 Analizzatore Spazio e Duplicati:** Scansione parallela ignorando i reparse point, **Treemap**, pipeline a 3 stadi (dimensione → 16 KB → SHA-256) ed eliminazione nel Cestino.
 13. **📈 Monitor Processi e Connessioni Live:** CPU %, RAM, I/O disco, protezione anti-BSoD e socket TCP/UDP.
-14. **🎬 Lettore Video GPU Satellite (`otterswiss-player.exe`):** `libmpv` GPU, SmoothMotion 60–120 Hz, **OtterMotion FG** (generazione frame GPU proprietaria senza IA), AMD FSR, Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
+14. **🎬 Lettore Video GPU Satellite (`otterswiss-player.exe`):** `libmpv` GPU, SmoothMotion 60–120 Hz, **OtterMotion FG** (generazione frame GPU proprietaria senza IA), shader in stile FSR (ispirati ad AMD FidelityFX CAS, MIT) e stile Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
 15. **🧰 Salute e Riparazione Sistema (`Strumenti`):** Punti di ripristino nativi (`srclient.dll`), `DISM`, `SFC /scannow`, reset rete e `powercfg /requests`.
 16. **🎵 Lettore Musicale Retrò (`otterswiss-audio.exe`):** Display LCD ambra, analizzatore di spettro a 16 bande, EQ a 10 bande e playlist.
 17. **🧊 Visualizzatore ed Editor 3D Offline (`--viewer3d`):** Finestra indipendente per `.stl` (ASCII e binario), `.obj`, `.glb` e `.gltf` con WebGL2, modalità di ombreggiatura, griglia/assi, rotazione/scala/traslazione, inversione normali e salvataggio locale (**Salva** / **Salva con nome…**), integrato nel menu contestuale e «Apri con» di Windows 11.

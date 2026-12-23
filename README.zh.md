@@ -55,7 +55,7 @@
 11. **🚀 启动项管理器：** `Run`/`RunOnce`、Startup 文件夹、计划任务、系统服务与 Authenticode 数字签名检查。
 12. **📊 磁盘空间与重复文件分析：** 跳过重解析点的并行扫描、**Treemap** 视图、三阶段查重（大小 → 16 KB → SHA-256）以及安全移至回收站。
 13. **📈 实时进程与网络连接监控：** CPU %、内存、磁盘 I/O、防蓝屏系统进程保护以及 TCP/UDP 套接字列表。
-14. **🎬 GPU 视频播放器（`otterswiss-player.exe`）：** GPU 版 `libmpv`、SmoothMotion 60–120 Hz、**OtterMotion FG**（自研无 AI 的 GPU 补帧管线）、AMD FSR、Anime4K、10 段均衡器与 FLAC 提取。
+14. **🎬 GPU 视频播放器（`otterswiss-player.exe`）：** GPU 版 `libmpv`、SmoothMotion 60–120 Hz、**OtterMotion FG**（自研无 AI 的 GPU 补帧管线）、仿 FSR（参考 AMD FidelityFX CAS，MIT）/ 仿 Anime4K 着色器、10 段均衡器与 FLAC 提取。
 15. **🧰 系统健康与修复（`工具`）：** 原生还原点（`srclient.dll`）、`DISM`、`SFC /scannow`、网络重置与 `powercfg /requests`。
 16. **🎵 复古音乐播放器（`otterswiss-audio.exe`）：** 琥珀色 LCD 显示屏、16 段频谱分析仪、10 段均衡器与播放列表。
 17. **🧊 离线 3D 查看器与编辑器（`--viewer3d`）：** 支持 `.stl`（ASCII 与二进制）、`.obj`、`.glb` 和 `.gltf` 的独立窗口，基于 WebGL2，提供着色模式切换、网格/坐标轴、旋转/缩放/平移、法线翻转及本地保存（**保存** / **另存为…**），并集成到 Windows 11 右键菜单和“打开方式”中。

@@ -149,6 +149,29 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
+
+            section { class: "set-section",
+                div { class: "set-head",
+                    h2 { class: "section-title", "PRIVACY.md · THIRD_PARTY_NOTICES.md" }
+                    p { class: "text-muted", "GitHub · Windows Update · Microsoft Update Catalog (HWID) · NVIDIA · DNS" }
+                }
+                div { class: "row-start",
+                    a {
+                        class: "btn btn-sm",
+                        href: "https://github.com/Kurobanyi/OtterSwiss/blob/main/PRIVACY.md",
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        "PRIVACY.md"
+                    }
+                    a {
+                        class: "btn btn-sm",
+                        href: "https://github.com/Kurobanyi/OtterSwiss/blob/main/THIRD_PARTY_NOTICES.md",
+                        target: "_blank",
+                        rel: "noopener noreferrer",
+                        "THIRD_PARTY_NOTICES.md"
+                    }
+                }
+            }
         }
     }
 }

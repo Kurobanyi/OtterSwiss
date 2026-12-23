@@ -8,7 +8,15 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
+
 use crate::core::security::http::{self, Timeouts};
+
+const RIFE_URL: &str = "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip";
+const RIFE_SHA256: &str = "d8e4d772d26cd8006ef0ad0bc82eb191b53c68677d1ae2f42506d74cbbbea606";
+
+const FFMPEG_URL: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-23-12-40/ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip";
+const FFMPEG_SHA256: &str = "9669430b586a37f44e5f112645f287a01ce668e64b8c20daeb0b64fcbcad1bcb";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -389,14 +397,16 @@ pub fn install_rife_runtime(
     let need_rife = !rife_dir.join("rife-ncnn-vulkan.exe").is_file()
         && !app_dir.join("rife-ncnn-vulkan.exe").is_file();
     if need_rife {
-        let url = find_github_asset_url(
-            "https://api.github.com/repos/nihui/rife-ncnn-vulkan/releases/latest",
-            |name| name.ends_with("windows.zip"),
-        )?;
         let zip_path = std::env::temp_dir().join("otterswiss_rife_dl.zip");
-        download_to_file(&url, &zip_path, progress, 10, 45, cancel)?;
-        extract_rife_zip(&zip_path, &rife_dir)?;
+        if let Err(e) =
+            download_verified_to_file(RIFE_URL, RIFE_SHA256, &zip_path, progress, 10, 45, cancel)
+        {
+            let _ = fs::remove_file(&zip_path);
+            return Err(e);
+        }
+        let ext_res = extract_rife_zip(&zip_path, &rife_dir);
         let _ = fs::remove_file(&zip_path);
+        ext_res?;
     }
 
     if cancel.load(Ordering::Acquire) {
@@ -407,54 +417,31 @@ pub fn install_rife_runtime(
         || app_dir.join("ffmpeg.exe").is_file()
         || find_in_path("ffmpeg.exe").is_some();
     if !has_ffmpeg {
-        let url = find_github_asset_url(
-            "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest",
-            |name| name.ends_with("win64-lgpl.zip"),
-        )?;
         let zip_path = std::env::temp_dir().join("otterswiss_ffmpeg_dl.zip");
-        download_to_file(&url, &zip_path, progress, 50, 92, cancel)?;
-        extract_ffmpeg_exe(&zip_path, &rife_dir.join("ffmpeg.exe"))?;
+        if let Err(e) = download_verified_to_file(
+            FFMPEG_URL,
+            FFMPEG_SHA256,
+            &zip_path,
+            progress,
+            50,
+            92,
+            cancel,
+        ) {
+            let _ = fs::remove_file(&zip_path);
+            return Err(e);
+        }
+        let ext_res = extract_ffmpeg_exe(&zip_path, &rife_dir.join("ffmpeg.exe"));
         let _ = fs::remove_file(&zip_path);
+        ext_res?;
     }
 
     set_progress(progress, 100);
     Ok(())
 }
 
-fn find_github_asset_url(api_url: &str, matcher: impl Fn(&str) -> bool) -> Result<String, String> {
-    let resp = http::get_with_agent(
-        api_url,
-        "OtterSwiss-RifeSetup",
-        Timeouts {
-            connect_ms: 15_000,
-            io_ms: 30_000,
-        },
-    )
-    .map_err(|e| format!("Error consultando GitHub: {e}"))?;
-    resp.require_ok()
-        .map_err(|e| format!("Respuesta HTTP inválida: {e}"))?;
-    let body = resp
-        .read_to_end_capped(2 * 1024 * 1024)
-        .map_err(|e| format!("Error leyendo JSON de release: {e}"))?;
-    let json: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|e| format!("JSON inválido: {e}"))?;
-    let assets = json
-        .get("assets")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| "La release no contiene assets".to_string())?;
-    for asset in assets {
-        let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-        if matcher(name)
-            && let Some(url) = asset.get("browser_download_url").and_then(|v| v.as_str())
-        {
-            return Ok(url.to_string());
-        }
-    }
-    Err("No se encontró el archivo compatible en la última release".into())
-}
-
-fn download_to_file(
+fn download_verified_to_file(
     url: &str,
+    expected_sha256: &str,
     dest: &Path,
     progress: Option<&AtomicU8>,
     pct_start: u8,
@@ -474,10 +461,13 @@ fn download_to_file(
         .map_err(|e| format!("Descarga fallida: {e}"))?;
     let total = resp.content_length().unwrap_or(0);
     let mut file = fs::File::create(dest).map_err(|e| format!("No se pudo crear temporal: {e}"))?;
+    let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut downloaded = 0u64;
     loop {
         if cancel.load(Ordering::Acquire) {
+            drop(file);
+            let _ = fs::remove_file(dest);
             return Err("Descarga cancelada.".into());
         }
         let n = resp
@@ -488,6 +478,7 @@ fn download_to_file(
         }
         file.write_all(&buf[..n])
             .map_err(|e| format!("Error escribiendo archivo temporal: {e}"))?;
+        hasher.update(&buf[..n]);
         downloaded = downloaded.saturating_add(n as u64);
         let span = u64::from(pct_end.saturating_sub(pct_start));
         if let Some(ratio) = downloaded.saturating_mul(span).checked_div(total) {
@@ -495,7 +486,37 @@ fn download_to_file(
             set_progress(progress, pct);
         }
     }
+    file.flush()
+        .map_err(|e| format!("Error finalizando archivo temporal: {e}"))?;
+    drop(file);
+
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(expected_sha256) {
+        let _ = fs::remove_file(dest);
+        return Err(format!(
+            "Verificación SHA-256 fallida: esperado {expected_sha256}, obtenido {actual}"
+        ));
+    }
     Ok(())
+}
+
+/// Filtra las entradas del ZIP de RIFE para extraer solo ejecutable, DLLs, LICENSE y modelos usados.
+fn should_extract_rife_entry(trimmed: &Path) -> bool {
+    let mut comps = trimmed.components();
+    let Some(first) = comps.next() else {
+        return false;
+    };
+    let first_str = first.as_os_str().to_string_lossy();
+    let is_top_level = comps.next().is_none();
+    if is_top_level {
+        let lower = first_str.to_ascii_lowercase();
+        return lower == "rife-ncnn-vulkan.exe" || lower == "license" || lower.ends_with(".dll");
+    }
+    first_str.eq_ignore_ascii_case("rife-v4.6") || first_str.eq_ignore_ascii_case("rife-anime")
 }
 
 fn extract_rife_zip(zip_path: &Path, rife_dir: &Path) -> Result<(), String> {
@@ -518,6 +539,9 @@ fn extract_rife_zip(zip_path: &Path, rife_dir: &Path) -> Result<(), String> {
         } else {
             rel.to_path_buf()
         };
+        if !should_extract_rife_entry(&trimmed) {
+            continue;
+        }
         let out_path = rife_dir.join(&trimmed);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)
@@ -604,5 +628,23 @@ mod tests {
         let twenty = compute_rife_threading(20);
         assert_eq!(twenty.ffmpeg_threads, "6");
         assert_eq!(twenty.rife_jobs, "2:1:2");
+    }
+
+    #[test]
+    fn filtro_extraccion_rife_conserva_solo_archivos_necesarios() {
+        assert!(should_extract_rife_entry(Path::new("rife-ncnn-vulkan.exe")));
+        assert!(should_extract_rife_entry(Path::new("vcomp140.dll")));
+        assert!(should_extract_rife_entry(Path::new("LICENSE")));
+        assert!(should_extract_rife_entry(Path::new(
+            "rife-v4.6/flownet.param"
+        )));
+        assert!(should_extract_rife_entry(Path::new(
+            "rife-anime/flownet.bin"
+        )));
+        assert!(!should_extract_rife_entry(Path::new(
+            "rife-v2.3/flownet.bin"
+        )));
+        assert!(!should_extract_rife_entry(Path::new("rife-HD/flownet.bin")));
+        assert!(!should_extract_rife_entry(Path::new("README.md")));
     }
 }

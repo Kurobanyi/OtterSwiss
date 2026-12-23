@@ -19,7 +19,7 @@ OtterSwiss reúne en una aplicación rápida, ligera y 100 % local las herramien
 • Limpiador, Debloater y Desinstalador profundo: limpieza segura sin tocar Prefetch, gestión de apps preinstaladas y eliminación de residuos.
 • Analizador de espacio y duplicados: escaneo rápido con mapa Treemap, detección de duplicados en 3 etapas (tamaño → 16 KB → SHA-256) y borrado seguro a la Papelera.
 • Visor y Editor 3D offline: abre, inspecciona y edita modelos .STL, .OBJ, .GLB y .GLTF en una ventana dedicada con rotación, escala, traslación, inversión de normales y guardado local.
-• OtterSwiss Player (Video por GPU): reproducción acelerada por GPU con interpolación SmoothMotion, OtterMotion FG, shaders FSR/Anime4K, ecualizador de 10 bandas y extractor FLAC.
+• OtterSwiss Player (Video por GPU): reproducción acelerada por GPU con interpolación SmoothMotion, OtterMotion FG, shaders estilo FSR/Anime4K, ecualizador de 10 bandas y extractor FLAC.
 • OtterSwiss Audio (Música retro): reproductor compacto con pantalla LCD ámbar, analizador de espectro de 16 bandas, EQ de 10 bandas y listas de reproducción.
 • Privacidad total: sin telemetría ni recopilación de datos. Todo se ejecuta localmente en tu equipo.
 
@@ -56,7 +56,7 @@ OtterSwiss brings together essential tools to maintain, diagnose, and enjoy your
 • Safe Cleaner, Debloater & Deep Uninstaller: safe cache cleanup without touching Prefetch, UWP app management, and leftover removal.
 • Disk Space Analyzer & Duplicate Finder: fast scan with Treemap view, 3-stage duplicate detection (size → 16 KB → SHA-256), and Recycle Bin deletion.
 • Offline 3D Viewer & Editor: open, inspect, and edit .STL, .OBJ, .GLB, and .GLTF models in a standalone window with rotation, scaling, translation, normal flipping, and local saving.
-• OtterSwiss Player (GPU Video): GPU-accelerated playback with SmoothMotion, OtterMotion FG, FSR/Anime4K shaders, 10-band EQ, and FLAC audio extractor.
+• OtterSwiss Player (GPU Video): GPU-accelerated playback with SmoothMotion, OtterMotion FG, FSR/Anime4K-style shaders, 10-band EQ, and FLAC audio extractor.
 • OtterSwiss Audio (Retro Music): compact player with amber LCD display, 16-band spectrum analyzer, 10-band EQ, and playlists.
 • 100% Private: zero telemetry and zero data collection. Everything runs locally on your device.
 
@@ -93,7 +93,7 @@ O OtterSwiss reúne em um aplicativo rápido, leve e 100% local as ferramentas e
 • Limpador Seguro, Debloater e Desinstalador Profundo: limpeza segura sem afetar o Prefetch, gerenciamento de apps UWP e remoção de resíduos.
 • Analisador de Espaço e Duplicados: varredura rápida com Treemap, detecção em 3 estágios (tamanho → 16 KB → SHA-256) e exclusão para a Lixeira.
 • Visualizador e Editor 3D Offline: abra, inspecione e edite modelos .STL, .OBJ, .GLB e .GLTF em janela independente com rotação, escala, translação, inversão de normais e salvamento local.
-• OtterSwiss Player (Vídeo por GPU): reprodução acelerada por GPU com SmoothMotion, OtterMotion FG, shaders FSR/Anime4K, EQ de 10 bandas e extrator FLAC.
+• OtterSwiss Player (Vídeo por GPU): reprodução acelerada por GPU com SmoothMotion, OtterMotion FG, shaders estilo FSR/Anime4K, EQ de 10 bandas e extrator FLAC.
 • OtterSwiss Audio (Música Retrô): player compacto com visor LCD âmbar, analisador de espectro de 16 bandas, EQ de 10 bandas e playlist.
 • Privacidade total: sem telemetria ou coleta de dados. Tudo é executado localmente no seu dispositivo.
 
@@ -130,7 +130,7 @@ OtterSwiss réunit dans une application rapide, légère et 100 % locale les out
 • Nettoyeur sécurisé, Debloater et Désinstallateur profond : nettoyage sûr sans toucher au Prefetch, gestion UWP et suppression des résidus.
 • Analyseur d'espace et doublons : analyse rapide avec vue Treemap, détection en 3 étapes (taille → 16 Ko → SHA-256) et suppression vers la Corbeille.
 • Visionneuse et Éditeur 3D hors ligne : ouvrez, inspectez et modifiez des modèles .STL, .OBJ, .GLB et .GLTF dans une fenêtre dédiée (rotation, échelle, translation, inversion des normales et sauvegarde locale).
-• OtterSwiss Player (Vidéo GPU) : lecture accélérée GPU avec SmoothMotion, OtterMotion FG, shaders FSR/Anime4K, égaliseur 10 bandes et extracteur FLAC.
+• OtterSwiss Player (Vidéo GPU) : lecture accélérée GPU avec SmoothMotion, OtterMotion FG, shaders estilo FSR/Anime4K, égaliseur 10 bandes et extracteur FLAC.
 • OtterSwiss Audio (Musique rétro) : lecteur compact avec écran LCD ambre, analyseur 16 bandes, EQ 10 bandes et liste de lecture.
 • Confidentialité totale : zéro télémétrie, zéro collecte de données. Tout s'exécute localement.
 
@@ -167,7 +167,7 @@ OtterSwiss vereint in einer schnellen, schlanken und zu 100 % lokalen Anwendung 
 • Sicherer Reiniger, Debloater & Tiefen-Deinstaller: sichere Bereinigung ohne Prefetch anzutasten, UWP-Verwaltung und Reste-Entfernung.
 • Speicherplatz- & Duplikate-Analyzer: schneller Scan mit Treemap, 3-stufige Duplikaterkennung (Größe → 16 KB → SHA-256) und Löschen in den Papierkorb.
 • Offline-3D-Viewer & -Editor: .STL-, .OBJ-, .GLB- und .GLTF-Modelle in eigenständigem Fenster öffnen, prüfen und bearbeiten (Drehen, Skalieren, Verschieben, Normalen umkehren, lokal speichern).
-• OtterSwiss Player (GPU-Video): GPU-beschleunigte Wiedergabe mit SmoothMotion, OtterMotion FG, FSR/Anime4K-Shadern, 10-Band-EQ und FLAC-Extraktor.
+• OtterSwiss Player (GPU-Video): GPU-beschleunigte Wiedergabe mit SmoothMotion, OtterMotion FG, Shader im FSR-/Anime4K-Stil, 10-Band-EQ und FLAC-Extraktor.
 • OtterSwiss Audio (Retro-Musik): kompakter Player mit bernsteinfarbenem LCD, 16-Band-Spektrumanalyzer, 10-Band-EQ und Playlist.
 • Voller Datenschutz: keine Telemetrie, keine Datenerfassung. Alles läuft lokal auf Ihrem Gerät.
 
@@ -204,7 +204,7 @@ OtterSwiss riunisce in un'applicazione veloce, leggera e 100% locale gli strumen
 • Pulitore sicuro, Debloater e Disinstallatore profondo: pulizia sicura senza toccare il Prefetch, gestione app UWP e rimozione residui.
 • Analizzatore spazio e duplicati: scansione rapida con vista Treemap, rilevamento a 3 stadi (dimensione → 16 KB → SHA-256) ed eliminazione nel Cestino.
 • Visualizzatore ed Editor 3D offline: apri, ispeziona e modifica modelli .STL, .OBJ, .GLB e .GLTF in una finestra dedicata con rotazione, scala, traslazione, inversione normali e salvataggio locale.
-• OtterSwiss Player (Video GPU): riproduzione accelerata GPU con SmoothMotion, OtterMotion FG, shader FSR/Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
+• OtterSwiss Player (Video GPU): riproduzione accelerata GPU con SmoothMotion, OtterMotion FG, shader in stile FSR/Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
 • OtterSwiss Audio (Musica retrò): lettore compatto con display LCD ambra, analizzatore a 16 bande, EQ a 10 bande e playlist.
 • Privacy totale: nessuna telemetria o raccolta dati. Tutto viene eseguito localmente sul tuo dispositivo.
 
@@ -241,7 +241,7 @@ OtterSwiss は、Windows 10 および Windows 11 (x64) PC のメンテナンス�
 • 安全なクリーナー・デブローター・ディープアンインストーラー：Prefetch に触れずに一時ファイルを清掃し、UWP アプリ管理や残留ファイルの削除に対応。
 • ディスク容量 & 重複ファイル分析：Treemap 表示付きの高速スキャン、3段階の重複検出（サイズ → 16 KB → SHA-256）、ごみ箱への安全な削除。
 • オフライン 3D ビューアー & エディター：.STL、.OBJ、.GLB、.GLTF モデルを専用ウィンドウで開き、回転・拡大縮小・移動・法線反転・ローカル保存が可能。
-• OtterSwiss Player (GPU 動画プレーヤー)：GPU 再生、SmoothMotion、OtterMotion FG、FSR/Anime4K シェーダー、10バンド EQ、FLAC 音声抽出を搭載。
+• OtterSwiss Player (GPU 動画プレーヤー)：GPU 再生、SmoothMotion、OtterMotion FG、FSR風/Anime4K風シェーダー、10バンド EQ、FLAC 音声抽出を搭載。
 • OtterSwiss Audio (レトロ音楽プレーヤー)：アンバー LCD 表示、16バンドスペクトラムアナライザー、10バンド EQ、プレイリストに対応。
 • 完全なプライバシー保護：テレメトリやデータ収集は一切なし。すべての処理がお使いの PC 内で完結します。
 
@@ -278,7 +278,7 @@ OtterSwiss 将维护、诊断与多媒体娱乐所需的实用工具整合到一
 • 安全清理、精简器与深度卸载器：不触碰 Prefetch 的安全清理、UWP 应用管理以及卸载残留扫描清理。
 • 磁盘空间与重复文件分析：支持 Treemap 视图的快速扫描、三阶段查重（大小 → 16 KB → SHA-256）并安全移至回收站。
 • 离线 3D 查看器与编辑器：在独立窗口中打开并编辑 .STL、.OBJ、.GLB 与 .GLTF 模型，支持旋转、缩放、平移、法线翻转与本地保存。
-• OtterSwiss Player（GPU 视频播放器）：GPU 硬件加速播放、SmoothMotion、OtterMotion FG 补帧、FSR/Anime4K 着色器、10 段均衡器与 FLAC 音轨提取。
+• OtterSwiss Player（GPU 视频播放器）：GPU 硬件加速播放、SmoothMotion、OtterMotion FG 补帧、仿 FSR/Anime4K 着色器、10 段均衡器与 FLAC 音轨提取。
 • OtterSwiss Audio（复古音乐播放器）：琥珀色 LCD 界面、16 段频谱分析仪、10 段均衡器与播放列表。
 • 绝对隐私：零遥测、零数据收集，所有操作均在本地设备完成。
 

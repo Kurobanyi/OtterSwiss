@@ -1,4 +1,4 @@
-//! Shaders GLSL de OtterSwiss: Frame Generation propio (OtterMotion FG), AMD FSR y Anime4K.
+//! Shaders GLSL de OtterSwiss: Frame Generation propio (OtterMotion FG), estilo FSR (con fórmula inspirada en AMD FidelityFX CAS, MIT) y estilo Anime4K.
 //! Si existen shaders en `<carpeta_exe>\shaders\`, los prioriza automáticamente.
 
 use std::fs;
@@ -89,7 +89,7 @@ vec4 hook() {
 
 const FSR_EASU_GLSL: &str = r#"//!HOOK LUMA
 //!BIND HOOKED
-//!DESC OtterSwiss AMD FSR-Style Edge Upscaler (LUMA)
+//!DESC OtterSwiss FSR-Style Edge Upscaler (LUMA)
 //!WHEN OUTPUT.w LUMA.w > OUTPUT.h LUMA.h > +
 //!WIDTH OUTPUT.w
 //!HEIGHT OUTPUT.h
@@ -157,7 +157,7 @@ vec4 hook() {
 const ANIME4K_GRAD_GLSL: &str = r#"//!HOOK LUMA
 //!BIND HOOKED
 //!SAVE A4K_GRAD
-//!DESC OtterSwiss Anime4K Edge Gradient
+//!DESC OtterSwiss Anime4K-Style Edge Gradient
 
 vec4 hook() {
     vec2 px = HOOKED_pt;
@@ -184,7 +184,7 @@ vec4 hook() {
 const ANIME4K_LINE_GLSL: &str = r#"//!HOOK LUMA
 //!BIND HOOKED
 //!BIND A4K_GRAD
-//!DESC OtterSwiss Anime4K Line Thin & Crisp
+//!DESC OtterSwiss Anime4K-Style Line Thin & Crisp
 
 vec4 hook() {
     vec2 px = HOOKED_pt;
@@ -212,7 +212,7 @@ vec4 hook() {
 
 const ANIME4K_DEBLUR_GLSL: &str = r#"//!HOOK POSTKERNEL
 //!BIND HOOKED
-//!DESC OtterSwiss Anime4K Deblur & Clamp
+//!DESC OtterSwiss Anime4K-Style Deblur & Clamp
 
 vec4 hook() {
     vec2 px = HOOKED_pt;
@@ -296,11 +296,11 @@ impl ShaderPreset {
         match self {
             Self::None => "Shaders: Off",
             Self::OtterMotionFg => "OtterMotion FG",
-            Self::Fsr => "AMD FSR (EASU+CAS)",
-            Self::Anime4kFast => "Anime4K Fast",
-            Self::Anime4kHq => "Anime4K HQ",
-            Self::OtterMotionPlusFsr => "OtterMotion + FSR",
-            Self::OtterMotionPlusAnime4k => "OtterMotion + Anime4K",
+            Self::Fsr => "Estilo FSR (EASU+CAS)",
+            Self::Anime4kFast => "Estilo Anime4K Fast",
+            Self::Anime4kHq => "Estilo Anime4K HQ",
+            Self::OtterMotionPlusFsr => "OtterMotion + Estilo FSR",
+            Self::OtterMotionPlusAnime4k => "OtterMotion + Estilo Anime4K",
         }
     }
 }
