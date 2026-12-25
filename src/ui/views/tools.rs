@@ -1,9 +1,10 @@
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dioxus::prelude::*;
 
+use crate::core::cleaner;
 use crate::core::context_menu;
 use crate::core::diagnostics::{self, BootCrashDiagnostics};
 use crate::core::error::CoreError;
@@ -17,17 +18,25 @@ use crate::core::system_report;
 use crate::ui::components::{
     ConfirmDialog, EmptyState, ProgressBar, StatusBanner, StoreAppIcon, Tone,
 };
+use crate::ui::format::bytes_mb;
 use crate::ui::i18n::core_text::tr;
 use crate::ui::i18n::{Lang, Msg, pick, strings};
 use crate::ui::installer::{
     InstallJobRequest, InstallStatus, InstallerDispatcher, ToolsSharedState,
 };
 
+fn push_session_log(mut log: Signal<Vec<(Msg, Tone)>>, msg: Msg, tone: Tone) {
+    let mut entries = log.write();
+    entries.insert(0, (msg, tone));
+    entries.truncate(6);
+}
+
 /// Instala o quita el menú contextual; sin permisos, relanza la app como administrador y espera el cambio.
 async fn toggle_context_menu(
     currently_active: bool,
     mut active: Signal<bool>,
     mut tools_state: Signal<ToolsSharedState>,
+    session_log: Signal<Vec<(Msg, Tone)>>,
 ) {
     let res = tokio::task::spawn_blocking(move || {
         if currently_active {
@@ -48,18 +57,16 @@ async fn toggle_context_menu(
         Ok(()) => {
             let next = !currently_active;
             *active.write() = next;
-            tools_state.write().tool_log = Some((
-                Msg::new(move |en| {
-                    match (next, en) {
-                        (true, true) => "Context menu installed.",
-                        (true, false) => "Menú contextual instalado.",
-                        (false, true) => "Context menu removed.",
-                        (false, false) => "Menú contextual desinstalado.",
-                    }
-                    .to_string()
-                }),
-                Tone::Success,
-            ));
+            let msg = Msg::new(move |is_en| {
+                let t = strings(is_en).tools;
+                if next {
+                    t.quick_ctx_installed.to_string()
+                } else {
+                    t.quick_ctx_removed.to_string()
+                }
+            });
+            tools_state.write().tool_log = Some((msg.clone(), Tone::Success));
+            push_session_log(session_log, msg, Tone::Success);
         }
         Err(CoreError::NotElevated(_)) => {
             let flag = if currently_active {
@@ -73,13 +80,24 @@ async fn toggle_context_menu(
                     let installed_now = context_menu::is_installed().unwrap_or(currently_active);
                     if installed_now != currently_active {
                         *active.write() = installed_now;
+                        let msg = Msg::new(move |is_en| {
+                            let t = strings(is_en).tools;
+                            if installed_now {
+                                t.quick_ctx_installed.to_string()
+                            } else {
+                                t.quick_ctx_removed.to_string()
+                            }
+                        });
+                        push_session_log(session_log, msg, Tone::Success);
                         break;
                     }
                 }
             }
         }
         Err(e) => {
-            tools_state.write().tool_log = Some((Msg::from(e), Tone::Danger));
+            let msg = Msg::from(e);
+            tools_state.write().tool_log = Some((msg.clone(), Tone::Danger));
+            push_session_log(session_log, msg, Tone::Danger);
         }
     }
 }
@@ -104,6 +122,10 @@ pub fn ToolsView() -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
     let tools_state = use_context::<Signal<ToolsSharedState>>();
     let local_working = use_signal(|| false);
+    let session_log = use_signal(Vec::<(Msg, Tone)>::new);
+    let power_current = use_signal(power_plan::current_power_plan);
+    let power_backup = use_signal(power_plan::has_quick_power_backup);
+    let ctx_active = use_signal(|| context_menu::is_installed().unwrap_or(false));
 
     let state = tools_state.read();
     let any_busy = state.is_working || *local_working.read();
@@ -116,14 +138,222 @@ pub fn ToolsView() -> Element {
             if let Some((msg, tone)) = state.tool_log.clone() {
                 StatusBanner { tone, text: msg.text(en) }
             }
+            QuickProfilesCard {
+                any_busy,
+                local_working,
+                session_log,
+                power_current,
+                power_backup,
+                ctx_active,
+            }
             RepairCard { any_busy, local_working }
             DiagnosticsReportCard { any_busy }
             HashCheckerCard {}
-            ContextMenuCard { any_busy, local_working }
-            PowerPlanCard { any_busy }
+            ContextMenuCard { any_busy, local_working, ctx_active, session_log }
+            PowerPlanCard { any_busy, current: power_current, has_backup: power_backup, session_log }
             Viewer3DCard {}
             BatchAppStoreCard {}
             RuntimesCard { any_busy }
+        }
+    }
+}
+
+#[component]
+fn QuickProfilesCard(
+    any_busy: bool,
+    mut local_working: Signal<bool>,
+    session_log: Signal<Vec<(Msg, Tone)>>,
+    mut power_current: Signal<Option<PowerPlanChoice>>,
+    mut power_backup: Signal<bool>,
+    ctx_active: Signal<bool>,
+) -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let tools_state = use_context::<Signal<ToolsSharedState>>();
+    let mut confirm_remove_ctx = use_signal(|| false);
+
+    let run_quick_clean = move |_| {
+        local_working.set(true);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(|| {
+                let cancel = AtomicBool::new(false);
+                let items = cleaner::run_full_cleanup(24, false, &cancel);
+                let bytes: u64 = items.iter().map(|r| r.bytes_freed).sum();
+                let files: usize = items.iter().map(|r| r.files_removed).sum();
+                (files, bytes)
+            })
+            .await;
+            match res {
+                Ok((files, bytes)) => {
+                    let size = bytes_mb(bytes);
+                    push_session_log(
+                        session_log,
+                        Msg::new(move |is_en| {
+                            (strings(is_en).tools.quick_clean_done)(files, &size)
+                        }),
+                        Tone::Success,
+                    );
+                }
+                Err(e) => push_session_log(session_log, Msg::plain(e.to_string()), Tone::Danger),
+            }
+            local_working.set(false);
+        });
+    };
+
+    let mut apply_plan = move |choice: PowerPlanChoice| {
+        local_working.set(true);
+        spawn(async move {
+            let res =
+                tokio::task::spawn_blocking(move || power_plan::apply_quick_power_plan(choice))
+                    .await;
+            match res {
+                Ok(Ok(())) => push_session_log(
+                    session_log,
+                    Msg::new(|is_en| strings(is_en).tools.power_applied.to_string()),
+                    Tone::Success,
+                ),
+                Ok(Err(e)) => push_session_log(session_log, Msg::from(e), Tone::Danger),
+                Err(e) => push_session_log(session_log, Msg::plain(e.to_string()), Tone::Danger),
+            }
+            power_current.set(power_plan::current_power_plan());
+            power_backup.set(power_plan::has_quick_power_backup());
+            local_working.set(false);
+        });
+    };
+
+    let revert_power = move |_| {
+        local_working.set(true);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(power_plan::restore_quick_power_plan).await;
+            match res {
+                Ok(Ok(())) => push_session_log(
+                    session_log,
+                    Msg::new(|is_en| strings(is_en).tools.power_restored.to_string()),
+                    Tone::Success,
+                ),
+                Ok(Err(e)) => push_session_log(session_log, Msg::from(e), Tone::Danger),
+                Err(e) => push_session_log(session_log, Msg::plain(e.to_string()), Tone::Danger),
+            }
+            power_current.set(power_plan::current_power_plan());
+            power_backup.set(power_plan::has_quick_power_backup());
+            local_working.set(false);
+        });
+    };
+
+    let run_quick_report = move |_| {
+        local_working.set(true);
+        spawn(async move {
+            let res = tokio::task::spawn_blocking(|| -> Result<bool, CoreError> {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("otterswiss-report.json")
+                    .add_filter("JSON", &["json"])
+                    .save_file()
+                else {
+                    return Ok(false);
+                };
+                let report = system_report::build_system_report();
+                system_report::export_report_json(&report, &path)?;
+                Ok(true)
+            })
+            .await;
+            match res {
+                Ok(Ok(true)) => push_session_log(
+                    session_log,
+                    Msg::new(|is_en| strings(is_en).tools.diag_saved.to_string()),
+                    Tone::Success,
+                ),
+                Ok(Ok(false)) => {}
+                Ok(Err(e)) => push_session_log(session_log, Msg::from(e), Tone::Danger),
+                Err(e) => push_session_log(session_log, Msg::plain(e.to_string()), Tone::Danger),
+            }
+            local_working.set(false);
+        });
+    };
+
+    let remove_ctx = move || {
+        local_working.set(true);
+        spawn(async move {
+            toggle_context_menu(true, ctx_active, tools_state, session_log).await;
+            local_working.set(false);
+        });
+    };
+
+    let history = session_log.read().clone();
+    let can_revert_power = *power_backup.read();
+    let can_remove_ctx = *ctx_active.read();
+
+    rsx! {
+        if *confirm_remove_ctx.read() {
+            ConfirmDialog {
+                title: txt.confirm_remove_menu_title.to_string(),
+                subtitle: Some(txt.confirm_remove_menu_desc.to_string()),
+                confirm_label: strings(en).uninstall.to_string(),
+                cancel_label: strings(en).cancel.to_string(),
+                tone: Tone::Danger,
+                on_cancel: move |_| confirm_remove_ctx.set(false),
+                on_confirm: move |_| {
+                    confirm_remove_ctx.set(false);
+                    remove_ctx();
+                },
+            }
+        }
+        ToolsGroup {
+            title: txt.quick_title.to_string(),
+            note: Some(txt.quick_desc.to_string()),
+            div { class: "tl-panel stack-2",
+                div { class: "tl-toolbar wrap",
+                    button {
+                        class: "btn btn-sm btn-primary",
+                        disabled: any_busy,
+                        onclick: run_quick_clean,
+                        "{txt.quick_clean_temp}"
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        disabled: any_busy,
+                        onclick: move |_| apply_plan(PowerPlanChoice::Balanced),
+                        "{txt.quick_balanced}"
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        disabled: any_busy,
+                        onclick: move |_| apply_plan(PowerPlanChoice::UltimatePerformance),
+                        "{txt.quick_ultimate}"
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        disabled: any_busy,
+                        onclick: run_quick_report,
+                        "{txt.quick_report_json}"
+                    }
+                }
+                div { class: "row wrap gap-2",
+                    button {
+                        class: "btn btn-sm",
+                        disabled: any_busy || !can_revert_power,
+                        onclick: revert_power,
+                        "{txt.quick_undo_power}"
+                    }
+                    if can_remove_ctx {
+                        button {
+                            class: "btn btn-sm btn-danger",
+                            disabled: any_busy,
+                            onclick: move |_| confirm_remove_ctx.set(true),
+                            "{txt.quick_undo_ctx_menu}"
+                        }
+                    }
+                }
+                div { class: "stack-1",
+                    div { class: "text-xs fw-semibold", "{txt.quick_history_title}" }
+                    if history.is_empty() {
+                        div { class: "text-xs text-muted", "{txt.quick_history_empty}" }
+                    } else {
+                        for (idx, (msg, tone)) in history.into_iter().enumerate() {
+                            StatusBanner { key: "qlog-{idx}", tone, text: msg.text(en) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -158,11 +388,14 @@ fn Viewer3DCard() -> Element {
 }
 
 #[component]
-fn PowerPlanCard(any_busy: bool) -> Element {
+fn PowerPlanCard(
+    any_busy: bool,
+    mut current: Signal<Option<PowerPlanChoice>>,
+    mut has_backup: Signal<bool>,
+    session_log: Signal<Vec<(Msg, Tone)>>,
+) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
     let txt = strings(en).tools;
-    let mut current = use_signal(power_plan::current_power_plan);
-    let mut has_backup = use_signal(power_plan::has_quick_power_backup);
     let mut busy = use_signal(|| false);
     let mut status = use_signal(|| Option::<(Msg, Tone)>::None);
 
@@ -174,12 +407,21 @@ fn PowerPlanCard(any_busy: bool) -> Element {
                 tokio::task::spawn_blocking(move || power_plan::apply_quick_power_plan(choice))
                     .await;
             match res {
-                Ok(Ok(())) => status.set(Some((
-                    Msg::new(|en| strings(en).tools.power_applied.to_string()),
-                    Tone::Success,
-                ))),
-                Ok(Err(e)) => status.set(Some((Msg::from(e), Tone::Danger))),
-                Err(e) => status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+                Ok(Ok(())) => {
+                    let msg = Msg::new(|is_en| strings(is_en).tools.power_applied.to_string());
+                    status.set(Some((msg.clone(), Tone::Success)));
+                    push_session_log(session_log, msg, Tone::Success);
+                }
+                Ok(Err(e)) => {
+                    let msg = Msg::from(e);
+                    status.set(Some((msg.clone(), Tone::Danger)));
+                    push_session_log(session_log, msg, Tone::Danger);
+                }
+                Err(e) => {
+                    let msg = Msg::plain(e.to_string());
+                    status.set(Some((msg.clone(), Tone::Danger)));
+                    push_session_log(session_log, msg, Tone::Danger);
+                }
             }
             current.set(power_plan::current_power_plan());
             has_backup.set(power_plan::has_quick_power_backup());
@@ -192,12 +434,21 @@ fn PowerPlanCard(any_busy: bool) -> Element {
         spawn(async move {
             let res = tokio::task::spawn_blocking(power_plan::restore_quick_power_plan).await;
             match res {
-                Ok(Ok(())) => status.set(Some((
-                    Msg::new(|en| strings(en).tools.power_restored.to_string()),
-                    Tone::Success,
-                ))),
-                Ok(Err(e)) => status.set(Some((Msg::from(e), Tone::Danger))),
-                Err(e) => status.set(Some((Msg::plain(e.to_string()), Tone::Danger))),
+                Ok(Ok(())) => {
+                    let msg = Msg::new(|is_en| strings(is_en).tools.power_restored.to_string());
+                    status.set(Some((msg.clone(), Tone::Success)));
+                    push_session_log(session_log, msg, Tone::Success);
+                }
+                Ok(Err(e)) => {
+                    let msg = Msg::from(e);
+                    status.set(Some((msg.clone(), Tone::Danger)));
+                    push_session_log(session_log, msg, Tone::Danger);
+                }
+                Err(e) => {
+                    let msg = Msg::plain(e.to_string());
+                    status.set(Some((msg.clone(), Tone::Danger)));
+                    push_session_log(session_log, msg, Tone::Danger);
+                }
             }
             current.set(power_plan::current_power_plan());
             has_backup.set(power_plan::has_quick_power_backup());
@@ -380,11 +631,16 @@ fn RepairCard(any_busy: bool, local_working: Signal<bool>) -> Element {
 }
 
 #[component]
-fn ContextMenuCard(any_busy: bool, local_working: Signal<bool>) -> Element {
+fn ContextMenuCard(
+    any_busy: bool,
+    local_working: Signal<bool>,
+    ctx_active: Signal<bool>,
+    session_log: Signal<Vec<(Msg, Tone)>>,
+) -> Element {
     let en = use_context::<Signal<Lang>>().read().is_en();
     let txt = strings(en).tools;
     let tools_state = use_context::<Signal<ToolsSharedState>>();
-    let active = use_signal(|| context_menu::is_installed().unwrap_or(false));
+    let active = ctx_active;
     let mut working = local_working;
 
     // UI-24: quitar el menú se confirma; instalarlo no.
@@ -393,7 +649,7 @@ fn ContextMenuCard(any_busy: bool, local_working: Signal<bool>) -> Element {
         let currently_active = *active.read();
         working.set(true);
         spawn(async move {
-            toggle_context_menu(currently_active, active, tools_state).await;
+            toggle_context_menu(currently_active, active, tools_state, session_log).await;
             working.set(false);
         });
     };

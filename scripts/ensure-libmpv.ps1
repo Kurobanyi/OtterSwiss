@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 
 $LibmpvUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-23-af4a2cd749/mpv-dev-lgpl-x86_64-20261223-git-af4a2cd749.7z"
 $LibmpvSha256 = "832335f33d41f659cd246e0497b931c7ce3c315dd6cb76718ba999bedf9c7774"

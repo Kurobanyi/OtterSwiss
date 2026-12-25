@@ -52,7 +52,7 @@ fn tab_keywords(tab: ActiveTab) -> &'static str {
         ActiveTab::Drivers => "drivers controladores dispositivos actualizar",
         ActiveTab::Archiver => "archivos archiver comprimir extraer zip 7z tar gz",
         ActiveTab::Tools => {
-            "herramientas tools store tienda sfc dism restauracion winsock hash visor 3d stl obj glb gltf winget"
+            "herramientas tools store tienda sfc dism restauracion winsock hash visor 3d stl obj glb gltf winget perfiles profiles rapido quick energia power equilibrado balanced rendimiento performance historial history deshacer undo informe report json html bateria battery"
         }
         ActiveTab::Uninstaller => "desinstalador uninstaller programas residuos borrar",
         ActiveTab::Startup => "arranque startup inicio tareas servicios windows",

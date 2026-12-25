@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+# Rellena InstallerSha256 tras publicar el release v7.5.0 en GitHub:
+#   Get-FileHash .\OtterSwiss-Setup-v7.5.0.exe -Algorithm SHA256
+
+PackageIdentifier: Kurobanyi.OtterSwiss
+PackageVersion: 7.5.0
+PackageLocale: es-ES
+Publisher: Kurobanyi
+PublisherUrl: https://github.com/Kurobanyi
+PublisherSupportUrl: https://github.com/Kurobanyi/OtterSwiss/issues
+PackageName: OtterSwiss
+PackageUrl: https://github.com/Kurobanyi/OtterSwiss
+License: MIT
+LicenseUrl: https://github.com/Kurobanyi/OtterSwiss/blob/main/LICENSE
+PrivacyUrl: https://github.com/Kurobanyi/OtterSwiss/blob/main/PRIVACY.md
+ShortDescription: Suite nativa de optimización, limpieza y utilidades para Windows.
+Description: >-
+  OtterSwiss reúne en una sola aplicación nativa en Rust herramientas de limpieza,
+  debloat reversible, DNS/red, desinstalación, arranque, análisis de disco, monitor
+  de procesos y red, sensores, visor 3D y perfiles rápidos con registro de sesión.
+Moniker: otterswiss
+Tags:
+  - cleaner
+  - optimization
+  - utilities
+  - windows
+  - system
+  - rust
+ReleaseNotesUrl: https://github.com/Kurobanyi/OtterSwiss/releases/tag/v7.5.0
+Installers:
+  - Architecture: x64
+    InstallerType: inno
+    InstallerUrl: https://github.com/Kurobanyi/OtterSwiss/releases/download/v7.5.0/OtterSwiss-Setup-v7.5.0.exe
+    # TODO: reemplazar por el SHA-256 real (64 caracteres hexadecimales en mayúsculas) de OtterSwiss-Setup-v7.5.0.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+    Scope: user
+    UpgradeBehavior: install
+    InstallModes:
+      - interactive
+      - silent
+      - silentWithProgress
+ManifestType: singleton
+ManifestVersion: 1.6.0

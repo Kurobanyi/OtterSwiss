@@ -59,6 +59,19 @@ pub struct ToolsStrings {
     pub hash_match_256: &'static str,
     pub hash_match_512: &'static str,
     pub hash_mismatch: &'static str,
+    pub quick_title: &'static str,
+    pub quick_desc: &'static str,
+    pub quick_clean_temp: &'static str,
+    pub quick_clean_done: fn(usize, &str) -> String,
+    pub quick_balanced: &'static str,
+    pub quick_ultimate: &'static str,
+    pub quick_report_json: &'static str,
+    pub quick_history_title: &'static str,
+    pub quick_history_empty: &'static str,
+    pub quick_undo_power: &'static str,
+    pub quick_undo_ctx_menu: &'static str,
+    pub quick_ctx_installed: &'static str,
+    pub quick_ctx_removed: &'static str,
 }
 
 pub static ES: ToolsStrings = ToolsStrings {
@@ -120,6 +133,19 @@ pub static ES: ToolsStrings = ToolsStrings {
     hash_match_256: "Coincide con SHA-256",
     hash_match_512: "Coincide con SHA-512",
     hash_mismatch: "No coincide",
+    quick_title: "Perfiles rápidos",
+    quick_desc: "Flujos seguros de un clic con registro de sesión y acceso rápido para revertir cambios.",
+    quick_clean_temp: "Limpieza rápida de temporales",
+    quick_clean_done: |files, size| format!("Temporales limpiados: {files} archivos ({size})."),
+    quick_balanced: "Plan Equilibrado",
+    quick_ultimate: "Máximo rendimiento",
+    quick_report_json: "Informe rápido (JSON)",
+    quick_history_title: "Registro de sesión",
+    quick_history_empty: "Aún no se han ejecutado perfiles ni cambios en esta sesión.",
+    quick_undo_power: "Revertir plan de energía",
+    quick_undo_ctx_menu: "Quitar menú contextual",
+    quick_ctx_installed: "Menú contextual instalado.",
+    quick_ctx_removed: "Menú contextual desinstalado.",
 };
 
 pub static EN: ToolsStrings = ToolsStrings {
@@ -181,6 +207,19 @@ pub static EN: ToolsStrings = ToolsStrings {
     hash_match_256: "Matches SHA-256",
     hash_match_512: "Matches SHA-512",
     hash_mismatch: "Mismatch",
+    quick_title: "Quick profiles",
+    quick_desc: "Safe one-click workflows with a session log and quick undo controls.",
+    quick_clean_temp: "Quick temp cleanup",
+    quick_clean_done: |files, size| format!("Temp cleaned: {files} files ({size})."),
+    quick_balanced: "Balanced plan",
+    quick_ultimate: "Ultimate performance",
+    quick_report_json: "Quick report (JSON)",
+    quick_history_title: "Session log",
+    quick_history_empty: "No profiles or changes run in this session yet.",
+    quick_undo_power: "Revert power plan",
+    quick_undo_ctx_menu: "Remove context menu",
+    quick_ctx_installed: "Context menu installed.",
+    quick_ctx_removed: "Context menu removed.",
 };
 
 #[cfg(test)]
@@ -249,6 +288,18 @@ mod tests {
                 s.hash_match_256,
                 s.hash_match_512,
                 s.hash_mismatch,
+                s.quick_title,
+                s.quick_desc,
+                s.quick_clean_temp,
+                s.quick_balanced,
+                s.quick_ultimate,
+                s.quick_report_json,
+                s.quick_history_title,
+                s.quick_history_empty,
+                s.quick_undo_power,
+                s.quick_undo_ctx_menu,
+                s.quick_ctx_installed,
+                s.quick_ctx_removed,
             ] {
                 assert!(!f.trim().is_empty());
                 assert!(!f.contains("..."), "usar «…»: {f}");

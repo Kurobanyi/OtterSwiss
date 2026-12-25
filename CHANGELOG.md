@@ -1,5 +1,17 @@
 # Changelog — OtterSwiss
 
+## [7.5.0] — 2026-12-25
+
+### Novedades y mejoras
+- **Perfiles rápidos y registro de sesión en Herramientas (`src/ui/views/tools.rs`, `src/ui/i18n/tools.rs`, `src/ui/components/command_palette.rs`):**
+  - Añadida la tarjeta **Perfiles rápidos** con acciones seguras de un clic reutilizando funciones existentes: limpieza rápida de temporales (`run_full_cleanup(24, false, …)` sin vaciar papelera), cambio a Plan Equilibrado / Máximo rendimiento y exportación de informe rápido JSON.
+  - Añadido registro de sesión (últimas 6 acciones) compartido con las tarjetas de **Plan de energía** y **Menú contextual**, junto con botones rápidos para revertir el plan de energía o quitar el menú contextual (manteniendo `ConfirmDialog`).
+  - Añadidas palabras clave de búsqueda (`perfiles`, `energia`, `historial`, `deshacer`, `informe`, etc.) para **Herramientas** en la paleta `Ctrl+K`.
+- **Scripts de descarga más rápidos en CI (`scripts/ensure-rife.ps1`, `scripts/ensure-libmpv.ps1`):**
+  - Añadido `$ProgressPreference = "SilentlyContinue"` en ambos scripts y extracción rápida con `[System.IO.Compression.ZipFile]::ExtractToDirectory` en `ensure-rife.ps1`, conservando intactas las URLs fijadas y las validaciones SHA-256.
+- **Manifiesto WinGet y guía de publicación (`packaging/winget/Kurobanyi.OtterSwiss.yaml`, `docs/WINGET.md`):**
+  - Añadido el manifiesto singleton `1.6.0` listo para rellenar el SHA-256 tras la release `v7.5.0` y la guía con los pasos de validación y envío a `microsoft/winget-pkgs`.
+
 ## [7.4.1] — 2026-12-25
 
 ### Correcciones

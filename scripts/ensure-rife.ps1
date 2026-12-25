@@ -1,8 +1,10 @@
-﻿param(
+param(
     [string]$TargetDir = "target\debug"
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $RifeUrl = "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip"
 $RifeSha256 = "d8e4d772d26cd8006ef0ad0bc82eb191b53c68677d1ae2f42506d74cbbbea606"
@@ -41,7 +43,7 @@ if (-not (Test-Path $rifeExe)) {
     if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
     Invoke-WebRequest -Uri $RifeUrl -OutFile $zip
     Assert-Sha256 -FilePath $zip -Expected $RifeSha256 -Label "rife-ncnn-vulkan-20221029-windows.zip"
-    Expand-Archive -Path $zip -DestinationPath $ext -Force
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $ext)
     $inner = Get-ChildItem -Path $ext -Directory | Select-Object -First 1
     $srcRoot = if ($inner -and (Test-Path (Join-Path $inner.FullName "rife-ncnn-vulkan.exe"))) { $inner.FullName } else { $ext }
 
@@ -70,7 +72,7 @@ if (-not (Test-Path $ffmpegExe)) {
     if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
     Invoke-WebRequest -Uri $FfmpegUrl -OutFile $zip
     Assert-Sha256 -FilePath $zip -Expected $FfmpegSha256 -Label "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip"
-    Expand-Archive -Path $zip -DestinationPath $ext -Force
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $ext)
     $ff = Get-ChildItem -Path $ext -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
     if (-not $ff) {
         Remove-Item $zip -Force -ErrorAction SilentlyContinue
