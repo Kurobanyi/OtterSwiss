@@ -270,7 +270,7 @@ fn QuickProfilesCard(
         });
     };
 
-    let remove_ctx = move || {
+    let mut remove_ctx = move || {
         local_working.set(true);
         spawn(async move {
             toggle_context_menu(true, ctx_active, tools_state, session_log).await;
