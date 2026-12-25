@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
   <h1>OtterSwiss v7.3</h1>
   <p><strong>Suite portable de optimización, diagnóstico, reparación, utilidades nativas, visor 3D y reproductores multimedia (video por GPU y música retro) para Windows 10 / 11 (x64)</strong></p>
@@ -56,7 +56,7 @@ Al abrir un archivo de video, audio o modelo 3D (`.stl`, `.obj`, `.glb`, `.gltf`
 * **CPU:** Marca, modelo, familia, stepping, conjuntos de instrucciones y distinción física de **P-Cores vs. E-Cores** con `__cpuid` y `GetLogicalProcessorInformationEx`.
 * **Placa / BIOS / RAM:** Lectura directa de la tabla SMBIOS (`RSMB`) con `GetSystemFirmwareTable` (capacidad, fabricante, velocidad MT/s y voltaje por ranura).
 * **GPU:** Enumeración física vía DXGI (`IDXGIFactory1`), filtrando adaptadores virtuales o emulados.
-* **Salud S.M.A.R.T. / NVMe nativa:** Lectura de NVMe Health Log (`Log Page 0x02`) y atributos ATA S.M.A.R.T. con veredicto transparente (`Bien` / `Atención` / `Crítico` / `No disponible`) y regla explicada.
+* **Salud S.M.A.R.T. / NVMe nativa:** Lectura de NVMe Health Log (`Log Page 0x02`) y atributos ATA S.M.A.R.T. con veredicto (`Bien` / `Atención` / `Crítico` / `No disponible`) y regla explicada.
 
 ### 3. 🌡️ Monitor Térmico en Tiempo Real
 * Lectura de temperatura en discos NVMe/SSD (`STORAGE_TEMPERATURE_DATA_DESCRIPTOR`), GPUs NVIDIA (`nvml.dll`), GPUs AMD (`atiadlxx.dll`), zonas ACPI y puente WMI para LibreHardwareMonitor/OpenHardwareMonitor.
@@ -108,7 +108,7 @@ Al abrir un archivo de video, audio o modelo 3D (`.stl`, `.obj`, `.glb`, `.gltf`
 * **Red y reposo:** `netsh winsock reset` + `ipconfig /flushdns`, y diagnóstico con `powercfg /requests` para detectar qué programas o controladores impiden que el equipo se suspenda.
 
 ### 16. 🎵 Reproductor de Música Retro (`otterswiss-audio.exe`)
-* **Ventana modular compacta**, de arranque instantáneo e independiente de la suite principal y del reproductor de video.
+* **Ventana modular compacta**, independiente de la suite principal y del reproductor de video.
 * **Pantalla LCD / LED en ámbar cálido (`#ffb000`):** marquesina animada de título y artista, reloj digital de tiempo transcurrido y *badges* técnicos en tiempo real (`KBPS`, `KHZ`, `STEREO/MONO` y formato).
 * **Analizador de espectro de 16 bandas (SVG)** con caída gravitacional suave y retención de picos (*Peak Hold*).
 * **Consola de control:** Anterior, Play, Pausa, Stop, Siguiente, abrir archivo o carpeta, deslizador de búsqueda, **Volumen** (0–130 %) y **Balance estéreo** (L / Centro / R).
