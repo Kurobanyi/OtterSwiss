@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Verifica que `libmpv-2.dll` (LGPL x64) exista en el directorio destino (`target\debug` por defecto)
 y descarga la versión fijada verificada por SHA-256 si falta.
@@ -33,7 +33,11 @@ if ($actual -ne $LibmpvSha256) {
     throw "SHA-256 inválido para libmpv-dev-lgpl: esperado $LibmpvSha256, obtenido $actual"
 }
 
-tar -xf $tmp -C $extDir
+if (Get-Command 7z -ErrorAction SilentlyContinue) {
+    7z e $tmp "-o$extDir" "libmpv-2.dll" -r -y | Out-Null
+} else {
+    tar -xf $tmp -C $extDir
+}
 $dll = Get-ChildItem -Path $extDir -Filter "libmpv-2.dll" -Recurse | Select-Object -First 1
 if (-not $dll) {
     Remove-Item $tmp -Force -ErrorAction SilentlyContinue
