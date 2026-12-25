@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.4.1] — 2026-12-25
 
 ### Correcciones
 - **Menú contextual en instalaciones por usuario (`src/core/context_menu.rs`):**
