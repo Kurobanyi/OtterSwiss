@@ -20,7 +20,7 @@ pub struct PaletteEntry {
     pub description: &'static str,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PaletteAction {
     Tab(ActiveTab),
     ExternalUrl(&'static str),
