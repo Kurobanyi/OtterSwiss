@@ -14,6 +14,7 @@ use crate::core::platform::elevation;
 use crate::core::repair::{self, RepairAction, RepairReport};
 use crate::core::store::app_store::{self, AppCategory, CuratedPackage, InstallSource};
 use crate::core::store::dependencies;
+use crate::core::sys_tools::{self, SuiteApp};
 use crate::core::system_report;
 use crate::ui::components::{
     ConfirmDialog, EmptyState, ProgressBar, StatusBanner, StoreAppIcon, Tone,
@@ -152,6 +153,7 @@ pub fn ToolsView() -> Element {
             ContextMenuCard { any_busy, local_working, ctx_active, session_log }
             PowerPlanCard { any_busy, current: power_current, has_backup: power_backup, session_log }
             Viewer3DCard {}
+            OtterSuiteCard {}
             BatchAppStoreCard {}
             RuntimesCard { any_busy }
         }
@@ -382,6 +384,105 @@ fn Viewer3DCard() -> Element {
                         button { class: "btn btn-sm btn-primary", onclick: launch, "{txt.viewer3d_open}" }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[component]
+fn OtterSuiteCard() -> Element {
+    let en = use_context::<Signal<Lang>>().read().is_en();
+    let txt = strings(en).tools;
+    let html_installed = use_hook(|| sys_tools::detect_suite_app(SuiteApp::OtterHtml).is_some());
+    let office_installed =
+        use_hook(|| sys_tools::detect_suite_app(SuiteApp::OtterOffice).is_some());
+    let mut launch_error = use_signal(|| Option::<Msg>::None);
+
+    let apps = [
+        (
+            SuiteApp::OtterHtml,
+            "\u{E943}",
+            txt.suite_html_desc,
+            html_installed,
+        ),
+        (
+            SuiteApp::OtterOffice,
+            "\u{E8A5}",
+            txt.suite_office_desc,
+            office_installed,
+        ),
+    ];
+
+    rsx! {
+        ToolsGroup {
+            title: txt.suite_title.to_string(),
+            note: Some(txt.suite_desc.to_string()),
+            div { class: "tl-panel",
+                for (app, icon, desc, installed) in apps {
+                    div { key: "{app.name()}", class: "tl-row",
+                        div { class: "tl-row-main",
+                            span { class: "tl-icon fluent-icon", "aria-hidden": "true", "{icon}" }
+                            div { class: "stack-1 grow",
+                                div { class: "fw-semibold", "{app.name()}" }
+                                div { class: "text-xs text-muted", "{desc}" }
+                            }
+                        }
+                        div { class: "tl-status",
+                            span {
+                                class: if installed { "badge badge-success" } else { "badge badge-warning" },
+                                span { class: "fluent-icon", "aria-hidden": "true",
+                                    if installed {
+                                        "\u{E73E}"
+                                    } else {
+                                        "\u{E896}"
+                                    }
+                                }
+                                if installed {
+                                    "{txt.suite_installed}"
+                                } else {
+                                    "{txt.suite_not_installed}"
+                                }
+                            }
+                            button {
+                                class: if installed { "btn btn-sm btn-primary" } else { "btn btn-sm" },
+                                onclick: move |_| {
+                                    launch_error.set(None);
+                                    if let Err(e) = sys_tools::open_or_download_suite_app(app) {
+                                        launch_error.set(Some(Msg::from(e)));
+                                    }
+                                },
+                                if installed {
+                                    "{txt.suite_open}"
+                                } else {
+                                    "{txt.suite_download}"
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "tl-row",
+                    div { class: "tl-row-main",
+                        span { class: "tl-icon fluent-icon", "aria-hidden": "true", "\u{E774}" }
+                        div { class: "stack-1 grow",
+                            div { class: "fw-semibold", "OtterSolutions" }
+                            div { class: "text-xs text-muted", "{txt.suite_portal_desc}" }
+                        }
+                    }
+                    div { class: "tl-status",
+                        span { class: "badge badge-info",
+                            span { class: "fluent-icon", "aria-hidden": "true", "\u{E774}" }
+                            "{txt.suite_portal_badge}"
+                        }
+                        button {
+                            class: "btn btn-sm",
+                            onclick: move |_| sys_tools::open_external_url(sys_tools::OTTER_SOLUTIONS_URL),
+                            "{txt.suite_visit}"
+                        }
+                    }
+                }
+            }
+            if let Some(err) = launch_error.read().clone() {
+                StatusBanner { tone: Tone::Danger, text: err.text(en) }
             }
         }
     }

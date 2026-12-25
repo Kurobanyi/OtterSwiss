@@ -165,7 +165,16 @@ mod tests {
     fn claves_de_tema_ida_y_vuelta() {
         for theme in Theme::ALL {
             assert_eq!(Theme::from_key(theme.key()), Some(theme));
+            assert!(
+                crate::core::prefs_backup::VALID_THEME_KEYS.contains(&theme.key()),
+                "falta {} en VALID_THEME_KEYS",
+                theme.key()
+            );
         }
+        assert_eq!(
+            crate::core::prefs_backup::VALID_THEME_KEYS.len(),
+            Theme::ALL.len()
+        );
         assert_eq!(Theme::from_key("inexistente"), None);
     }
 }

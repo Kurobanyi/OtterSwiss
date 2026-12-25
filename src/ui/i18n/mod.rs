@@ -123,6 +123,13 @@ impl Lang {
         }
     }
 
+    /// Resuelve un código BCP 47 / JSON (`"es"`, `"en"`, …) a su variante [`Lang`].
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|l| l.html_code().eq_ignore_ascii_case(code))
+    }
+
     /// Registra el idioma activo para las vistas que aún consultan `strings(en)`.
     pub fn set_active(self) {
         ACTIVE_LANG.store(self as u8, Ordering::Relaxed);
@@ -205,5 +212,18 @@ mod tests {
             cur = cur.toggle();
         }
         assert_eq!(cur, Lang::Es);
+        for lang in Lang::ALL {
+            assert_eq!(Lang::from_code(lang.html_code()), Some(lang));
+            assert!(
+                crate::core::prefs_backup::VALID_LANG_CODES.contains(&lang.html_code()),
+                "falta {} en VALID_LANG_CODES",
+                lang.html_code()
+            );
+        }
+        assert_eq!(
+            crate::core::prefs_backup::VALID_LANG_CODES.len(),
+            Lang::ALL.len()
+        );
+        assert_eq!(Lang::from_code("xx"), None);
     }
 }

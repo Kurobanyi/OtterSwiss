@@ -26,6 +26,13 @@ pub struct SettingsStrings {
     pub store_checklist_title: &'static str,
     pub store_check_1: &'static str,
     pub store_check_2: &'static str,
+    pub prefs_backup_title: &'static str,
+    pub prefs_backup_hint: &'static str,
+    pub prefs_export_btn: &'static str,
+    pub prefs_import_btn: &'static str,
+    pub prefs_exported: fn(&str) -> String,
+    pub prefs_imported: &'static str,
+    pub prefs_not_found: fn(&str) -> String,
 }
 
 pub static ES: SettingsStrings = SettingsStrings {
@@ -54,6 +61,13 @@ pub static ES: SettingsStrings = SettingsStrings {
     store_checklist_title: "Comprobación manual recomendada:",
     store_check_1: "1. En Inicio, aplica «Mostrar extensiones de archivos conocidas» y confirma en el Explorador de Windows que se muestran .exe, .zip, etc.",
     store_check_2: "2. Abre regedit.exe fuera del paquete y comprueba que HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt vale 0.",
+    prefs_backup_title: "Respaldo de configuración",
+    prefs_backup_hint: "Exporta o importa tus preferencias de idioma y tema en formato JSON (otterswiss-settings.json).",
+    prefs_export_btn: "Exportar configuración",
+    prefs_import_btn: "Importar configuración",
+    prefs_exported: |path| format!("Configuración exportada en: {path}"),
+    prefs_imported: "Configuración importada y aplicada.",
+    prefs_not_found: |path| format!("No se encontró el archivo de configuración: {path}"),
 };
 
 pub static EN: SettingsStrings = SettingsStrings {
@@ -82,6 +96,13 @@ pub static EN: SettingsStrings = SettingsStrings {
     store_checklist_title: "Recommended manual checklist:",
     store_check_1: "1. On Home, apply “Show known file extensions” and confirm in Windows Explorer that .exe, .zip, etc. are visible.",
     store_check_2: "2. Open regedit.exe outside the package and verify HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt equals 0.",
+    prefs_backup_title: "Settings backup",
+    prefs_backup_hint: "Export or import your language and theme preferences in JSON format (otterswiss-settings.json).",
+    prefs_export_btn: "Export settings",
+    prefs_import_btn: "Import settings",
+    prefs_exported: |path| format!("Settings exported to: {path}"),
+    prefs_imported: "Settings imported and applied.",
+    prefs_not_found: |path| format!("Settings file not found: {path}"),
 };
 
 pub static PT: SettingsStrings = SettingsStrings {
@@ -110,6 +131,13 @@ pub static PT: SettingsStrings = SettingsStrings {
     store_checklist_title: "Verificação manual recomendada:",
     store_check_1: "1. No Início, aplique «Mostrar extensões de arquivos conhecidas» e confirme no Explorador.",
     store_check_2: "2. Abra o regedit.exe fora do pacote e confirme que HideFileExt é igual a 0.",
+    prefs_backup_title: "Backup de configurações",
+    prefs_backup_hint: "Exporte ou importe suas preferências de idioma e tema em formato JSON (otterswiss-settings.json).",
+    prefs_export_btn: "Exportar configurações",
+    prefs_import_btn: "Importar configurações",
+    prefs_exported: |path| format!("Configurações exportadas em: {path}"),
+    prefs_imported: "Configurações importadas e aplicadas.",
+    prefs_not_found: |path| format!("Arquivo de configurações não encontrado: {path}"),
 };
 
 pub static FR: SettingsStrings = SettingsStrings {
@@ -138,6 +166,13 @@ pub static FR: SettingsStrings = SettingsStrings {
     store_checklist_title: "Vérification manuelle recommandée :",
     store_check_1: "1. Dans Accueil, appliquez « Afficher les extensions de fichiers connues ».",
     store_check_2: "2. Ouvrez regedit.exe hors du paquet et vérifiez que HideFileExt vaut 0.",
+    prefs_backup_title: "Sauvegarde des paramètres",
+    prefs_backup_hint: "Exportez ou importez vos préférences de langue et de thème au format JSON (otterswiss-settings.json).",
+    prefs_export_btn: "Exporter les paramètres",
+    prefs_import_btn: "Importer les paramètres",
+    prefs_exported: |path| format!("Paramètres exportés vers : {path}"),
+    prefs_imported: "Paramètres importés et appliqués.",
+    prefs_not_found: |path| format!("Fichier de paramètres introuvable : {path}"),
 };
 
 pub static DE: SettingsStrings = SettingsStrings {
@@ -166,6 +201,13 @@ pub static DE: SettingsStrings = SettingsStrings {
     store_checklist_title: "Empfohlene manuelle Prüfung:",
     store_check_1: "1. Aktivieren Sie auf Start „Bekannte Dateierweiterungen anzeigen“.",
     store_check_2: "2. Prüfen Sie außerhalb des Pakets in regedit.exe, ob HideFileExt auf 0 steht.",
+    prefs_backup_title: "Einstellungen sichern",
+    prefs_backup_hint: "Exportieren oder importieren Sie Ihre Sprach- und Designeinstellungen als JSON (otterswiss-settings.json).",
+    prefs_export_btn: "Einstellungen exportieren",
+    prefs_import_btn: "Einstellungen importieren",
+    prefs_exported: |path| format!("Einstellungen exportiert nach: {path}"),
+    prefs_imported: "Einstellungen importiert und angewendet.",
+    prefs_not_found: |path| format!("Einstellungsdatei nicht gefunden: {path}"),
 };
 
 pub static IT: SettingsStrings = SettingsStrings {
@@ -194,6 +236,13 @@ pub static IT: SettingsStrings = SettingsStrings {
     store_checklist_title: "Controllo manuale consigliato:",
     store_check_1: "1. In Home applica «Mostra estensioni file conosciute» e verifica in Esplora file.",
     store_check_2: "2. Apri regedit.exe fuori dal pacchetto e verifica che HideFileExt sia 0.",
+    prefs_backup_title: "Backup delle impostazioni",
+    prefs_backup_hint: "Esporta o importa le preferenze di lingua e tema in formato JSON (otterswiss-settings.json).",
+    prefs_export_btn: "Esporta impostazioni",
+    prefs_import_btn: "Importa impostazioni",
+    prefs_exported: |path| format!("Impostazioni esportate in: {path}"),
+    prefs_imported: "Impostazioni importate e applicate.",
+    prefs_not_found: |path| format!("File di impostazioni non trovato: {path}"),
 };
 
 pub static JA: SettingsStrings = SettingsStrings {
@@ -222,6 +271,13 @@ pub static JA: SettingsStrings = SettingsStrings {
     store_checklist_title: "推奨される手動チェック:",
     store_check_1: "1. ホームで「既知のファイル拡張子を表示」を適用し、エクスプローラーで確認します。",
     store_check_2: "2. パッケージ外で regedit.exe を開き、HideFileExt が 0 であることを確認します。",
+    prefs_backup_title: "設定のバックアップ",
+    prefs_backup_hint: "言語とテーマの設定を JSON 形式 (otterswiss-settings.json) でエクスポートまたはインポートします。",
+    prefs_export_btn: "設定をエクスポート",
+    prefs_import_btn: "設定をインポート",
+    prefs_exported: |path| format!("設定をエクスポートしました: {path}"),
+    prefs_imported: "設定をインポートして適用しました。",
+    prefs_not_found: |path| format!("設定ファイルが見つかりません: {path}"),
 };
 
 pub static ZH: SettingsStrings = SettingsStrings {
@@ -250,6 +306,13 @@ pub static ZH: SettingsStrings = SettingsStrings {
     store_checklist_title: "建议的手动检查：",
     store_check_1: "1. 在主页应用“显示已知文件扩展名”，并在资源管理器中确认生效。",
     store_check_2: "2. 在沙盒外打开 regedit.exe，确认 HideFileExt 值为 0。",
+    prefs_backup_title: "配置备份",
+    prefs_backup_hint: "以 JSON 格式 (otterswiss-settings.json) 导出或导入语言和主题偏好设置。",
+    prefs_export_btn: "导出配置",
+    prefs_import_btn: "导入配置",
+    prefs_exported: |path| format!("配置已导出至：{path}"),
+    prefs_imported: "配置已导入并应用。",
+    prefs_not_found: |path| format!("未找到配置文件：{path}"),
 };
 
 pub static LT: SettingsStrings = SettingsStrings {
@@ -278,6 +341,13 @@ pub static LT: SettingsStrings = SettingsStrings {
     store_checklist_title: "Rekomenduojama rankinė patikra:",
     store_check_1: "1. Pradžioje pritaikykite „Rodyti žinomus failų plėtinius“ ir Windows failų naršyklėje patikrinkite, ar matomi .exe, .zip ir kt.",
     store_check_2: "2. Atidarykite regedit.exe už paketo ribų ir patikrinkite, ar HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt reikšmė lygi 0.",
+    prefs_backup_title: "Nustatymų atsarginė kopija",
+    prefs_backup_hint: "Eksportuokite arba importuokite kalbos ir temos nuostatas JSON formatu (otterswiss-settings.json).",
+    prefs_export_btn: "Eksportuoti nustatymus",
+    prefs_import_btn: "Importuoti nustatymus",
+    prefs_exported: |path| format!("Nustatymai eksportuoti į: {path}"),
+    prefs_imported: "Nustatymai importuoti ir pritaikyti.",
+    prefs_not_found: |path| format!("Nustatymų failas nerastas: {path}"),
 };
 
 pub static HI: SettingsStrings = SettingsStrings {
@@ -306,6 +376,13 @@ pub static HI: SettingsStrings = SettingsStrings {
     store_checklist_title: "अनुशंसित मैनुअल जाँच:",
     store_check_1: "1. होम पर “ज्ञात फ़ाइल एक्सटेंशन दिखाएँ” लागू करें और Windows Explorer में पुष्टि करें कि .exe, .zip आदि दिखाई दे रहे हैं।",
     store_check_2: "2. पैकेज के बाहर regedit.exe खोलें और पुष्टि करें कि HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt का मान 0 है।",
+    prefs_backup_title: "सेटिंग्स बैकअप",
+    prefs_backup_hint: "अपनी भाषा और थीम प्राथमिकताओं को JSON प्रारूप (otterswiss-settings.json) में एक्सपोर्ट या इम्पोर्ट करें।",
+    prefs_export_btn: "सेटिंग्स एक्सपोर्ट करें",
+    prefs_import_btn: "सेटिंग्स इम्पोर्ट करें",
+    prefs_exported: |path| format!("सेटिंग्स यहाँ एक्सपोर्ट की गईं: {path}"),
+    prefs_imported: "सेटिंग्स इम्पोर्ट और लागू की गईं।",
+    prefs_not_found: |path| format!("सेटिंग्स फ़ाइल नहीं मिली: {path}"),
 };
 
 #[cfg(test)]
@@ -342,9 +419,24 @@ mod tests {
                 s.store_checklist_title,
                 s.store_check_1,
                 s.store_check_2,
+                s.prefs_backup_title,
+                s.prefs_backup_hint,
+                s.prefs_export_btn,
+                s.prefs_import_btn,
+                s.prefs_imported,
             ] {
                 assert!(!f.trim().is_empty());
             }
+            assert!(
+                !(s.prefs_exported)("otterswiss-settings.json")
+                    .trim()
+                    .is_empty()
+            );
+            assert!(
+                !(s.prefs_not_found)("otterswiss-settings.json")
+                    .trim()
+                    .is_empty()
+            );
         }
     }
 }

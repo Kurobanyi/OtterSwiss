@@ -72,6 +72,17 @@ pub struct ToolsStrings {
     pub quick_undo_ctx_menu: &'static str,
     pub quick_ctx_installed: &'static str,
     pub quick_ctx_removed: &'static str,
+    pub suite_title: &'static str,
+    pub suite_desc: &'static str,
+    pub suite_html_desc: &'static str,
+    pub suite_office_desc: &'static str,
+    pub suite_portal_desc: &'static str,
+    pub suite_installed: &'static str,
+    pub suite_not_installed: &'static str,
+    pub suite_portal_badge: &'static str,
+    pub suite_open: &'static str,
+    pub suite_download: &'static str,
+    pub suite_visit: &'static str,
 }
 
 pub static ES: ToolsStrings = ToolsStrings {
@@ -146,6 +157,17 @@ pub static ES: ToolsStrings = ToolsStrings {
     quick_undo_ctx_menu: "Quitar menú contextual",
     quick_ctx_installed: "Menú contextual instalado.",
     quick_ctx_removed: "Menú contextual desinstalado.",
+    suite_title: "Suite Otter",
+    suite_desc: "Otras herramientas del ecosistema Otter. Si están instaladas se abren localmente; si no, te llevan a la descarga oficial.",
+    suite_html_desc: "Editor educativo de HTML, CSS y JS.",
+    suite_office_desc: "Suite de análisis de datos, BI y SQL.",
+    suite_portal_desc: "Portal oficial con descargas y novedades de la suite Otter.",
+    suite_installed: "Instalada",
+    suite_not_installed: "No instalada",
+    suite_portal_badge: "Web oficial",
+    suite_open: "Abrir",
+    suite_download: "Descargar",
+    suite_visit: "Abrir web",
 };
 
 pub static EN: ToolsStrings = ToolsStrings {
@@ -220,6 +242,17 @@ pub static EN: ToolsStrings = ToolsStrings {
     quick_undo_ctx_menu: "Remove context menu",
     quick_ctx_installed: "Context menu installed.",
     quick_ctx_removed: "Context menu removed.",
+    suite_title: "Otter Suite",
+    suite_desc: "Companion tools from the Otter ecosystem. Installed apps launch locally; otherwise the official download page opens.",
+    suite_html_desc: "Educational HTML, CSS and JS editor.",
+    suite_office_desc: "Data analysis, BI and SQL suite.",
+    suite_portal_desc: "Official portal with downloads and news for the Otter suite.",
+    suite_installed: "Installed",
+    suite_not_installed: "Not installed",
+    suite_portal_badge: "Official web",
+    suite_open: "Open",
+    suite_download: "Download",
+    suite_visit: "Open website",
 };
 
 #[cfg(test)]
@@ -300,6 +333,17 @@ mod tests {
                 s.quick_undo_ctx_menu,
                 s.quick_ctx_installed,
                 s.quick_ctx_removed,
+                s.suite_title,
+                s.suite_desc,
+                s.suite_html_desc,
+                s.suite_office_desc,
+                s.suite_portal_desc,
+                s.suite_installed,
+                s.suite_not_installed,
+                s.suite_portal_badge,
+                s.suite_open,
+                s.suite_download,
+                s.suite_visit,
             ] {
                 assert!(!f.trim().is_empty());
                 assert!(!f.contains("..."), "usar «…»: {f}");

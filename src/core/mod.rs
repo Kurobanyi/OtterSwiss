@@ -24,6 +24,7 @@ pub mod hash;
 pub mod monitor;
 pub mod optimize;
 pub mod player;
+pub mod prefs_backup;
 pub(crate) mod progress;
 pub mod repair;
 pub mod rollback;

@@ -1,5 +1,16 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **Detección local y tarjeta «Suite Otter» en Herramientas + lanzamiento local desde `Ctrl+K` (`src/core/sys_tools.rs`, `src/ui/views/tools.rs`, `src/ui/i18n/tools.rs`, `src/ui/components/command_palette.rs`):**
+  - Añadido `SuiteApp` (`OtterHtml`, `OtterOffice`), `candidate_suite_exe_paths`, `detect_suite_app` (validado con `canonical_dos_path` + `path_is_strictly_under` sobre `%LOCALAPPDATA%\Programs`, `Program Files` y `Program Files (x86)`, sin `unsafe`) y `open_or_download_suite_app` (lanza el ejecutable local si existe o abre el enlace oficial de descarga en OtterSolutions).
+  - Añadida la tarjeta compacta `OtterSuiteCard` en **Herramientas** con estado (*Instalada* / *No instalada*) y botón **Abrir** / **Descargar** para **OtterHTML**, **OtterOffice** y **OtterSolutions**.
+  - Añadido `PaletteAction::SuiteApp(SuiteApp)` en `CommandPalette` (`Ctrl+K`) para abrir **OtterHTML** y **OtterOffice** localmente cuando estén instaladas, o abrir su descarga oficial en caso contrario.
+- **Exportar e importar preferencias en JSON (`src/core/prefs_backup/mod.rs`, `src/core/mod.rs`, `src/ui/views/settings.rs`, `src/ui/i18n/settings.rs`, `src/ui/i18n/mod.rs`, `src/ui/theme.rs`):**
+  - Añadido el módulo `prefs_backup` para serializar, validar (aplicación `"OtterSwiss"`, `format: 1`, códigos de idioma y claves de tema válidos, límite seguro de tamaño), exportar de forma segura (`write_file_inside`) e importar (`read_bounded_bytes`) el archivo `otterswiss-settings.json`.
+  - Añadida en **Configuración** la sección **Respaldo de configuración** con botones **Exportar configuración** (muestra la ruta guardada en un banner) e **Importar configuración** (valida y aplica idioma y tema en vivo), con textos completos en los 10 idiomas.
+
 ## [7.6.0] — 2026-12-25
 
 ### Novedades y mejoras

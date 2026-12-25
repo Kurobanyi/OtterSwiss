@@ -2,15 +2,12 @@
 
 use dioxus::prelude::*;
 
-use crate::core::sys_tools::open_external_url;
+use crate::core::sys_tools::{
+    OTTER_SOLUTIONS_URL, SuiteApp, open_external_url, open_or_download_suite_app,
+};
 use crate::ui::app::ActiveTab;
 use crate::ui::components::Modal;
 use crate::ui::i18n::Lang;
-
-pub const OTTER_SOLUTIONS_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev";
-pub const OTTER_HTML_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterHTML";
-pub const OTTER_OFFICE_URL: &str =
-    "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterOffice";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteEntry {
@@ -24,6 +21,7 @@ pub struct PaletteEntry {
 pub enum PaletteAction {
     Tab(ActiveTab),
     ExternalUrl(&'static str),
+    SuiteApp(SuiteApp),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,7 +130,7 @@ pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
     let suite = [
         (
             "suite-ottersolutions",
-            OTTER_SOLUTIONS_URL,
+            PaletteAction::ExternalUrl(OTTER_SOLUTIONS_URL),
             "\u{E774}",
             txt.suite_portal_label,
             txt.suite_portal_desc,
@@ -140,7 +138,7 @@ pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
         ),
         (
             "suite-otterhtml",
-            OTTER_HTML_URL,
+            PaletteAction::SuiteApp(SuiteApp::OtterHtml),
             "\u{E943}",
             txt.suite_html_label,
             txt.suite_html_desc,
@@ -148,7 +146,7 @@ pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
         ),
         (
             "suite-otteroffice",
-            OTTER_OFFICE_URL,
+            PaletteAction::SuiteApp(SuiteApp::OtterOffice),
             "\u{E8A5}",
             txt.suite_office_label,
             txt.suite_office_desc,
@@ -158,7 +156,7 @@ pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
 
     suite
         .into_iter()
-        .filter_map(|(key, url, icon, label, description, keywords)| {
+        .filter_map(|(key, action, icon, label, description, keywords)| {
             let matches = if terms.is_empty() {
                 true
             } else {
@@ -172,13 +170,23 @@ pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
             };
             matches.then_some(PaletteItem {
                 key: key.to_string(),
-                action: PaletteAction::ExternalUrl(url),
+                action,
                 icon,
                 label,
                 description,
             })
         })
         .collect()
+}
+
+fn execute_palette_action(action: PaletteAction, on_select: EventHandler<ActiveTab>) {
+    match action {
+        PaletteAction::Tab(tab) => on_select.call(tab),
+        PaletteAction::ExternalUrl(url) => open_external_url(url),
+        PaletteAction::SuiteApp(app) => {
+            let _ = open_or_download_suite_app(app);
+        }
+    }
 }
 
 #[component]
@@ -257,10 +265,7 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
                                 let idx = (*selected_idx.peek())
                                     .min(items_for_keys.len().saturating_sub(1));
                                 if let Some(item) = items_for_keys.get(idx) {
-                                    match item.action {
-                                        PaletteAction::Tab(tab) => on_select.call(tab),
-                                        PaletteAction::ExternalUrl(url) => open_external_url(url),
-                                    }
+                                    execute_palette_action(item.action, on_select);
                                     on_close.call(());
                                 }
                             }
@@ -288,10 +293,7 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
                                         "data-active": if is_active { "true" } else { "false" },
                                         onmouseenter: move |_| selected_idx.set(idx),
                                         onclick: move |_| {
-                                            match action {
-                                                PaletteAction::Tab(tab) => on_select.call(tab),
-                                                PaletteAction::ExternalUrl(url) => open_external_url(url),
-                                            }
+                                            execute_palette_action(action, on_select);
                                             on_close.call(());
                                         },
                                         span { class: "fluent-icon palette-item-icon", "aria-hidden": "true", "{item.icon}" }
@@ -373,19 +375,19 @@ mod tests {
     fn hub_suite_otter_devuelve_y_filtra_tres_enlaces() {
         let all = filter_suite_entries("", Lang::Es);
         assert_eq!(all.len(), 3);
-        let urls: HashSet<PaletteAction> = all.iter().map(|item| item.action).collect();
-        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_SOLUTIONS_URL)));
-        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_HTML_URL)));
-        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_OFFICE_URL)));
+        let actions: HashSet<PaletteAction> = all.iter().map(|item| item.action).collect();
+        assert!(actions.contains(&PaletteAction::ExternalUrl(OTTER_SOLUTIONS_URL)));
+        assert!(actions.contains(&PaletteAction::SuiteApp(SuiteApp::OtterHtml)));
+        assert!(actions.contains(&PaletteAction::SuiteApp(SuiteApp::OtterOffice)));
         assert!(
             filter_suite_entries("otterhtml", Lang::En)
                 .iter()
-                .any(|item| item.action == PaletteAction::ExternalUrl(OTTER_HTML_URL))
+                .any(|item| item.action == PaletteAction::SuiteApp(SuiteApp::OtterHtml))
         );
         assert!(
             filter_suite_entries("otteroffice", Lang::En)
                 .iter()
-                .any(|item| item.action == PaletteAction::ExternalUrl(OTTER_OFFICE_URL))
+                .any(|item| item.action == PaletteAction::SuiteApp(SuiteApp::OtterOffice))
         );
     }
 }

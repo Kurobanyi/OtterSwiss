@@ -3,8 +3,11 @@
 
 use dioxus::prelude::*;
 
+use crate::core::error::CoreError;
 use crate::core::platform::package;
-use crate::ui::i18n::{Lang, strings};
+use crate::core::prefs_backup;
+use crate::ui::components::{StatusBanner, Tone};
+use crate::ui::i18n::{Lang, Msg, strings};
 use crate::ui::layout::{LayoutPrefs, NavStyle};
 use crate::ui::theme::Theme;
 
@@ -13,6 +16,7 @@ pub fn SettingsView() -> Element {
     let mut layout = use_context::<Signal<LayoutPrefs>>();
     let mut theme = use_context::<Signal<Theme>>();
     let mut lang = use_context::<Signal<Lang>>();
+    let mut backup_status = use_signal(|| Option::<(Msg, Tone)>::None);
     let en = lang.read().is_en();
     let txt = strings(en).settings;
     let current = *layout.read();
@@ -22,6 +26,58 @@ pub fn SettingsView() -> Element {
     let mut set_layout = move |next: LayoutPrefs| {
         layout.set(next);
         next.save_persisted();
+    };
+
+    let on_export_prefs = move |_| {
+        let cur_lang = lang.read().html_code();
+        let cur_theme = theme.read().key();
+        match prefs_backup::export_settings_backup(cur_lang, cur_theme) {
+            Ok(path) => {
+                let display_path = path.display().to_string();
+                backup_status.set(Some((
+                    Msg::new(move |is_en| (strings(is_en).settings.prefs_exported)(&display_path)),
+                    Tone::Success,
+                )));
+            }
+            Err(e) => backup_status.set(Some((Msg::from(e), Tone::Danger))),
+        }
+    };
+
+    let on_import_prefs = move |_| match prefs_backup::import_settings_backup() {
+        Ok(Some(imported)) => {
+            if let (Some(next_lang), Some(next_theme)) = (
+                Lang::from_code(&imported.lang),
+                Theme::from_key(&imported.theme),
+            ) {
+                next_lang.set_active();
+                lang.set(next_lang);
+                next_lang.save_persisted();
+                theme.set(next_theme);
+                next_theme.save_persisted();
+                backup_status.set(Some((
+                    Msg::new(|is_en| strings(is_en).settings.prefs_imported.to_string()),
+                    Tone::Success,
+                )));
+            } else {
+                backup_status.set(Some((
+                    Msg::from(CoreError::Validation(format!(
+                        "Idioma o tema no soportado ({}, {})",
+                        imported.lang, imported.theme
+                    ))),
+                    Tone::Danger,
+                )));
+            }
+        }
+        Ok(None) => {
+            let expected = prefs_backup::settings_backup_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| prefs_backup::SETTINGS_BACKUP_FILE.to_string());
+            backup_status.set(Some((
+                Msg::new(move |is_en| (strings(is_en).settings.prefs_not_found)(&expected)),
+                Tone::Warning,
+            )));
+        }
+        Err(e) => backup_status.set(Some((Msg::from(e), Tone::Danger))),
     };
 
     rsx! {
@@ -147,6 +203,28 @@ pub fn SettingsView() -> Element {
                             "{l.native_name()}"
                         }
                     }
+                }
+            }
+
+            section { class: "set-section",
+                div { class: "set-head",
+                    h2 { class: "section-title", "{txt.prefs_backup_title}" }
+                    p { class: "text-muted", "{txt.prefs_backup_hint}" }
+                }
+                div { class: "row-start",
+                    button {
+                        class: "btn btn-sm btn-primary",
+                        onclick: on_export_prefs,
+                        "{txt.prefs_export_btn}"
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        onclick: on_import_prefs,
+                        "{txt.prefs_import_btn}"
+                    }
+                }
+                if let Some((msg, tone)) = backup_status.read().clone() {
+                    StatusBanner { tone, text: msg.text(en) }
                 }
             }
 
