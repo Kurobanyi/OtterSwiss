@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Unreleased]
+## [7.4.0] — 2026-12-25
 
 ### Novedades y mejoras
 - **Buscador global con `Ctrl+K` (`src/ui/components/command_palette.rs`, `src/ui/app.rs`, `src/ui/document.rs`, `src/ui/i18n/shell.rs`, `assets/main.css`):**
