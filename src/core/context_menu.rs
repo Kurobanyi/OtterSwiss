@@ -157,10 +157,8 @@ fn classify_install_location(
     {
         return Some(MenuHive::Machine);
     }
-    if let Some(user_dir) = user_programs_dir {
-        if path_is_strictly_under(exe_canon, user_dir) {
-            return Some(MenuHive::CurrentUser);
-        }
+    if user_programs_dir.is_some_and(|user_dir| path_is_strictly_under(exe_canon, user_dir)) {
+        return Some(MenuHive::CurrentUser);
     }
     None
 }
