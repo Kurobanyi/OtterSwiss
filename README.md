@@ -36,7 +36,7 @@ El proyecto se distribuye como **tres ejecutables** independientes:
 | `otterswiss-player.exe` | Reproductor de video por GPU con shaders, ecualizador y extractor FLAC. |
 | `otterswiss-audio.exe` | Reproductor de música retro con analizador de espectro, ecualizador y lista de reproducción. |
 
-Al abrir un archivo de video, audio o modelo 3D (`.stl`, `.obj`, `.glb`, `.gltf`), `otter_swiss.exe` lo detecta y abre directamente el reproductor satélite o la ventana independiente del visor 3D sin cargar la suite completa. La interfaz incluye **10 idiomas** (ES, EN, PT, FR, DE, IT, JA, ZH, LT, HI) y temas visuales incluyendo **Noche estrellada** con cielo animado.
+Al abrir un archivo de video, audio o modelo 3D (`.stl`, `.obj`, `.glb`, `.gltf`), `otter_swiss.exe` lo detecta y abre directamente el reproductor satélite o la ventana independiente del visor 3D sin cargar la suite completa. La interfaz incluye buscador global con **`Ctrl+K`**, **10 idiomas** (ES, EN, PT, FR, DE, IT, JA, ZH, LT, HI) y temas visuales incluyendo **Noche estrellada** con cielo animado.
 
 ---
 
