@@ -349,6 +349,84 @@ pub static ZH: CleanerStrings = CleanerStrings {
     removed_skipped: |a0, a1| format!("已删除：{a0} · 已跳过：{a1}"),
 };
 
+pub static LT: CleanerStrings = CleanerStrings {
+    all_temp_files_skip_24h: "Ištrinti visus laikinuosius failus",
+    all_temp_files_desc: "Apima ir naujesnius nei 24 val. failus. Naudojami failai praleidžiami.",
+    empty_recycle_bin_desc: "Visam laikui: vėliau failų atkurti nebus galima.",
+    options: "Ką išvalyti",
+    results: "Rezultatas",
+    skipped_reason: "Praleista",
+    cleanup_done: "Valymas baigtas.",
+    cleanup_cancelled: "Valymas atšauktas: žemiau pateikta, kas spėta ištrinti.",
+    before_cleaning: "Prieš valymą",
+    clean_now: "Valyti dabar",
+    cleaning: "Valoma…",
+    cleanup: "Valymas",
+    cleanup_progress: "Valymo eiga",
+    close_open_apps_except_otterswiss: "Uždarykite atidarytas programas, išskyrus OtterSwiss, kad išvengtumėte užrakintų failų.",
+    details: "Išsamiau",
+    empty_recycle_bin_permanent: "Išvalyti Šiukšlinę",
+    files: "failų",
+    files_removed: "Ištrinta failų",
+    mode_full_0h: "Visiškas režimas: be laukimo",
+    mode_safe_24h: "Saugus režimas: senesni nei 24 val.",
+    safe_temp_cache_purge: "Pašalina laikinuosius failus ir sistemos podėlį. Pagal numatytuosius nustatymus ištrina tik tai, kas nenaudota ilgiau nei 24 valandas.",
+    space_freed: "Atlaisvinta vietos",
+    start_cleanup: "Pradėti valymą",
+    system_cleaner: "Atlaisvinti vietos",
+    the_recycle_bin_will_be: "Šiukšlinė bus išvalyta: jos failų vėliau atkurti nebus galima.",
+    weekly_schedule_title: "Automatinis savaitinis valymas (sekmadieniais 03:00)",
+    weekly_schedule_desc: "Suplanuoja saugią Windows užduotį (> 24 val. senumo failai, niekada neišvalo Šiukšlinės).",
+    dism_cleanup_title: "Windows komponentų valymas (WinSxS / DISM)",
+    dism_cleanup_desc: "Pašalina pakeistus atnaujinimų failus išsaugant galimybę juos pašalinti (reikia administratoriaus teisių).",
+    dism_cleanup_btn: "Valyti WinSxS",
+    dism_running: "Valomas WinSxS…",
+    dism_done: "Windows komponentų valymas (DISM) baigtas.",
+    categories_could_not_be_cleaned: |error_count| {
+        format!("{error_count} kategorijų nepavyko išvalyti. Žr. išsamią informaciją.")
+    },
+    removed_skipped: |a0, a1| format!("Ištrinta: {a0} · Praleista: {a1}"),
+};
+
+pub static HI: CleanerStrings = CleanerStrings {
+    all_temp_files_skip_24h: "सभी अस्थायी फ़ाइलें हटाएँ",
+    all_temp_files_desc: "24 घंटे से नई फ़ाइलें भी शामिल हैं। उपयोग में आ रही फ़ाइलें छोड़ दी जाती हैं।",
+    empty_recycle_bin_desc: "स्थायी: इसके बाद फ़ाइलें पुनर्प्राप्त नहीं की जा सकेंगी।",
+    options: "क्या साफ़ करें",
+    results: "परिणाम",
+    skipped_reason: "छोड़ा गया",
+    cleanup_done: "सफ़ाई पूरी हुई।",
+    cleanup_cancelled: "सफ़ाई रद्द की गई: रुकने से पहले हटाई गई फ़ाइलें नीचे हैं।",
+    before_cleaning: "सफ़ाई से पहले",
+    clean_now: "अभी साफ़ करें",
+    cleaning: "साफ़ हो रहा है…",
+    cleanup: "सफ़ाई",
+    cleanup_progress: "सफ़ाई प्रगति",
+    close_open_apps_except_otterswiss: "लॉक फ़ाइलों से बचने के लिए OtterSwiss को छोड़कर खुली ऐप्स बंद करें।",
+    details: "विवरण",
+    empty_recycle_bin_permanent: "रीसायकल बिन खाली करें",
+    files: "फ़ाइलें",
+    files_removed: "हटाई गई फ़ाइलें",
+    mode_full_0h: "पूर्ण मोड: बिना प्रतीक्षा",
+    mode_safe_24h: "सुरक्षित मोड: 24 घंटे से पुरानी",
+    safe_temp_cache_purge: "अस्थायी फ़ाइलें और सिस्टम कैश हटाता है। डिफ़ॉल्ट रूप से केवल वही हटाता है जो 24 घंटे से अधिक समय से उपयोग में नहीं है।",
+    space_freed: "खाली किया गया स्थान",
+    start_cleanup: "सफ़ाई शुरू करें",
+    system_cleaner: "स्थान खाली करें",
+    the_recycle_bin_will_be: "रीसायकल बिन खाली कर दिया जाएगा: इसकी फ़ाइलें बाद में पुनर्प्राप्त नहीं हो सकेंगी।",
+    weekly_schedule_title: "स्वचालित साप्ताहिक सफ़ाई (रविवार 03:00)",
+    weekly_schedule_desc: "एक सुरक्षित Windows कार्य शेड्यूल करता है (> 24 घंटे पुरानी फ़ाइलें, रीसायकल बिन कभी खाली नहीं करता)।",
+    dism_cleanup_title: "Windows घटक सफ़ाई (WinSxS / DISM)",
+    dism_cleanup_desc: "अनइंस्टॉल समर्थन बनाए रखते हुए प्रतिस्थापित अपडेट फ़ाइलें हटाता है (प्रशासक आवश्यक)।",
+    dism_cleanup_btn: "WinSxS साफ़ करें",
+    dism_running: "WinSxS साफ़ हो रहा है…",
+    dism_done: "Windows घटक सफ़ाई (DISM) पूरी हुई।",
+    categories_could_not_be_cleaned: |error_count| {
+        format!("{error_count} श्रेणियाँ साफ़ नहीं की जा सकीं। विवरण देखें।")
+    },
+    removed_skipped: |a0, a1| format!("हटाया गया: {a0} · छोड़ा गया: {a1}"),
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,7 +434,7 @@ mod tests {
     /// Ningún texto vacío en ningún idioma.
     #[test]
     fn textos_completos() {
-        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH] {
+        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH, &LT, &HI] {
             for f in [
                 s.all_temp_files_skip_24h,
                 s.all_temp_files_desc,

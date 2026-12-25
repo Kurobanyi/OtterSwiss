@@ -568,6 +568,140 @@ pub static ZH: ShellStrings = ShellStrings {
     quick_search_open_aria: "打开快速搜索 (Ctrl+K)",
 };
 
+pub static LT: ShellStrings = ShellStrings {
+    window_title: "OtterSwiss — Gimtasis Win32 rinkinys",
+    window_title_archiver: "OtterSwiss — Archyvatorius",
+    webview2_title: "OtterSwiss — Reikalinga WebView2",
+    webview2_ask: "OtterSwiss reikia Microsoft Edge WebView2 Runtime langui rodyti, tačiau jis neįdiegtas.\n\n\
+        Atsisiųsti ir įdiegti dabar iš Microsoft? (apie 2 MB, patikrinama prieš paleidžiant)",
+    webview2_not_detected: "WebView2 įdiegta, bet dar neaptinkama. Paleiskite OtterSwiss iš naujo.",
+    webview2_failed: |e| {
+        format!(
+            "Nepavyko įdiegti WebView2: {e}\n\nĮdiekite ją iš \
+             https://developer.microsoft.com/microsoft-edge/webview2/ ir vėl atidarykite OtterSwiss."
+        )
+    },
+    panic_title: "OtterSwiss — Netikėta klaida",
+    panic_intro: "OtterSwiss užsidarė dėl netikėtos klaidos:",
+    panic_unknown: "nežinoma klaida",
+    download_and_install: "Atsisiųsti ir įdiegti",
+    release_notes: "Laidos pastabos:",
+    update_available_v: |a0| format!("Yra atnaujinimas: v{a0}"),
+    current_version_v_new_version: |pkg_ver, a1| {
+        format!("Dabartinė versija: v{pkg_ver} → Nauja versija: v{a1}")
+    },
+    downloading: |a0| format!("Atsisiunčiama {a0}%…"),
+    installing_dep: |dep_id| format!("Įdiegiama „{dep_id}“…"),
+    dep_installed: |dep_id| format!("„{dep_id}“ įdiegta."),
+    queue_apps: |apps| format!("Eilė: {apps}…"),
+    standard_mode: "Standartinis režimas",
+    standard_mode_hint: "Sistemos pakeitimams (optimizavimas, Debloater, DNS, tvarkyklės, parduotuvė, paleisties elementai) ir daliai valymo reikia administratoriaus teisių.",
+    relaunch_as_admin: "Paleisti iš naujo kaip administratorius",
+    navigation: "Skiltys",
+    page_labels: [
+        "Pradžia",
+        "Valiklis",
+        "Debloater",
+        "DNS",
+        "Tvarkyklės",
+        "Archyvai",
+        "Įrankiai",
+        "Šalintuvas",
+        "Paleistis",
+        "Vieta",
+        "Monitorius",
+        "Įranga",
+        "Jutikliai",
+    ],
+    page_descriptions: [
+        "Sistemos apžvalga ir optimizavimas su atsargine kopija atkūrimui.",
+        "Atlaisvinkite vietos ištrindami laikinuosius failus, podėlius ir Šiukšlinę.",
+        "Pašalinkite iš anksto įdiegtas programas ir išjunkite reklamas bei telemetriją.",
+        "Išmatuokite ir pakeiskite tinklo adapterių DNS serverius.",
+        "Peržiūrėkite įrenginius ir ieškokite atnaujintų tvarkyklių.",
+        "Glauskite ir išskleiskite ZIP, 7Z bei TAR.GZ failus.",
+        "Įdiekite programas, vykdymo aplinkas ir Failų naršyklės kontekstinį meniu.",
+        "Pašalinkite programas ir ištrinkite jų likučius.",
+        "Valdykite, kurios programos, užduotys ir paslaugos paleidžiamos kartu su Windows.",
+        "Analizuokite disko vietos naudojimą ir saugiai raskite dublikatus.",
+        "Stebėkite sistemos našumą realiuoju laiku ir peržiūrėkite tinklo ryšius.",
+        "Išsamios kompiuterio specifikacijos ir S.M.A.R.T./NVMe būklė.",
+        "CPU ir GPU temperatūros realiuoju laiku.",
+    ],
+    quick_search: "Greitoji paieška",
+    quick_search_placeholder: "Ieškoti skilties arba įrankio…",
+    quick_search_empty: "Rezultatų nerasta.",
+    quick_search_hint: "↑↓ naršyti · Enter atidaryti · Esc uždaryti",
+    quick_search_open_aria: "Atidaryti greitąją paiešką (Ctrl+K)",
+};
+
+pub static HI: ShellStrings = ShellStrings {
+    window_title: "OtterSwiss — नेटिव Win32 सुइट",
+    window_title_archiver: "OtterSwiss — आर्काइवर",
+    webview2_title: "OtterSwiss — WebView2 आवश्यक है",
+    webview2_ask: "विंडो दिखाने के लिए OtterSwiss को Microsoft Edge WebView2 Runtime की आवश्यकता है, और यह इंस्टॉल नहीं है।\n\n\
+        क्या इसे अभी Microsoft से डाउनलोड और इंस्टॉल करें? (लगभग 2 MB, चलाने से पहले सत्यापित)",
+    webview2_not_detected: "WebView2 इंस्टॉल हो गया लेकिन अभी तक पहचाना नहीं गया। OtterSwiss को पुनः आरंभ करें।",
+    webview2_failed: |e| {
+        format!(
+            "WebView2 इंस्टॉल नहीं हो सका: {e}\n\nइसे \
+             https://developer.microsoft.com/microsoft-edge/webview2/ से इंस्टॉल करें और OtterSwiss को फिर खोलें।"
+        )
+    },
+    panic_title: "OtterSwiss — अप्रत्याशित त्रुटि",
+    panic_intro: "अप्रत्याशित त्रुटि के कारण OtterSwiss बंद हो गया:",
+    panic_unknown: "अज्ञात त्रुटि",
+    download_and_install: "डाउनलोड और इंस्टॉल करें",
+    release_notes: "रिलीज़ नोट्स:",
+    update_available_v: |a0| format!("अपडेट उपलब्ध: v{a0}"),
+    current_version_v_new_version: |pkg_ver, a1| {
+        format!("वर्तमान संस्करण: v{pkg_ver} → नया संस्करण: v{a1}")
+    },
+    downloading: |a0| format!("डाउनलोड हो रहा है {a0}%…"),
+    installing_dep: |dep_id| format!("'{dep_id}' इंस्टॉल हो रहा है…"),
+    dep_installed: |dep_id| format!("'{dep_id}' इंस्टॉल हो गया।"),
+    queue_apps: |apps| format!("कतार: {apps}…"),
+    standard_mode: "मानक मोड",
+    standard_mode_hint: "सिस्टम बदलने वाले कार्यों (ऑप्टिमाइज़र, Debloater, DNS, ड्राइवर, स्टोर, स्टार्टअप) और कुछ सफ़ाई के लिए प्रशासक अनुमति आवश्यक है।",
+    relaunch_as_admin: "प्रशासक के रूप में फिर खोलें",
+    navigation: "अनुभाग",
+    page_labels: [
+        "होम",
+        "क्लीनर",
+        "Debloater",
+        "DNS",
+        "ड्राइवर",
+        "आर्काइव",
+        "टूल व स्टोर",
+        "अनइंस्टॉलर",
+        "स्टार्टअप",
+        "स्थान",
+        "मॉनिटर",
+        "हार्डवेयर",
+        "सेंसर",
+    ],
+    page_descriptions: [
+        "सिस्टम सारांश और पुनर्स्थापना बैकअप के साथ ऑप्टिमाइज़ेशन।",
+        "अस्थायी फ़ाइलें, कैश और रीसायकल बिन हटाकर स्थान खाली करें।",
+        "पहले से इंस्टॉल ऐप्स हटाएँ और विज्ञापन व टेलीमेट्री बंद करें।",
+        "अपने नेटवर्क एडेप्टर के DNS सर्वर मापें और बदलें।",
+        "अपने डिवाइस देखें और अपडेटेड ड्राइवर खोजें।",
+        "ZIP, 7Z और TAR.GZ फ़ाइलें संपीड़ित और निष्कर्षित करें।",
+        "ऐप्स, रनटाइम और फ़ाइल एक्सप्लोरर कॉन्टेक्स्ट मेनू इंस्टॉल करें।",
+        "प्रोग्राम अनइंस्टॉल करें और बचे हुए अवशेष हटाएँ।",
+        "प्रबंधित करें कि कौन से ऐप्स, कार्य और सेवाएँ Windows के साथ शुरू होती हैं।",
+        "डिस्क स्थान उपयोग का विश्लेषण करें और सुरक्षित रूप से डुप्लिकेट खोजें।",
+        "रीयल-टाइम में सिस्टम प्रदर्शन और सक्रिय नेटवर्क कनेक्शन देखें।",
+        "विस्तृत पीसी विनिर्देश और S.M.A.R.T./NVMe स्टोरेज स्वास्थ्य।",
+        "CPU और GPU का लाइव तापमान।",
+    ],
+    quick_search: "त्वरित खोज",
+    quick_search_placeholder: "अनुभाग या टूल खोजें…",
+    quick_search_empty: "कोई परिणाम नहीं मिला।",
+    quick_search_hint: "↑↓ नेविगेट · Enter खोलें · Esc बंद करें",
+    quick_search_open_aria: "त्वरित खोज खोलें (Ctrl+K)",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -575,7 +709,7 @@ mod tests {
     /// Ningún texto vacío en ningún idioma.
     #[test]
     fn textos_completos() {
-        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH] {
+        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH, &LT, &HI] {
             for f in [
                 s.download_and_install,
                 s.release_notes,

@@ -252,6 +252,62 @@ pub static ZH: SettingsStrings = SettingsStrings {
     store_check_2: "2. 在沙盒外打开 regedit.exe，确认 HideFileExt 值为 0。",
 };
 
+pub static LT: SettingsStrings = SettingsStrings {
+    title: "Nustatymai",
+    description: "Pasirinkite, kaip atrodo OtterSwiss: naršymas, tema ir kalba.",
+    open_settings: "Nustatymai",
+    navigation: "Naršymas",
+    navigation_hint: "Kur rodomos programos skiltys.",
+    nav_top: "Viršuje",
+    nav_top_hint: "Skiltys viršutinėje juostoje, šalia ūdros.",
+    nav_side: "Šoninė juosta",
+    nav_side_hint: "Skiltys kairėje; galima sutraukti tik į piktogramas.",
+    default_tag: "Numatytasis",
+    collapse_sidebar: "Sutraukti šoninę juostą",
+    collapse_sidebar_hint: "Rodo tik piktogramas, kad turiniui liktų daugiau vietos.",
+    expand_sidebar: "Išplėsti šoninę juostą",
+    theme: "Tema",
+    theme_hint: "Viso lango spalvos. „Pagal Windows“ seka sistemos šviesų arba tamsų režimą.",
+    language: "Kalba",
+    language_hint: "Sąsajos kalba.",
+    store_badge: "Microsoft Store leidimas",
+    store_section_title: "MSIX paketo aplinka",
+    store_section_hint: "Microsoft Store paketuotos versijos suderinamumo diagnostika.",
+    store_updates_note: "Automatiniai atnaujinimai iš GitHub išjungti (juos tvarko Microsoft Store).",
+    store_registry_note: "Naudotojo pakeitimams (HKCU) reikia rašymo virtualizacijos išimčių manifeste (Windows 11) arba išjungtos rašymo virtualizacijos Windows 10.",
+    store_checklist_title: "Rekomenduojama rankinė patikra:",
+    store_check_1: "1. Pradžioje pritaikykite „Rodyti žinomus failų plėtinius“ ir Windows failų naršyklėje patikrinkite, ar matomi .exe, .zip ir kt.",
+    store_check_2: "2. Atidarykite regedit.exe už paketo ribų ir patikrinkite, ar HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt reikšmė lygi 0.",
+};
+
+pub static HI: SettingsStrings = SettingsStrings {
+    title: "सेटिंग्स",
+    description: "चुनें कि OtterSwiss कैसा दिखे: नेविगेशन, थीम और भाषा।",
+    open_settings: "सेटिंग्स",
+    navigation: "नेविगेशन",
+    navigation_hint: "ऐप के अनुभाग कहाँ दिखाई दें।",
+    nav_top: "ऊपर",
+    nav_top_hint: "अनुभाग शीर्ष बार में, ऑटर के पास।",
+    nav_side: "साइडबार",
+    nav_side_hint: "अनुभाग बाईं ओर; केवल आइकन तक संक्षिप्त किया जा सकता है।",
+    default_tag: "डिफ़ॉल्ट",
+    collapse_sidebar: "साइडबार संक्षिप्त करें",
+    collapse_sidebar_hint: "सामग्री के लिए अधिक स्थान छोड़ने के लिए केवल आइकन दिखाता है।",
+    expand_sidebar: "साइडबार विस्तृत करें",
+    theme: "थीम",
+    theme_hint: "पूरी विंडो के रंग। “Windows के अनुसार” सिस्टम के लाइट या डार्क मोड का अनुसरण करता है।",
+    language: "भाषा",
+    language_hint: "इंटरफ़ेस भाषा।",
+    store_badge: "Microsoft Store संस्करण",
+    store_section_title: "MSIX पैकेज वातावरण",
+    store_section_hint: "Microsoft Store से इंस्टॉल संस्करण के लिए संगतता निदान।",
+    store_updates_note: "GitHub से स्वचालित अपडेट अक्षम हैं (अपडेट Microsoft Store द्वारा प्रबंधित होते हैं)।",
+    store_registry_note: "उपयोगकर्ता बदलावों (HKCU) के लिए मेनिफ़ेस्ट में राइट-वर्चुअलाइज़ेशन अपवाद (Windows 11) या Windows 10 पर राइट वर्चुअलाइज़ेशन बंद होना आवश्यक है।",
+    store_checklist_title: "अनुशंसित मैनुअल जाँच:",
+    store_check_1: "1. होम पर “ज्ञात फ़ाइल एक्सटेंशन दिखाएँ” लागू करें और Windows Explorer में पुष्टि करें कि .exe, .zip आदि दिखाई दे रहे हैं।",
+    store_check_2: "2. पैकेज के बाहर regedit.exe खोलें और पुष्टि करें कि HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced → HideFileExt का मान 0 है।",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,7 +315,7 @@ mod tests {
     /// Ningún texto vacío en ningún idioma.
     #[test]
     fn textos_completos() {
-        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH] {
+        for s in [&ES, &EN, &PT, &FR, &DE, &IT, &JA, &ZH, &LT, &HI] {
             for f in [
                 s.title,
                 s.description,

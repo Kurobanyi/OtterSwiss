@@ -6,6 +6,9 @@
 - **Buscador global con `Ctrl+K` (`src/ui/components/command_palette.rs`, `src/ui/app.rs`, `src/ui/document.rs`, `src/ui/i18n/shell.rs`, `assets/main.css`):**
   - Añadido diálogo `CommandPalette` accesible para saltar a cualquiera de las 14 secciones (`ActiveTab::ALL` + `Settings`), con normalización de mayúsculas/tildes, palabras clave en español/inglés, navegación con `ArrowUp`/`ArrowDown`/`Enter`/`Escape` y textos en los 8 idiomas.
   - Extraído `navigate_to_tab` en `src/ui/app.rs` (reutilizado por `SectionNav` y el buscador), añadido botón discreto en `TitleBar` con icono lupa y badge `Ctrl+K`, y registrado `COMMAND_PALETTE_SCRIPT` únicamente en `document_head()`.
+- **Soporte ampliado a 10 idiomas (`src/ui/i18n/mod.rs`, `strings.rs`, `settings.rs`, `monitor.rs`, `shell.rs`, `multimedia.rs`, `cleaner.rs`):**
+  - Añadidos **Lituano** (`Lang::Lt` / `lt` / `Lietuvių`) e **Hindi** (`Lang::Hi` / `hi` / `हिन्दी`) al enum `Lang`, `Lang::ALL`, `code()`, `native_name()`, `html_code()`, `t()` y a los catálogos multilingües (incluyendo los textos de `Ctrl+K` / `CommandPalette`).
+  - Actualizados los tests unitarios de `i18n` para verificar los 10 idiomas (`diez_idiomas_completos_y_ciclo_cerrado`, `textos_completos` y `catalogos_completos_y_con_elipsis`).
 
 ## [7.3.2] — 2026-12-23
 

@@ -1,4 +1,4 @@
-//! Arquitectura multilingüe de OtterSwiss (8 idiomas con verificación estricta de compilación).
+//! Arquitectura multilingüe de OtterSwiss (10 idiomas con verificación estricta de compilación).
 
 pub mod analyzer;
 pub mod archiver;
@@ -45,11 +45,13 @@ pub enum Lang {
     It,
     Ja,
     Zh,
+    Lt,
+    Hi,
 }
 
 impl Lang {
     /// Todos los idiomas disponibles en la interfaz, en orden de presentación.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Es,
         Self::En,
         Self::Pt,
@@ -58,6 +60,8 @@ impl Lang {
         Self::It,
         Self::Ja,
         Self::Zh,
+        Self::Lt,
+        Self::Hi,
     ];
 
     pub fn is_en(self) -> bool {
@@ -82,6 +86,8 @@ impl Lang {
             Self::It => "IT",
             Self::Ja => "JA",
             Self::Zh => "ZH",
+            Self::Lt => "LT",
+            Self::Hi => "HI",
         }
     }
 
@@ -96,6 +102,8 @@ impl Lang {
             Self::It => "Italiano",
             Self::Ja => "日本語",
             Self::Zh => "中文",
+            Self::Lt => "Lietuvių",
+            Self::Hi => "हिन्दी",
         }
     }
 
@@ -110,6 +118,8 @@ impl Lang {
             Self::It => "it",
             Self::Ja => "ja",
             Self::Zh => "zh",
+            Self::Lt => "lt",
+            Self::Hi => "hi",
         }
     }
 
@@ -145,6 +155,8 @@ impl Lang {
             Self::It => &strings::IT,
             Self::Ja => &strings::JA,
             Self::Zh => &strings::ZH,
+            Self::Lt => &strings::LT,
+            Self::Hi => &strings::HI,
         }
     }
 
@@ -183,10 +195,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ocho_idiomas_completos_y_ciclo_cerrado() {
-        assert_eq!(Lang::ALL.len(), 8);
+    fn diez_idiomas_completos_y_ciclo_cerrado() {
+        assert_eq!(Lang::ALL.len(), 10);
         let mut cur = Lang::Es;
-        for _ in 0..8 {
+        for _ in 0..10 {
             assert!(!cur.code().is_empty());
             assert!(!cur.html_code().is_empty());
             assert!(!cur.native_name().is_empty());
