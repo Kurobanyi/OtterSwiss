@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.7.0] — 2026-12-25
 
 ### Novedades y mejoras
 - **Detección local y tarjeta «Suite Otter» en Herramientas + lanzamiento local desde `Ctrl+K` (`src/core/sys_tools.rs`, `src/ui/views/tools.rs`, `src/ui/i18n/tools.rs`, `src/ui/components/command_palette.rs`):**
