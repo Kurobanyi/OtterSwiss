@@ -1,5 +1,12 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Correcciones
+- **Menú contextual en instalaciones por usuario (`src/core/context_menu.rs`):**
+  - Añadido soporte para registrar y desinstalar el menú contextual del Explorador en `HKCU\Software\Classes` (sin elevación) cuando OtterSwiss está instalado por usuario en `%LOCALAPPDATA%\Programs`.
+  - Se mantiene `SEC-13` intacto: `HKLM` continúa restringido exclusivamente a instalaciones bajo `Program Files` / `Program Files (x86)` con elevación, y las copias portables fuera de esas dos rutas siguen rechazándose con un mensaje claro.
+
 ## [7.4.0] — 2026-12-25
 
 ### Novedades y mejoras

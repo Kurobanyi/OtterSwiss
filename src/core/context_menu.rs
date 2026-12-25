@@ -1,11 +1,14 @@
 use std::io;
+use std::path::{Path, PathBuf};
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
 use winreg::RegKey;
-use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, KEY_WRITE};
 
 use crate::core::error::{CoreError, CoreResult};
 use crate::core::platform::elevation;
-use crate::core::platform::folders::{program_files_dir, program_files_x86_dir};
+use crate::core::platform::folders::{
+    local_app_data_dir, program_files_dir, program_files_x86_dir,
+};
 use crate::core::platform::safe_fs::{canonical_dos_path, path_is_strictly_under};
 
 #[derive(Clone, Copy)]
@@ -137,17 +140,52 @@ struct MenuEntrySpec {
     target: SiblingExe,
 }
 
-pub fn is_installed() -> CoreResult<bool> {
-    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuHive {
+    Machine,
+    CurrentUser,
+}
+
+fn classify_install_location(
+    exe_canon: &Path,
+    program_files: &[PathBuf],
+    user_programs_dir: Option<&Path>,
+) -> Option<MenuHive> {
+    if program_files
+        .iter()
+        .any(|pf| path_is_strictly_under(exe_canon, pf))
+    {
+        return Some(MenuHive::Machine);
+    }
+    if let Some(user_dir) = user_programs_dir {
+        if path_is_strictly_under(exe_canon, user_dir) {
+            return Some(MenuHive::CurrentUser);
+        }
+    }
+    None
+}
+
+fn detect_install_hive(exe_canon: &Path) -> Option<MenuHive> {
+    let program_files: Vec<PathBuf> = [program_files_dir(), program_files_x86_dir()]
+        .into_iter()
+        .flatten()
+        .filter_map(|pf| canonical_dos_path(&pf).ok())
+        .collect();
+    let user_programs = local_app_data_dir()
+        .map(|d| d.join("Programs"))
+        .and_then(|p| canonical_dos_path(&p).ok());
+    classify_install_location(exe_canon, &program_files, user_programs.as_deref())
+}
+
+fn is_installed_in_hive(root: &RegKey, current_exe: &str) -> CoreResult<bool> {
     let primary = MENU_ENTRIES[0].subkey;
     let cmd_key_path = format!(r"{}\command", primary);
 
-    match hklm.open_subkey_with_flags(&cmd_key_path, KEY_READ | KEY_WOW64_64KEY) {
+    match root.open_subkey_with_flags(&cmd_key_path, KEY_READ | KEY_WOW64_64KEY) {
         Ok(key) => {
             let cmd: String = key.get_value("").unwrap_or_default();
             // CL-16: `"exe"` contiene a `exe`, así que basta con buscar la ruta.
-            let current_exe = std::env::current_exe()?.to_string_lossy().to_string();
-            Ok(cmd.contains(&current_exe))
+            Ok(cmd.contains(current_exe))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(CoreError::Registry {
@@ -158,24 +196,31 @@ pub fn is_installed() -> CoreResult<bool> {
     }
 }
 
-pub fn install() -> CoreResult<()> {
-    elevation::require_elevated("Registrar menú contextual en HKLM")?;
+pub fn is_installed() -> CoreResult<bool> {
+    let current_exe = std::env::current_exe()?.to_string_lossy().to_string();
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    if is_installed_in_hive(&hklm, &current_exe)? {
+        return Ok(true);
+    }
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    is_installed_in_hive(&hkcu, &current_exe)
+}
 
+pub fn install() -> CoreResult<()> {
     let current_exe = std::env::current_exe()?;
-    // El menú vive en HKLM (lo ven todos los usuarios) y cada clic eleva este ejecutable: solo se registra
-    // si está instalado en Program Files, donde un usuario sin privilegios no puede reemplazarlo ni dejar
-    // DLLs a su lado (SEC-13). Una copia portable en Descargas no lo registra.
+    // SEC-13: HKLM (todos los usuarios) solo se registra si está en Program Files, donde un
+    // usuario sin privilegios no puede reemplazar el ejecutable ni dejar DLLs a su lado.
+    // Una instalación por usuario de Inno Setup (`%LOCALAPPDATA%\Programs`) se registra en
+    // HKCU sin elevación y solo afecta al usuario actual. Una copia portable en Descargas se rechaza.
     let exe_canon = canonical_dos_path(&current_exe)?;
-    let in_program_files = [program_files_dir(), program_files_x86_dir()]
-        .into_iter()
-        .flatten()
-        .filter_map(|pf| canonical_dos_path(&pf).ok())
-        .any(|pf| path_is_strictly_under(&exe_canon, &pf));
-    if !in_program_files {
-        return Err(CoreError::Validation(format!(
-            "El menú contextual solo se registra con OtterSwiss instalado en Program Files (ejecutable actual: '{}')",
+    let hive = detect_install_hive(&exe_canon).ok_or_else(|| {
+        CoreError::Validation(format!(
+            "El menú contextual solo se registra con OtterSwiss instalado en Program Files o en %LOCALAPPDATA%\\Programs (ejecutable actual: '{}')",
             exe_canon.display()
-        )));
+        ))
+    })?;
+    if hive == MenuHive::Machine {
+        elevation::require_elevated("Registrar menú contextual en HKLM")?;
     }
     // CL-15: una ruta que no es Unicode válido no se escribe con pérdida en el registro: se rechaza.
     let exe_str = exe_canon
@@ -197,7 +242,10 @@ pub fn install() -> CoreResult<()> {
         .filter(|p| p.is_file())
         .and_then(|p| p.to_str().map(str::to_string));
 
-    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let root = match hive {
+        MenuHive::Machine => RegKey::predef(HKEY_LOCAL_MACHINE),
+        MenuHive::CurrentUser => RegKey::predef(HKEY_CURRENT_USER),
+    };
 
     for entry in MENU_ENTRIES {
         let target_exe = match entry.target {
@@ -209,9 +257,9 @@ pub fn install() -> CoreResult<()> {
             continue;
         };
 
-        let _ = hklm.delete_subkey_all(entry.subkey);
+        let _ = root.delete_subkey_all(entry.subkey);
 
-        let (menu_key, _) = hklm
+        let (menu_key, _) = root
             .create_subkey_with_flags(entry.subkey, KEY_WRITE | KEY_WOW64_64KEY)
             .map_err(|e| CoreError::Registry {
                 path: entry.subkey.to_string(),
@@ -240,18 +288,15 @@ pub fn install() -> CoreResult<()> {
         cmd_key.set_value("", &final_cmd)?;
     }
 
-    install_open_with_3d(&hklm, &exe_str)?;
+    install_open_with_3d(&root, &exe_str)?;
 
     notify_shell_assoc_changed();
     Ok(())
 }
 
-pub fn uninstall() -> CoreResult<()> {
-    elevation::require_elevated("Eliminar menú contextual de HKLM")?;
-
-    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+fn uninstall_from_hive(root: &RegKey) -> CoreResult<()> {
     for entry in MENU_ENTRIES {
-        match hklm.delete_subkey_all(entry.subkey) {
+        match root.delete_subkey_all(entry.subkey) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
@@ -264,7 +309,39 @@ pub fn uninstall() -> CoreResult<()> {
         }
     }
 
-    uninstall_open_with_3d(&hklm);
+    uninstall_open_with_3d(root);
+    Ok(())
+}
+
+pub fn uninstall() -> CoreResult<()> {
+    let current_exe_path = std::env::current_exe()?;
+    let current_exe = current_exe_path.to_string_lossy().to_string();
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let in_hklm = is_installed_in_hive(&hklm, &current_exe)?;
+    let in_hkcu = is_installed_in_hive(&hkcu, &current_exe)?;
+
+    if in_hklm {
+        elevation::require_elevated("Eliminar menú contextual de HKLM")?;
+        uninstall_from_hive(&hklm)?;
+    }
+    if in_hkcu {
+        uninstall_from_hive(&hkcu)?;
+    }
+    if !in_hklm && !in_hkcu {
+        let exe_canon = canonical_dos_path(&current_exe_path)?;
+        if let Some(hive) = detect_install_hive(&exe_canon) {
+            match hive {
+                MenuHive::Machine => {
+                    elevation::require_elevated("Eliminar menú contextual de HKLM")?;
+                    uninstall_from_hive(&hklm)?;
+                }
+                MenuHive::CurrentUser => {
+                    uninstall_from_hive(&hkcu)?;
+                }
+            }
+        }
+    }
 
     notify_shell_assoc_changed();
     Ok(())
@@ -391,5 +468,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn clasifica_ubicacion_de_instalacion_para_el_menu() {
+        let pf = vec![
+            PathBuf::from(r"C:\Program Files"),
+            PathBuf::from(r"C:\Program Files (x86)"),
+        ];
+        let user_programs = PathBuf::from(r"C:\Users\Demo\AppData\Local\Programs");
+
+        assert_eq!(
+            classify_install_location(
+                Path::new(r"C:\Program Files\OtterSwiss\otter_swiss.exe"),
+                &pf,
+                Some(&user_programs),
+            ),
+            Some(MenuHive::Machine)
+        );
+        assert_eq!(
+            classify_install_location(
+                Path::new(r"C:\Users\Demo\AppData\Local\Programs\OtterSwiss\otter_swiss.exe"),
+                &pf,
+                Some(&user_programs),
+            ),
+            Some(MenuHive::CurrentUser)
+        );
+        assert_eq!(
+            classify_install_location(
+                Path::new(r"C:\Users\Demo\Downloads\otter_swiss.exe"),
+                &pf,
+                Some(&user_programs),
+            ),
+            None
+        );
     }
 }
