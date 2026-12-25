@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.6.0] — 2026-12-25
 
 ### Novedades y mejoras
 - **Hub de la suite Otter en `Ctrl+K` (`src/ui/components/command_palette.rs`, `src/ui/i18n/shell.rs`, `src/core/sys_tools.rs`):**
