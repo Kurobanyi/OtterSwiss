@@ -34,6 +34,14 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo build --release --locked --features ms-store --target-dir target-store
 
+      - name: Caché de libmpv, RIFE y FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/release/libmpv-2.dll
+            target/release/rife
+          key: external-bins-${{ runner.os }}-${{ hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1') }}
+
       - name: Descargar libmpv-2.dll fijado (LGPL x64 + SHA-256)
         shell: pwsh
         run: |

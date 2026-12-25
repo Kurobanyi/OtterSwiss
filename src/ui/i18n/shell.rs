@@ -32,6 +32,12 @@ pub struct ShellStrings {
     pub quick_search_empty: &'static str,
     pub quick_search_hint: &'static str,
     pub quick_search_open_aria: &'static str,
+    pub suite_portal_label: &'static str,
+    pub suite_portal_desc: &'static str,
+    pub suite_html_label: &'static str,
+    pub suite_html_desc: &'static str,
+    pub suite_office_label: &'static str,
+    pub suite_office_desc: &'static str,
 }
 
 pub static ES: ShellStrings = ShellStrings {
@@ -99,6 +105,12 @@ pub static ES: ShellStrings = ShellStrings {
     quick_search_empty: "No se encontraron resultados.",
     quick_search_hint: "↑↓ navegar · Enter abrir · Esc cerrar",
     quick_search_open_aria: "Abrir búsqueda rápida (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Portal oficial",
+    suite_portal_desc: "Abre el portal oficial de la suite Otter en el navegador.",
+    suite_html_label: "OtterHTML — Descargas",
+    suite_html_desc: "Ver descargas y detalles de OtterHTML en OtterSolutions.",
+    suite_office_label: "OtterOffice — Descargas",
+    suite_office_desc: "Ver descargas y detalles de OtterOffice en OtterSolutions.",
 };
 
 pub static EN: ShellStrings = ShellStrings {
@@ -166,6 +178,12 @@ pub static EN: ShellStrings = ShellStrings {
     quick_search_empty: "No matching results found.",
     quick_search_hint: "↑↓ navigate · Enter open · Esc close",
     quick_search_open_aria: "Open quick search (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Official portal",
+    suite_portal_desc: "Open the official Otter suite portal in your browser.",
+    suite_html_label: "OtterHTML — Downloads",
+    suite_html_desc: "View OtterHTML downloads and details on OtterSolutions.",
+    suite_office_label: "OtterOffice — Downloads",
+    suite_office_desc: "View OtterOffice downloads and details on OtterSolutions.",
 };
 
 pub static PT: ShellStrings = ShellStrings {
@@ -233,6 +251,12 @@ pub static PT: ShellStrings = ShellStrings {
     quick_search_empty: "Nenhum resultado encontrado.",
     quick_search_hint: "↑↓ navegar · Enter abrir · Esc fechar",
     quick_search_open_aria: "Abrir busca rápida (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Portal oficial",
+    suite_portal_desc: "Abre o portal oficial da suíte Otter no navegador.",
+    suite_html_label: "OtterHTML — Downloads",
+    suite_html_desc: "Ver downloads e detalhes do OtterHTML no OtterSolutions.",
+    suite_office_label: "OtterOffice — Downloads",
+    suite_office_desc: "Ver downloads e detalhes do OtterOffice no OtterSolutions.",
 };
 
 pub static FR: ShellStrings = ShellStrings {
@@ -300,6 +324,12 @@ pub static FR: ShellStrings = ShellStrings {
     quick_search_empty: "Aucun résultat trouvé.",
     quick_search_hint: "↑↓ naviguer · Entrée ouvrir · Échap fermer",
     quick_search_open_aria: "Ouvrir la recherche rapide (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Portail officiel",
+    suite_portal_desc: "Ouvre le portail officiel de la suite Otter dans le navigateur.",
+    suite_html_label: "OtterHTML — Téléchargements",
+    suite_html_desc: "Voir les téléchargements et détails d'OtterHTML sur OtterSolutions.",
+    suite_office_label: "OtterOffice — Téléchargements",
+    suite_office_desc: "Voir les téléchargements et détails d'OtterOffice sur OtterSolutions.",
 };
 
 pub static DE: ShellStrings = ShellStrings {
@@ -367,6 +397,12 @@ pub static DE: ShellStrings = ShellStrings {
     quick_search_empty: "Keine Treffer gefunden.",
     quick_search_hint: "↑↓ navigieren · Enter öffnen · Esc schließen",
     quick_search_open_aria: "Schnellsuche öffnen (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Offizielles Portal",
+    suite_portal_desc: "Öffnet das offizielle Otter-Suite-Portal im Browser.",
+    suite_html_label: "OtterHTML — Downloads",
+    suite_html_desc: "Downloads und Details zu OtterHTML auf OtterSolutions ansehen.",
+    suite_office_label: "OtterOffice — Downloads",
+    suite_office_desc: "Downloads und Details zu OtterOffice auf OtterSolutions ansehen.",
 };
 
 pub static IT: ShellStrings = ShellStrings {
@@ -434,6 +470,12 @@ pub static IT: ShellStrings = ShellStrings {
     quick_search_empty: "Nessun risultato trovato.",
     quick_search_hint: "↑↓ naviga · Invio apri · Esc chiudi",
     quick_search_open_aria: "Apri ricerca rapida (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Portale ufficiale",
+    suite_portal_desc: "Apre il portale ufficiale della suite Otter nel browser.",
+    suite_html_label: "OtterHTML — Download",
+    suite_html_desc: "Vedi download e dettagli di OtterHTML su OtterSolutions.",
+    suite_office_label: "OtterOffice — Download",
+    suite_office_desc: "Vedi download e dettagli di OtterOffice su OtterSolutions.",
 };
 
 pub static JA: ShellStrings = ShellStrings {
@@ -501,6 +543,12 @@ pub static JA: ShellStrings = ShellStrings {
     quick_search_empty: "一致する結果が見つかりません。",
     quick_search_hint: "↑↓ 移動 · Enter 開く · Esc 閉じる",
     quick_search_open_aria: "クイック検索を開く (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — 公式ポータル",
+    suite_portal_desc: "ブラウザで Otter スイート公式ポータルを開きます。",
+    suite_html_label: "OtterHTML — ダウンロード",
+    suite_html_desc: "OtterSolutions で OtterHTML のダウンロードと詳細を確認します。",
+    suite_office_label: "OtterOffice — ダウンロード",
+    suite_office_desc: "OtterSolutions で OtterOffice のダウンロードと詳細を確認します。",
 };
 
 pub static ZH: ShellStrings = ShellStrings {
@@ -566,6 +614,12 @@ pub static ZH: ShellStrings = ShellStrings {
     quick_search_empty: "未找到匹配结果。",
     quick_search_hint: "↑↓ 移动 · Enter 打开 · Esc 关闭",
     quick_search_open_aria: "打开快速搜索 (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — 官方门户",
+    suite_portal_desc: "在浏览器中打开 Otter 套件官方门户。",
+    suite_html_label: "OtterHTML — 下载",
+    suite_html_desc: "在 OtterSolutions 查看 OtterHTML 下载与详情。",
+    suite_office_label: "OtterOffice — 下载",
+    suite_office_desc: "在 OtterSolutions 查看 OtterOffice 下载与详情。",
 };
 
 pub static LT: ShellStrings = ShellStrings {
@@ -633,6 +687,12 @@ pub static LT: ShellStrings = ShellStrings {
     quick_search_empty: "Rezultatų nerasta.",
     quick_search_hint: "↑↓ naršyti · Enter atidaryti · Esc uždaryti",
     quick_search_open_aria: "Atidaryti greitąją paiešką (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — Oficialus portalas",
+    suite_portal_desc: "Atidaro oficialų Otter rinkinio portalą naršyklėje.",
+    suite_html_label: "OtterHTML — Atsisiuntimai",
+    suite_html_desc: "Peržiūrėkite OtterHTML atsisiuntimus ir informaciją OtterSolutions portale.",
+    suite_office_label: "OtterOffice — Atsisiuntimai",
+    suite_office_desc: "Peržiūrėkite OtterOffice atsisiuntimus ir informaciją OtterSolutions portale.",
 };
 
 pub static HI: ShellStrings = ShellStrings {
@@ -700,6 +760,12 @@ pub static HI: ShellStrings = ShellStrings {
     quick_search_empty: "कोई परिणाम नहीं मिला।",
     quick_search_hint: "↑↓ नेविगेट · Enter खोलें · Esc बंद करें",
     quick_search_open_aria: "त्वरित खोज खोलें (Ctrl+K)",
+    suite_portal_label: "OtterSolutions — आधिकारिक पोर्टल",
+    suite_portal_desc: "ब्राउज़र में आधिकारिक Otter सुइट पोर्टल खोलें।",
+    suite_html_label: "OtterHTML — डाउनलोड",
+    suite_html_desc: "OtterSolutions पर OtterHTML डाउनलोड और विवरण देखें।",
+    suite_office_label: "OtterOffice — डाउनलोड",
+    suite_office_desc: "OtterSolutions पर OtterOffice डाउनलोड और विवरण देखें।",
 };
 
 #[cfg(test)]
@@ -730,6 +796,12 @@ mod tests {
                 s.quick_search_empty,
                 s.quick_search_hint,
                 s.quick_search_open_aria,
+                s.suite_portal_label,
+                s.suite_portal_desc,
+                s.suite_html_label,
+                s.suite_html_desc,
+                s.suite_office_label,
+                s.suite_office_desc,
             ]
             .into_iter()
             .chain(s.page_labels)

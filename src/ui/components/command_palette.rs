@@ -2,13 +2,34 @@
 
 use dioxus::prelude::*;
 
+use crate::core::sys_tools::open_external_url;
 use crate::ui::app::ActiveTab;
 use crate::ui::components::Modal;
 use crate::ui::i18n::Lang;
 
+pub const OTTER_SOLUTIONS_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev";
+pub const OTTER_HTML_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterHTML";
+pub const OTTER_OFFICE_URL: &str =
+    "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterOffice";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteEntry {
     pub tab: ActiveTab,
+    pub icon: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteAction {
+    Tab(ActiveTab),
+    ExternalUrl(&'static str),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaletteItem {
+    pub key: String,
+    pub action: PaletteAction,
     pub icon: &'static str,
     pub label: &'static str,
     pub description: &'static str,
@@ -101,6 +122,65 @@ pub fn filter_palette_entries(query: &str, lang: Lang) -> Vec<PaletteEntry> {
         .collect()
 }
 
+/// Devuelve las entradas rápidas del ecosistema Otter (OtterSolutions, OtterHTML y OtterOffice)
+/// filtradas por consulta, etiqueta, descripción y palabras clave.
+pub fn filter_suite_entries(query: &str, lang: Lang) -> Vec<PaletteItem> {
+    let norm_query = normalize_search(query.trim());
+    let terms: Vec<&str> = norm_query.split_whitespace().collect();
+    let txt = &lang.t().shell;
+
+    let suite = [
+        (
+            "suite-ottersolutions",
+            OTTER_SOLUTIONS_URL,
+            "\u{E774}",
+            txt.suite_portal_label,
+            txt.suite_portal_desc,
+            "ottersolutions suite otter portal web sitio oficial descargas downloads",
+        ),
+        (
+            "suite-otterhtml",
+            OTTER_HTML_URL,
+            "\u{E943}",
+            txt.suite_html_label,
+            txt.suite_html_desc,
+            "otterhtml html css js web aprender suite otter descargas downloads ottersolutions",
+        ),
+        (
+            "suite-otteroffice",
+            OTTER_OFFICE_URL,
+            "\u{E8A5}",
+            txt.suite_office_label,
+            txt.suite_office_desc,
+            "otteroffice office bi excel sql datos suite otter descargas downloads ottersolutions",
+        ),
+    ];
+
+    suite
+        .into_iter()
+        .filter_map(|(key, url, icon, label, description, keywords)| {
+            let matches = if terms.is_empty() {
+                true
+            } else {
+                let haystack = format!(
+                    "{} {} {}",
+                    normalize_search(label),
+                    normalize_search(description),
+                    keywords
+                );
+                terms.iter().all(|term| haystack.contains(term))
+            };
+            matches.then_some(PaletteItem {
+                key: key.to_string(),
+                action: PaletteAction::ExternalUrl(url),
+                icon,
+                label,
+                description,
+            })
+        })
+        .collect()
+}
+
 #[component]
 pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler<()>) -> Element {
     let lang = *use_context::<Signal<Lang>>().read();
@@ -108,14 +188,27 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
     let mut query = use_signal(String::new);
     let mut selected_idx = use_signal(|| 0usize);
 
-    let entries = filter_palette_entries(&query.read(), lang);
-    let count = entries.len();
+    let q = query.read();
+    let mut items: Vec<PaletteItem> = filter_palette_entries(&q, lang)
+        .into_iter()
+        .map(|entry| PaletteItem {
+            key: format!("{:?}", entry.tab),
+            action: PaletteAction::Tab(entry.tab),
+            icon: entry.icon,
+            label: entry.label,
+            description: entry.description,
+        })
+        .collect();
+    items.extend(filter_suite_entries(&q, lang));
+    drop(q);
+
+    let count = items.len();
     let active_idx = if count == 0 {
         0
     } else {
         (*selected_idx.read()).min(count - 1)
     };
-    let entries_for_keys = entries.clone();
+    let items_for_keys = items.clone();
 
     rsx! {
         Modal {
@@ -142,17 +235,17 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
                         onkeydown: move |evt: KeyboardEvent| match evt.key() {
                             Key::ArrowDown => {
                                 evt.prevent_default();
-                                if !entries_for_keys.is_empty() {
-                                    let next = (*selected_idx.peek() + 1) % entries_for_keys.len();
+                                if !items_for_keys.is_empty() {
+                                    let next = (*selected_idx.peek() + 1) % items_for_keys.len();
                                     selected_idx.set(next);
                                 }
                             }
                             Key::ArrowUp => {
                                 evt.prevent_default();
-                                if !entries_for_keys.is_empty() {
-                                    let cur = (*selected_idx.peek()).min(entries_for_keys.len() - 1);
+                                if !items_for_keys.is_empty() {
+                                    let cur = (*selected_idx.peek()).min(items_for_keys.len() - 1);
                                     let prev = if cur == 0 {
-                                        entries_for_keys.len() - 1
+                                        items_for_keys.len() - 1
                                     } else {
                                         cur - 1
                                     };
@@ -161,9 +254,13 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
                             }
                             Key::Enter => {
                                 evt.prevent_default();
-                                let idx = (*selected_idx.peek()).min(entries_for_keys.len().saturating_sub(1));
-                                if let Some(entry) = entries_for_keys.get(idx) {
-                                    on_select.call(entry.tab);
+                                let idx = (*selected_idx.peek())
+                                    .min(items_for_keys.len().saturating_sub(1));
+                                if let Some(item) = items_for_keys.get(idx) {
+                                    match item.action {
+                                        PaletteAction::Tab(tab) => on_select.call(tab),
+                                        PaletteAction::ExternalUrl(url) => open_external_url(url),
+                                    }
                                     on_close.call(());
                                 }
                             }
@@ -171,33 +268,36 @@ pub fn CommandPalette(on_select: EventHandler<ActiveTab>, on_close: EventHandler
                         },
                     }
                 }
-                if entries.is_empty() {
+                if items.is_empty() {
                     p { class: "palette-empty", "{txt.quick_search_empty}" }
                 } else {
                     div {
                         class: "palette-list",
                         role: "listbox",
                         "aria-label": "{txt.quick_search}",
-                        for (idx, entry) in entries.into_iter().enumerate() {
+                        for (idx, item) in items.into_iter().enumerate() {
                             {
                                 let is_active = idx == active_idx;
-                                let tab = entry.tab;
+                                let action = item.action;
                                 rsx! {
                                     button {
-                                        key: "{tab:?}",
+                                        key: "{item.key}",
                                         class: "palette-item",
                                         role: "option",
                                         "aria-selected": if is_active { "true" } else { "false" },
                                         "data-active": if is_active { "true" } else { "false" },
                                         onmouseenter: move |_| selected_idx.set(idx),
                                         onclick: move |_| {
-                                            on_select.call(tab);
+                                            match action {
+                                                PaletteAction::Tab(tab) => on_select.call(tab),
+                                                PaletteAction::ExternalUrl(url) => open_external_url(url),
+                                            }
                                             on_close.call(());
                                         },
-                                        span { class: "fluent-icon palette-item-icon", "aria-hidden": "true", "{entry.icon}" }
+                                        span { class: "fluent-icon palette-item-icon", "aria-hidden": "true", "{item.icon}" }
                                         span { class: "palette-item-text",
-                                            span { class: "palette-item-label", "{entry.label}" }
-                                            span { class: "palette-item-desc", "{entry.description}" }
+                                            span { class: "palette-item-label", "{item.label}" }
+                                            span { class: "palette-item-desc", "{item.description}" }
                                         }
                                     }
                                 }
@@ -266,5 +366,26 @@ mod tests {
     #[test]
     fn consulta_inexistente_devuelve_vacio() {
         assert!(filter_palette_entries("zzxxyy-no-existe-999", Lang::Es).is_empty());
+        assert!(filter_suite_entries("zzxxyy-no-existe-999", Lang::Es).is_empty());
+    }
+
+    #[test]
+    fn hub_suite_otter_devuelve_y_filtra_tres_enlaces() {
+        let all = filter_suite_entries("", Lang::Es);
+        assert_eq!(all.len(), 3);
+        let urls: HashSet<PaletteAction> = all.iter().map(|item| item.action).collect();
+        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_SOLUTIONS_URL)));
+        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_HTML_URL)));
+        assert!(urls.contains(&PaletteAction::ExternalUrl(OTTER_OFFICE_URL)));
+        assert!(
+            filter_suite_entries("otterhtml", Lang::En)
+                .iter()
+                .any(|item| item.action == PaletteAction::ExternalUrl(OTTER_HTML_URL))
+        );
+        assert!(
+            filter_suite_entries("otteroffice", Lang::En)
+                .iter()
+                .any(|item| item.action == PaletteAction::ExternalUrl(OTTER_OFFICE_URL))
+        );
     }
 }

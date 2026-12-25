@@ -1,5 +1,14 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **Hub de la suite Otter en `Ctrl+K` (`src/ui/components/command_palette.rs`, `src/ui/i18n/shell.rs`, `src/core/sys_tools.rs`):**
+  - Añadidas 3 entradas rápidas al final del buscador `Ctrl+K` para abrir el portal oficial **OtterSolutions** y las secciones de descargas de **OtterHTML** y **OtterOffice** (`#app-OtterHTML`, `#app-OtterOffice`), con textos en los 10 idiomas y filtrado por palabras clave.
+  - Añadido `open_external_url` en `src/core/sys_tools.rs` reutilizando `windows_dir()` y `explorer.exe` (solo URLs `https://`, sin `unsafe` ni dependencias nuevas).
+- **Caché de binarios externos en CI (`.github/workflows/release.yml`):**
+  - Añadido `actions/cache@v4` para cachear `target/release/libmpv-2.dll` y `target/release/rife` (RIFE + FFmpeg) con clave basada en `hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1')`.
+
 ## [7.5.0] — 2026-12-25
 
 ### Novedades y mejoras

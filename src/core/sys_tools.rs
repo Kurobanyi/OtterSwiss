@@ -16,3 +16,16 @@ pub fn open_folder_in_explorer(target: &Path) {
             .spawn();
     }
 }
+
+/// Abre una URL `https://` en el navegador predeterminado mediante `explorer.exe`
+/// (tomado de `SHGetKnownFolderPath`, sin `PATH` ni shell).
+pub fn open_external_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    if let Some(windows) = windows_dir() {
+        let _ = std::process::Command::new(windows.join("explorer.exe"))
+            .arg(url)
+            .spawn();
+    }
+}
