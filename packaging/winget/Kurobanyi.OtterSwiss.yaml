@@ -31,7 +31,7 @@ Installers:
   - Architecture: x64
     InstallerType: inno
     InstallerUrl: https://github.com/Kurobanyi/OtterSwiss/releases/download/v7.7.0/OtterSwiss-Setup-v7.7.0.exe
-    InstallerSha256: 76D2398F737EEE809A381F0765089A1F910CA6D0E324B730DFD161A8409FACD6
+    InstallerSha256: A18C1ECBE6E4DAB35425F0878948A2E2C810B90B067E64A4086CBD813988BF9C
     Scope: user
     UpgradeBehavior: install
     InstallModes:
