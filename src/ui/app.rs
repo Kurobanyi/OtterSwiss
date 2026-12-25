@@ -39,7 +39,7 @@ use crate::core::updater::UpdateReleaseInfo;
 use crate::core::updater::{
     check_for_updates, download_and_install_update, launch_installer_and_exit,
 };
-use crate::ui::components::{InfoBar, Tone};
+use crate::ui::components::{CommandPalette, InfoBar, Tone};
 #[cfg(not(feature = "ms-store"))]
 use crate::ui::components::{Modal, ProgressBar, StatusBanner};
 use crate::ui::document::sync_document_attrs;
@@ -82,7 +82,7 @@ pub enum ActiveTab {
 
 impl ActiveTab {
     /// Orden de las secciones en la navegación (Configuración va aparte).
-    const ALL: [ActiveTab; 13] = [
+    pub(crate) const ALL: [ActiveTab; 13] = [
         Self::Dashboard,
         Self::Cleaner,
         Self::Debloater,
@@ -99,7 +99,7 @@ impl ActiveTab {
     ];
 
     /// Glifo de Segoe Fluent Icons (fuente del sistema en Windows 11; en Windows 10, Segoe MDL2 Assets).
-    fn icon(self) -> &'static str {
+    pub(crate) fn icon(self) -> &'static str {
         match self {
             Self::Dashboard => "\u{E80F}",
             Self::Cleaner => "\u{E75C}",
@@ -118,6 +118,20 @@ impl ActiveTab {
         }
     }
 
+    pub(crate) fn description_for(self, lang: Lang) -> &'static str {
+        match Self::ALL.iter().position(|t| *t == self) {
+            Some(idx) => lang.t().shell.page_descriptions[idx],
+            None => lang.t().settings.description,
+        }
+    }
+
+    pub(crate) fn label_for(self, lang: Lang) -> &'static str {
+        match Self::ALL.iter().position(|t| *t == self) {
+            Some(idx) => lang.t().shell.page_labels[idx],
+            None => lang.t().settings.title,
+        }
+    }
+
     fn description(self, en: bool) -> &'static str {
         match Self::ALL.iter().position(|t| *t == self) {
             Some(idx) => strings(en).shell.page_descriptions[idx],
@@ -130,6 +144,17 @@ impl ActiveTab {
             Some(idx) => strings(en).shell.page_labels[idx],
             None => strings(en).settings.title,
         }
+    }
+}
+
+fn navigate_to_tab(
+    tab: ActiveTab,
+    mut active_tab: Signal<ActiveTab>,
+    tools_state: Signal<ToolsSharedState>,
+) {
+    active_tab.set(tab);
+    if tab == ActiveTab::Tools {
+        refresh_tools_inventory(tools_state);
     }
 }
 
@@ -146,6 +171,7 @@ fn TitleBar(
     tools_state: Signal<ToolsSharedState>,
     update_info: Signal<Option<UpdateReleaseInfo>>,
     show_update_modal: Signal<bool>,
+    mut show_palette: Signal<bool>,
 ) -> Element {
     let layout = use_context::<Signal<LayoutPrefs>>();
     let mut current_theme = use_context::<Signal<Theme>>();
@@ -204,6 +230,14 @@ fn TitleBar(
             }
 
             div { class: "top-controls",
+                button {
+                    class: "palette-trigger",
+                    title: strings(en).shell.quick_search_open_aria,
+                    "aria-label": strings(en).shell.quick_search_open_aria,
+                    onclick: move |_| show_palette.set(true),
+                    span { class: "fluent-icon", "aria-hidden": "true", "\u{E721}" }
+                    kbd { class: "palette-kbd", "Ctrl+K" }
+                }
                 button {
                     class: "theme-toggle-btn",
                     title: strings(en).switch_language,
@@ -281,12 +315,7 @@ fn SectionNav(
                     class: "nav-item",
                     title: tab.label(en),
                     "aria-current": if *active_tab.read() == tab { "page" } else { "false" },
-                    onclick: move |_| {
-                        active_tab.set(tab);
-                        if tab == ActiveTab::Tools {
-                            refresh_tools_inventory(tools_state);
-                        }
-                    },
+                    onclick: move |_| navigate_to_tab(tab, active_tab, tools_state),
                     span { class: "nav-icon fluent-icon", "aria-hidden": "true", "{tab.icon()}" }
                     span { class: "nav-label", "{tab.label(en)}" }
                 }
@@ -588,6 +617,7 @@ pub fn App() -> Element {
     )]
     let mut update_info = use_signal(|| None::<UpdateReleaseInfo>);
     let show_update_modal = use_signal(|| false);
+    let mut show_palette = use_signal(|| false);
     #[cfg(not(feature = "ms-store"))]
     use_future(move || async move {
         if package::is_store_build() {
@@ -628,12 +658,28 @@ pub fn App() -> Element {
     rsx! {
         div {
             class: "app-root-frameless",
+            tabindex: "-1",
             "data-theme": "{current_theme.read().css_name()}",
             "data-nav": "{layout.read().nav.css_name()}",
             "data-collapsed": if layout.read().sidebar_collapsed { "true" } else { "false" },
-            TitleBar { active_tab, tools_state, update_info, show_update_modal }
+            onkeydown: move |evt: KeyboardEvent| {
+                let mods = evt.modifiers();
+                let is_k = matches!(evt.key(), Key::Character(ref s) if s.eq_ignore_ascii_case("k"));
+                if (mods.ctrl() || mods.meta()) && !mods.alt() && is_k {
+                    evt.prevent_default();
+                    let next = !*show_palette.peek();
+                    show_palette.set(next);
+                }
+            },
+            TitleBar { active_tab, tools_state, update_info, show_update_modal, show_palette }
             if !cfg!(feature = "ms-store") && !is_store && *show_update_modal.read() {
                 {render_update_modal(update_info, show_update_modal)}
+            }
+            if *show_palette.read() {
+                CommandPalette {
+                    on_select: move |tab| navigate_to_tab(tab, active_tab, tools_state),
+                    on_close: move |_| show_palette.set(false),
+                }
             }
             div { class: "app-body",
                 if layout.read().nav == NavStyle::Side {

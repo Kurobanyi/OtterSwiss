@@ -1,5 +1,12 @@
 # Changelog — OtterSwiss
 
+## [Unreleased]
+
+### Novedades y mejoras
+- **Buscador global con `Ctrl+K` (`src/ui/components/command_palette.rs`, `src/ui/app.rs`, `src/ui/document.rs`, `src/ui/i18n/shell.rs`, `assets/main.css`):**
+  - Añadido diálogo `CommandPalette` accesible para saltar a cualquiera de las 14 secciones (`ActiveTab::ALL` + `Settings`), con normalización de mayúsculas/tildes, palabras clave en español/inglés, navegación con `ArrowUp`/`ArrowDown`/`Enter`/`Escape` y textos en los 8 idiomas.
+  - Extraído `navigate_to_tab` en `src/ui/app.rs` (reutilizado por `SectionNav` y el buscador), añadido botón discreto en `TitleBar` con icono lupa y badge `Ctrl+K`, y registrado `COMMAND_PALETTE_SCRIPT` únicamente en `document_head()`.
+
 ## [7.3.2] — 2026-12-23
 
 ### Seguridad y legal

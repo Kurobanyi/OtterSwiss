@@ -27,6 +27,11 @@ pub struct ShellStrings {
     pub page_labels: [&'static str; 13],
     /// Descripción bajo el título de cada página, en el orden de `ActiveTab::ALL`.
     pub page_descriptions: [&'static str; 13],
+    pub quick_search: &'static str,
+    pub quick_search_placeholder: &'static str,
+    pub quick_search_empty: &'static str,
+    pub quick_search_hint: &'static str,
+    pub quick_search_open_aria: &'static str,
 }
 
 pub static ES: ShellStrings = ShellStrings {
@@ -89,6 +94,11 @@ pub static ES: ShellStrings = ShellStrings {
         "Especificaciones detalladas de tu equipo y salud S.M.A.R.T./NVMe.",
         "Temperaturas de CPU y GPU en tiempo real.",
     ],
+    quick_search: "Búsqueda rápida",
+    quick_search_placeholder: "Buscar sección o herramienta…",
+    quick_search_empty: "No se encontraron resultados.",
+    quick_search_hint: "↑↓ navegar · Enter abrir · Esc cerrar",
+    quick_search_open_aria: "Abrir búsqueda rápida (Ctrl+K)",
 };
 
 pub static EN: ShellStrings = ShellStrings {
@@ -151,6 +161,11 @@ pub static EN: ShellStrings = ShellStrings {
         "Detailed PC specifications and S.M.A.R.T./NVMe storage health.",
         "Live CPU and GPU temperatures.",
     ],
+    quick_search: "Quick search",
+    quick_search_placeholder: "Search sections or tools…",
+    quick_search_empty: "No matching results found.",
+    quick_search_hint: "↑↓ navigate · Enter open · Esc close",
+    quick_search_open_aria: "Open quick search (Ctrl+K)",
 };
 
 pub static PT: ShellStrings = ShellStrings {
@@ -213,6 +228,11 @@ pub static PT: ShellStrings = ShellStrings {
         "Especificações detalhadas do PC e saúde S.M.A.R.T./NVMe.",
         "Temperaturas de CPU e GPU em tempo real.",
     ],
+    quick_search: "Busca rápida",
+    quick_search_placeholder: "Buscar seção ou ferramenta…",
+    quick_search_empty: "Nenhum resultado encontrado.",
+    quick_search_hint: "↑↓ navegar · Enter abrir · Esc fechar",
+    quick_search_open_aria: "Abrir busca rápida (Ctrl+K)",
 };
 
 pub static FR: ShellStrings = ShellStrings {
@@ -275,6 +295,11 @@ pub static FR: ShellStrings = ShellStrings {
         "Spécifications détaillées du PC et santé S.M.A.R.T./NVMe.",
         "Températures CPU et GPU en temps réel.",
     ],
+    quick_search: "Recherche rapide",
+    quick_search_placeholder: "Rechercher une section ou un outil…",
+    quick_search_empty: "Aucun résultat trouvé.",
+    quick_search_hint: "↑↓ naviguer · Entrée ouvrir · Échap fermer",
+    quick_search_open_aria: "Ouvrir la recherche rapide (Ctrl+K)",
 };
 
 pub static DE: ShellStrings = ShellStrings {
@@ -337,6 +362,11 @@ pub static DE: ShellStrings = ShellStrings {
         "Detaillierte PC-Spezifikationen und S.M.A.R.T./NVMe-Zustand.",
         "CPU- und GPU-Temperaturen in Echtzeit.",
     ],
+    quick_search: "Schnellsuche",
+    quick_search_placeholder: "Bereich oder Werkzeug suchen…",
+    quick_search_empty: "Keine Treffer gefunden.",
+    quick_search_hint: "↑↓ navigieren · Enter öffnen · Esc schließen",
+    quick_search_open_aria: "Schnellsuche öffnen (Ctrl+K)",
 };
 
 pub static IT: ShellStrings = ShellStrings {
@@ -399,6 +429,11 @@ pub static IT: ShellStrings = ShellStrings {
         "Specifiche dettagliate del PC e stato S.M.A.R.T./NVMe.",
         "Temperature CPU e GPU in tempo reale.",
     ],
+    quick_search: "Ricerca rapida",
+    quick_search_placeholder: "Cerca sezione o strumento…",
+    quick_search_empty: "Nessun risultato trovato.",
+    quick_search_hint: "↑↓ naviga · Invio apri · Esc chiudi",
+    quick_search_open_aria: "Apri ricerca rapida (Ctrl+K)",
 };
 
 pub static JA: ShellStrings = ShellStrings {
@@ -461,6 +496,11 @@ pub static JA: ShellStrings = ShellStrings {
         "PC の詳細仕様と S.M.A.R.T./NVMe 健全性を確認します。",
         "CPU と GPU の温度をリアルタイム表示します。",
     ],
+    quick_search: "クイック検索",
+    quick_search_placeholder: "セクションやツールを検索…",
+    quick_search_empty: "一致する結果が見つかりません。",
+    quick_search_hint: "↑↓ 移動 · Enter 開く · Esc 閉じる",
+    quick_search_open_aria: "クイック検索を開く (Ctrl+K)",
 };
 
 pub static ZH: ShellStrings = ShellStrings {
@@ -521,6 +561,11 @@ pub static ZH: ShellStrings = ShellStrings {
         "查看详细的硬件规格与 S.M.A.R.T./NVMe 健康状态。",
         "实时查看 CPU 和 GPU 温度。",
     ],
+    quick_search: "快速搜索",
+    quick_search_placeholder: "搜索页面或工具…",
+    quick_search_empty: "未找到匹配结果。",
+    quick_search_hint: "↑↓ 移动 · Enter 打开 · Esc 关闭",
+    quick_search_open_aria: "打开快速搜索 (Ctrl+K)",
 };
 
 #[cfg(test)]
@@ -546,6 +591,11 @@ mod tests {
                 s.standard_mode_hint,
                 s.relaunch_as_admin,
                 s.navigation,
+                s.quick_search,
+                s.quick_search_placeholder,
+                s.quick_search_empty,
+                s.quick_search_hint,
+                s.quick_search_open_aria,
             ]
             .into_iter()
             .chain(s.page_labels)

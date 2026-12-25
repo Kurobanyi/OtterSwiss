@@ -20,6 +20,20 @@ document.addEventListener('keydown', function (e) {
 });
 </script>"#;
 
+/// Atajo global Ctrl+K / Cmd+K para abrir o cerrar el buscador rápido desde cualquier foco.
+const COMMAND_PALETTE_SCRIPT: &str = r#"<script>
+document.addEventListener('keydown', function (e) {
+  var root = document.querySelector('.app-root-frameless');
+  if (!root) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault();
+    if (e.target === document.body || e.target === document.documentElement || !root.contains(e.target)) {
+      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    }
+  }
+});
+</script>"#;
+
 const PLAYER_KEY_BRIDGE_SCRIPT: &str = r#"<script>
 document.addEventListener('keydown', function (e) {
   var shell = document.querySelector('.player-shell');
@@ -678,9 +692,10 @@ window.osViewer3D = (function() {
 
 pub fn document_head() -> String {
     format!(
-        "<style>{}</style>{}{}",
+        "<style>{}</style>{}{}{}",
         include_str!("../../assets/main.css"),
         FOCUS_TRAP_SCRIPT,
+        COMMAND_PALETTE_SCRIPT,
         VIEWER3D_SCRIPT
     )
 }
