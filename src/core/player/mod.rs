@@ -5,5 +5,6 @@ pub mod host;
 pub mod ipc;
 pub mod mpv_ffi;
 pub mod rife;
+pub mod rife_live;
 pub mod shaders;
 pub mod shell;

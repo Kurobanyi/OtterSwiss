@@ -186,6 +186,31 @@ pub fn unique_rife_output_path(source_video: &Path) -> Result<PathBuf, String> {
     Err("No se encontró un nombre disponible para el vídeo interpolado".into())
 }
 
+/// Limpia carpetas temporales `otterswiss_rife_*` dejadas por procesos que ya no existen (`ERR-31`).
+pub fn cleanup_stale_rife_dirs() {
+    cleanup_stale_rife_dirs_in(&std::env::temp_dir(), std::process::id(), is_process_alive);
+}
+
+/// Limpia de forma best-effort la carpeta temporal del proceso actual y un `.mkv` incompleto al cancelar o cerrar (`ERR-31`).
+pub fn cleanup_incomplete_rife_artifacts(incomplete_output: Option<&Path>) {
+    let work_dir = current_rife_work_dir();
+    let sample_dir = current_rife_sample_dir();
+    for attempt in 0..3 {
+        let _ = fs::remove_dir_all(&sample_dir);
+        let _ = fs::remove_dir_all(&work_dir);
+        let output_gone = match incomplete_output {
+            Some(path) if path.exists() => fs::remove_file(path).is_ok(),
+            _ => true,
+        };
+        if output_gone && !work_dir.exists() && !sample_dir.exists() {
+            break;
+        }
+        if attempt < 2 {
+            std::thread::sleep(Duration::from_millis(60));
+        }
+    }
+}
+
 /// Interpola `input` al doble de FPS usando `rife-ncnn-vulkan.exe` + `ffmpeg.exe` en GPU Vulkan local.
 #[allow(
     clippy::too_many_arguments,
@@ -224,11 +249,13 @@ pub fn interpolate_video_with_rife(
     let src_fps = RationalFps::from_source_fps(source_fps);
     let probe = probe_video_info(ffmpeg, input);
     let input_size = fs::metadata(input).map(|m| m.len()).unwrap_or(0);
-    let estimate = estimate_rife_space_bytes(&probe, src_fps, input_size);
+    // ERR-31: mide el tamaño real de una muestra corta de fotogramas antes de extraer todo el vídeo.
+    let sample_bytes = probe_sample_frame_bytes(ffmpeg, input, cancel, active_job)?;
+    let estimate = estimate_rife_space_bytes(&probe, src_fps, input_size, sample_bytes);
     let output_dir = output.parent().unwrap_or_else(|| Path::new("."));
     check_rife_disk_space(&temp_root, output_dir, estimate)?;
 
-    let work_dir = temp_root.join(format!("{RIFE_TEMP_PREFIX}{}", std::process::id()));
+    let work_dir = current_rife_work_dir();
     let in_frames = work_dir.join("in");
     let out_frames = work_dir.join("out");
     let _ = fs::remove_dir_all(&work_dir);
@@ -683,6 +710,14 @@ struct RifeSpaceEstimate {
     output_bytes: u64,
 }
 
+fn current_rife_work_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("{RIFE_TEMP_PREFIX}{}", std::process::id()))
+}
+
+fn current_rife_sample_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("{RIFE_TEMP_PREFIX}{}_sample", std::process::id()))
+}
+
 fn cleanup_stale_rife_dirs_in(temp_root: &Path, current_pid: u32, is_alive: impl Fn(u32) -> bool) {
     let Ok(items) = fs::read_dir(temp_root) else {
         return;
@@ -698,9 +733,10 @@ fn cleanup_stale_rife_dirs_in(temp_root: &Path, current_pid: u32, is_alive: impl
         let Some(name_str) = name.to_str() else {
             continue;
         };
-        let Some(pid_str) = name_str.strip_prefix(RIFE_TEMP_PREFIX) else {
+        let Some(rest) = name_str.strip_prefix(RIFE_TEMP_PREFIX) else {
             continue;
         };
+        let pid_str = rest.strip_suffix("_sample").unwrap_or(rest);
         let Ok(pid) = pid_str.parse::<u32>() else {
             continue;
         };
@@ -711,15 +747,76 @@ fn cleanup_stale_rife_dirs_in(temp_root: &Path, current_pid: u32, is_alive: impl
     }
 }
 
+fn measure_sample_avg_frame_bytes(sample_dir: &Path) -> Option<u64> {
+    let items = fs::read_dir(sample_dir).ok()?;
+    let mut total_bytes = 0u64;
+    let mut count = 0u64;
+    for item in items.flatten() {
+        let path = item.path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg"))
+            && let Ok(meta) = item.metadata()
+            && meta.is_file()
+        {
+            total_bytes = total_bytes.saturating_add(meta.len());
+            count = count.saturating_add(1);
+        }
+    }
+    (count > 0).then(|| total_bytes / count)
+}
+
+fn probe_sample_frame_bytes(
+    ffmpeg: &Path,
+    input: &Path,
+    cancel: &AtomicBool,
+    job: Option<&ChildJob>,
+) -> Result<Option<u64>, String> {
+    let sample_dir = current_rife_sample_dir();
+    let _ = fs::remove_dir_all(&sample_dir);
+    if fs::create_dir_all(&sample_dir).is_err() {
+        return Ok(None);
+    }
+    let pattern = sample_dir.join("%04d.jpg");
+    let args = vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-i".to_string(),
+        input.to_string_lossy().into_owned(),
+        "-frames:v".to_string(),
+        "8".to_string(),
+        "-qscale:v".to_string(),
+        "2".to_string(),
+        pattern.to_string_lossy().into_owned(),
+    ];
+    let run_res = run_cancellable_child(ffmpeg, &args, job, cancel, "ffmpeg (muestra)", || {});
+    let avg = if run_res.is_ok() {
+        measure_sample_avg_frame_bytes(&sample_dir)
+    } else {
+        None
+    };
+    let _ = fs::remove_dir_all(&sample_dir);
+    if cancel.load(Ordering::Acquire) {
+        return Err("Interpolación RIFE cancelada.".into());
+    }
+    Ok(avg)
+}
+
 fn estimate_rife_space_bytes(
     probe: &VideoProbe,
     src_fps: RationalFps,
     input_file_bytes: u64,
+    sample_frame_bytes: Option<u64>,
 ) -> RifeSpaceEstimate {
     let (w, h) = probe.dimensions.unwrap_or((1920, 1080));
     let pixels = u64::from(w).saturating_mul(u64::from(h));
-    // JPEG -qscale:v 2 ronda ~0,15-0,20 bytes/píxel; se usa 0,20 como margen prudente.
-    let bytes_per_frame = (pixels / 5).clamp(40_000, 4_000_000);
+    // ERR-31: prioriza el promedio real de la muestra de fotogramas y usa respaldo por píxeles si falta.
+    let bytes_per_frame = sample_frame_bytes
+        .filter(|&b| b > 0)
+        .map(|b| b.max(4_096))
+        .unwrap_or_else(|| (pixels / 5).clamp(40_000, 4_000_000));
     let temp_bytes = if let Some(dur) = probe.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
         let src_frames = (dur * src_fps.as_f64()).ceil().max(1.0) as u64;
         // 1x fotogramas de entrada + 2x interpolados = 3x en %TEMP%, más 10% de holgura.
@@ -1199,7 +1296,8 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("anime (RIFE 2x).mkv"));
     }
 
-    /// Regresión (`ERR-29`): limpia carpetas `otterswiss_rife_*` de procesos muertos y rechaza si falta espacio.
+    /// Regresión (`ERR-29`, `ERR-31`): limpia carpetas `otterswiss_rife_*` (incluidas `_sample`) de procesos
+    /// muertos y estima espacio usando el tamaño real medido de una muestra de fotogramas.
     #[test]
     fn limpia_temporales_huerfanos_y_valida_espacio_disco() {
         let base = std::env::temp_dir().join(format!(
@@ -1208,10 +1306,12 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&base);
         let dead_dir = base.join("otterswiss_rife_99991");
+        let dead_sample = base.join("otterswiss_rife_99991_sample");
         let alive_dir = base.join("otterswiss_rife_99992");
         let self_dir = base.join("otterswiss_rife_99993");
         let other_dir = base.join("otra_carpeta");
         fs::create_dir_all(&dead_dir).expect("crear dead_dir");
+        fs::create_dir_all(&dead_sample).expect("crear dead_sample");
         fs::create_dir_all(&alive_dir).expect("crear alive_dir");
         fs::create_dir_all(&self_dir).expect("crear self_dir");
         fs::create_dir_all(&other_dir).expect("crear other_dir");
@@ -1219,9 +1319,18 @@ mod tests {
         cleanup_stale_rife_dirs_in(&base, 99993, |pid| pid == 99992);
 
         assert!(!dead_dir.exists());
+        assert!(!dead_sample.exists());
         assert!(alive_dir.exists());
         assert!(self_dir.exists());
         assert!(other_dir.exists());
+
+        // Mide promedio real de fotogramas de muestra.
+        let sample_dir = base.join("muestra_jpg");
+        fs::create_dir_all(&sample_dir).expect("crear sample_dir");
+        fs::write(sample_dir.join("0001.jpg"), vec![0u8; 100_000]).expect("jpg 1");
+        fs::write(sample_dir.join("0002.jpg"), vec![0u8; 200_000]).expect("jpg 2");
+        let avg = measure_sample_avg_frame_bytes(&sample_dir).expect("promedio muestra");
+        assert_eq!(avg, 150_000);
         let _ = fs::remove_dir_all(&base);
 
         let probe = VideoProbe {
@@ -1229,7 +1338,21 @@ mod tests {
             duration_secs: Some(60.0),
             subtitle_codecs: Vec::new(),
         };
-        let est = estimate_rife_space_bytes(&probe, RationalFps { num: 24, den: 1 }, 50_000_000);
+        let est_small = estimate_rife_space_bytes(
+            &probe,
+            RationalFps { num: 24, den: 1 },
+            50_000_000,
+            Some(avg),
+        );
+        let est_large = estimate_rife_space_bytes(
+            &probe,
+            RationalFps { num: 24, den: 1 },
+            50_000_000,
+            Some(600_000),
+        );
+        assert!(est_large.temp_bytes > est_small.temp_bytes * 3);
+        let est =
+            estimate_rife_space_bytes(&probe, RationalFps { num: 24, den: 1 }, 50_000_000, None);
         assert!(est.temp_bytes > 1_000_000_000);
         assert!(
             verify_disk_space(

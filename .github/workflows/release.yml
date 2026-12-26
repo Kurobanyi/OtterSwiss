@@ -34,13 +34,14 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo build --release --locked --features ms-store --target-dir target-store
 
-      - name: Caché de libmpv, RIFE y FFmpeg
+      - name: Caché de libmpv, RIFE, FFmpeg y VapourSynth
         uses: actions/cache@v4
         with:
           path: |
             target/release/libmpv-2.dll
             target/release/rife
-          key: external-bins-${{ runner.os }}-${{ hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1') }}
+            target/release/vs
+          key: external-bins-${{ runner.os }}-${{ hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1', 'scripts/ensure-vapoursynth.ps1', 'src/core/player/rife_live.vpy') }}
 
       - name: Descargar libmpv-2.dll fijado (LGPL x64 + SHA-256)
         shell: pwsh
@@ -54,6 +55,13 @@ jobs:
           powershell -ExecutionPolicy Bypass -File scripts\ensure-rife.ps1 -TargetDir "target\release"
           New-Item -ItemType Directory -Force -Path "target-store\release\rife" | Out-Null
           Copy-Item "target\release\rife\*" "target-store\release\rife" -Recurse -Force
+
+      - name: Descargar VapourSynth portable y RIFE en vivo (SHA-256 fijado)
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\ensure-vapoursynth.ps1 -TargetDir "target\release"
+          New-Item -ItemType Directory -Force -Path "target-store\release\vs" | Out-Null
+          Copy-Item "target\release\vs\*" "target-store\release\vs" -Recurse -Force
 
       - name: Instalar Inno Setup
         shell: pwsh
@@ -82,6 +90,7 @@ jobs:
           Copy-Item "target-store\release\otterswiss-audio.exe" $stage
           Copy-Item "target-store\release\libmpv-2.dll" $stage
           Copy-Item "target-store\release\rife" (Join-Path $stage "rife") -Recurse -Force
+          Copy-Item "target-store\release\vs" (Join-Path $stage "vs") -Recurse -Force
           Copy-Item "LICENSE" $stage
           Copy-Item "PRIVACY.md" $stage
           Copy-Item "THIRD_PARTY_NOTICES.md" $stage

@@ -23,8 +23,12 @@ use crate::core::player::ipc::{
 };
 use crate::core::player::mpv_ffi::{MpvEvent, MpvHandle, MpvLibrary};
 use crate::core::player::rife::{
-    RifeModel, detect_rife_environment, install_rife_runtime, interpolate_video_with_rife,
-    unique_rife_output_path,
+    RifeModel, cleanup_incomplete_rife_artifacts, cleanup_stale_rife_dirs, detect_rife_environment,
+    install_rife_runtime, interpolate_video_with_rife, unique_rife_output_path,
+};
+use crate::core::player::rife_live::{
+    LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeLiveWatchdog, WatchdogVerdict, build_vf_add_spec,
+    detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
 };
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
 use crate::ui::components::{ConfirmDialog, StatusBanner, Tone};
@@ -45,6 +49,8 @@ const MPV_VIDEO_SYNC_OFF: &str = "audio";
 const MPV_VIDEO_SYNC_GPU_TSCALE: &str = "display-vdrop";
 const MPV_DEFAULT_INTERPOLATION: &str = "yes";
 const MPV_DEFAULT_TSCALE: &str = "oversample";
+const MPV_HWDEC_DEFAULT: &str = "auto-safe";
+const MPV_HWDEC_RIFE_LIVE: &str = "auto-copy-safe";
 const MPV_AUTOSYNC: &str = "30";
 const MPV_INTERPOLATION_THRESHOLD: &str = "0.01";
 
@@ -53,14 +59,16 @@ pub enum SmoothMode {
     Off,
     GpuOversample,
     GpuMitchell,
+    RifeLive,
     RifeNcnn,
 }
 
 impl SmoothMode {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Off,
         Self::GpuOversample,
         Self::GpuMitchell,
+        Self::RifeLive,
         Self::RifeNcnn,
     ];
 
@@ -69,6 +77,7 @@ impl SmoothMode {
             Self::Off => "off",
             Self::GpuOversample => "gpu_oversample",
             Self::GpuMitchell => "gpu_mitchell",
+            Self::RifeLive => "rife_live",
             Self::RifeNcnn => "rife_ncnn",
         }
     }
@@ -78,6 +87,7 @@ impl SmoothMode {
             "off" => Self::Off,
             "gpu_oversample" => Self::GpuOversample,
             "gpu_mitchell" | "gpu_fluid" => Self::GpuMitchell,
+            "rife_live" => Self::RifeLive,
             "rife_ncnn" => Self::RifeNcnn,
             _ => Self::GpuOversample,
         }
@@ -88,7 +98,7 @@ impl SmoothMode {
         match self {
             Self::Off => Self::GpuOversample,
             Self::GpuOversample => Self::GpuMitchell,
-            Self::GpuMitchell | Self::RifeNcnn => Self::Off,
+            Self::GpuMitchell | Self::RifeLive | Self::RifeNcnn => Self::Off,
         }
     }
 
@@ -97,6 +107,7 @@ impl SmoothMode {
             Self::Off => "Smooth: Off",
             Self::GpuOversample => "GPU Oversample",
             Self::GpuMitchell => "GPU Mitchell",
+            Self::RifeLive => "RIFE en vivo",
             Self::RifeNcnn => "RIFE NCNN (AI 2x)",
         }
     }
@@ -167,6 +178,7 @@ struct PlayerSnapshot {
     volume: f64,
     muted: bool,
     smooth: SmoothMode,
+    rife_live_720p: bool,
     upscale: UpscaleMode,
     shader: ShaderPreset,
     toast: String,
@@ -187,6 +199,7 @@ impl Default for PlayerSnapshot {
             volume: 100.0,
             muted: false,
             smooth: SmoothMode::GpuOversample,
+            rife_live_720p: false,
             upscale: UpscaleMode::Balanced,
             shader: ShaderPreset::None,
             toast: String::new(),
@@ -207,6 +220,7 @@ enum PlayerAction {
     SetVolume(f64),
     ToggleMute,
     SetSmooth(SmoothMode),
+    ToggleRifeLive720p,
     ConfirmRifeNcnn(RifeModel),
     CancelRife,
     CycleSmooth,
@@ -253,8 +267,11 @@ struct EngineRuntime {
     rife_busy: Arc<AtomicBool>,
     rife_progress: Arc<AtomicU8>,
     rife_job: Arc<Mutex<Option<Arc<ChildJob>>>>,
+    rife_output_path: Arc<Mutex<Option<PathBuf>>>,
     rife_done_tx: Sender<Result<PathBuf, String>>,
     rife_done_rx: Receiver<Result<PathBuf, String>>,
+    vsscript_lib: Option<LoadedVsRuntime>,
+    rife_live_watchdog: Option<RifeLiveWatchdog>,
     eq_child: Option<Child>,
     extract_child: Option<Child>,
     is_en: bool,
@@ -269,13 +286,22 @@ impl Drop for EngineRuntime {
             volume: self.state.volume,
             muted: self.state.muted,
         });
+        let _ = self.mpv.command(&["vf", "remove", RIFE_LIVE_VF_LABEL]);
         self.extract_cancel.store(true, Ordering::Release);
         self.rife_cancel.store(true, Ordering::Release);
-        // ERR-29: termina cualquier rife-ncnn-vulkan o ffmpeg activo al cerrar el reproductor.
+        // ERR-29, ERR-31: termina procesos RIFE/FFmpeg y borra el MKV incompleto y temporales al cerrar.
         if let Ok(mut slot) = self.rife_job.lock()
             && let Some(job) = slot.take()
         {
             job.terminate_all(1);
+        }
+        let incomplete = self
+            .rife_output_path
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if incomplete.is_some() || self.rife_busy.load(Ordering::Acquire) {
+            cleanup_incomplete_rife_artifacts(incomplete.as_deref());
         }
         kill_child(&mut self.eq_child);
         kill_child(&mut self.extract_child);
@@ -290,6 +316,9 @@ impl EngineRuntime {
         action_rx: Receiver<PlayerAction>,
         is_en: bool,
     ) -> Result<Self, String> {
+        // ERR-31: limpia carpetas temporales `otterswiss_rife_*` de procesos muertos al abrir el reproductor.
+        cleanup_stale_rife_dirs();
+
         let lib = MpvLibrary::load_from_app_dir()?;
         let prefs = load_player_prefs();
         let wid_str = (wid as u32).to_string();
@@ -312,7 +341,7 @@ impl EngineRuntime {
             ("input-vo-keyboard", "yes"),
             ("vo", "gpu-next,gpu"),
             ("gpu-api", "d3d11"),
-            ("hwdec", "auto-safe"),
+            ("hwdec", MPV_HWDEC_DEFAULT),
             ("vd-lavc-threads", &lavc_threads),
             ("demuxer-max-bytes", "64MiB"),
             ("demuxer-max-back-bytes", "32MiB"),
@@ -367,8 +396,11 @@ impl EngineRuntime {
             rife_busy: Arc::new(AtomicBool::new(false)),
             rife_progress: Arc::new(AtomicU8::new(0)),
             rife_job: Arc::new(Mutex::new(None)),
+            rife_output_path: Arc::new(Mutex::new(None)),
             rife_done_tx,
             rife_done_rx,
+            vsscript_lib: None,
+            rife_live_watchdog: None,
             eq_child: None,
             extract_child: None,
             is_en,
@@ -395,7 +427,12 @@ impl EngineRuntime {
                     break;
                 }
                 MpvEvent::ClientMessage(args) => self.handle_client_message(&args),
-                MpvEvent::FileLoaded => self.refresh_mpv_metrics(),
+                MpvEvent::FileLoaded => {
+                    if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                        wd.reset_warmup(Instant::now());
+                    }
+                    self.refresh_mpv_metrics();
+                }
                 _ => self.refresh_mpv_metrics(),
             }
         }
@@ -410,14 +447,28 @@ impl EngineRuntime {
                 PlayerAction::SeekAbsolute(secs) => {
                     let s = format!("{secs:.2}");
                     let _ = self.mpv.command(&["seek", &s, "absolute"]);
+                    if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                        wd.reset_warmup(Instant::now());
+                    }
                 }
                 PlayerAction::SeekRelative(delta) => {
                     let s = format!("{delta:.1}");
                     let _ = self.mpv.command(&["seek", &s, "relative"]);
+                    if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                        wd.reset_warmup(Instant::now());
+                    }
                 }
                 PlayerAction::SetVolume(vol) => self.apply_volume(vol),
                 PlayerAction::ToggleMute => self.toggle_mute(),
                 PlayerAction::SetSmooth(mode) => self.request_smooth(mode),
+                PlayerAction::ToggleRifeLive720p => {
+                    self.state.rife_live_720p = !self.state.rife_live_720p;
+                    if self.state.smooth == SmoothMode::RifeLive {
+                        self.activate_rife_live();
+                    } else {
+                        self.publish_snapshot();
+                    }
+                }
                 PlayerAction::ConfirmRifeNcnn(model) => self.activate_rife_ncnn(model),
                 PlayerAction::CancelRife => {
                     self.rife_cancel.store(true, Ordering::Release);
@@ -426,6 +477,12 @@ impl EngineRuntime {
                     {
                         job.terminate_all(1);
                     }
+                    let incomplete = self
+                        .rife_output_path
+                        .lock()
+                        .ok()
+                        .and_then(|mut slot| slot.take());
+                    cleanup_incomplete_rife_artifacts(incomplete.as_deref());
                 }
                 PlayerAction::CycleSmooth => self.request_smooth(self.state.smooth.next()),
                 PlayerAction::SetUpscale(mode) => self.set_upscale(mode),
@@ -487,12 +544,11 @@ impl EngineRuntime {
         while let Ok(res) = self.rife_done_rx.try_recv() {
             match res {
                 Ok(out) => {
+                    self.deactivate_rife_live();
                     let path_str = out.to_string_lossy().into_owned();
                     let _ = self.mpv.command(&["loadfile", &path_str]);
-                    let _ = self.mpv.set_property_string("interpolation", "no");
-                    let _ = self
-                        .mpv
-                        .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
+                    // ERR-31: reproduce el resultado de RIFE offline con Oversample, no con interpolación apagada.
+                    self.apply_gpu_tscale("oversample", "0.0", "0.0");
                     self.video_path = out;
                     self.state.smooth = SmoothMode::RifeNcnn;
                     self.show_toast(txt.rife_done);
@@ -513,7 +569,7 @@ impl EngineRuntime {
 
     fn activate_rife_ncnn(&mut self, model: RifeModel) {
         let txt = strings(self.is_en).multimedia;
-        let Some(env) = detect_rife_environment() else {
+        let Some(rife_env) = detect_rife_environment() else {
             self.show_toast(txt.rife_warn_missing);
             self.set_smooth(SmoothMode::GpuOversample);
             return;
@@ -529,6 +585,7 @@ impl EngineRuntime {
             *slot = job.clone();
         }
         let job_slot = Arc::clone(&self.rife_job);
+        let out_slot = Arc::clone(&self.rife_output_path);
         let input = self.video_path.clone();
         let fps = self
             .mpv
@@ -544,8 +601,11 @@ impl EngineRuntime {
 
         std::thread::spawn(move || {
             let result = unique_rife_output_path(&input).and_then(|out| {
-                interpolate_video_with_rife(
-                    &env,
+                if let Ok(mut slot) = out_slot.lock() {
+                    *slot = Some(out.clone());
+                }
+                let status = interpolate_video_with_rife(
+                    &rife_env,
                     &input,
                     &out,
                     fps,
@@ -553,8 +613,17 @@ impl EngineRuntime {
                     Some(&progress),
                     &cancel,
                     job.as_deref(),
-                )
-                .map(|()| out)
+                );
+                if let Ok(mut slot) = out_slot.lock() {
+                    *slot = None;
+                }
+                match status {
+                    Ok(()) => Ok(out),
+                    Err(err) => {
+                        cleanup_incomplete_rife_artifacts(Some(&out));
+                        Err(err)
+                    }
+                }
             });
             if let Ok(mut slot) = job_slot.lock() {
                 *slot = None;
@@ -574,9 +643,15 @@ impl EngineRuntime {
             }
             "seek-back" => {
                 let _ = self.mpv.command(&["seek", "-5", "relative"]);
+                if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                    wd.reset_warmup(Instant::now());
+                }
             }
             "seek-fwd" => {
                 let _ = self.mpv.command(&["seek", "5", "relative"]);
+                if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                    wd.reset_warmup(Instant::now());
+                }
             }
             // UI-32: pasa siempre por request_smooth (y SmoothMode::next nunca entra en RIFE).
             "toggle-smooth" => self.request_smooth(self.state.smooth.next()),
@@ -683,6 +758,7 @@ impl EngineRuntime {
         }
         self.state.rife_active = self.rife_busy.load(Ordering::Acquire);
         self.state.rife_progress = self.rife_progress.load(Ordering::Relaxed);
+        self.poll_rife_live_watchdog();
         self.publish_snapshot();
     }
 
@@ -699,15 +775,20 @@ impl EngineRuntime {
     }
 
     fn set_smooth(&mut self, mode: SmoothMode) {
+        if mode == SmoothMode::RifeLive {
+            self.activate_rife_live();
+            return;
+        }
+        self.deactivate_rife_live();
         self.state.smooth = mode;
         match mode {
-            SmoothMode::Off | SmoothMode::RifeNcnn => {
+            SmoothMode::Off => {
                 let _ = self.mpv.set_property_string("interpolation", "no");
                 let _ = self
                     .mpv
                     .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
             }
-            SmoothMode::GpuOversample => {
+            SmoothMode::GpuOversample | SmoothMode::RifeNcnn | SmoothMode::RifeLive => {
                 self.apply_gpu_tscale("oversample", "0.0", "0.0");
             }
             SmoothMode::GpuMitchell => {
@@ -723,6 +804,133 @@ impl EngineRuntime {
             .map(|v| format!(" ({v:.0} Hz)"))
             .unwrap_or_default();
         self.show_toast(&format!("{}{hz}", mode.label()));
+    }
+
+    fn deactivate_rife_live(&mut self) {
+        let was_active =
+            self.rife_live_watchdog.take().is_some() || self.state.smooth == SmoothMode::RifeLive;
+        if was_active {
+            let _ = self.mpv.command(&["vf", "remove", RIFE_LIVE_VF_LABEL]);
+            let _ = self.mpv.set_property_string("hwdec", MPV_HWDEC_DEFAULT);
+        }
+    }
+
+    fn current_video_is_hdr(&self) -> bool {
+        let gamma = self.mpv.get_property_string("video-params/gamma");
+        let primaries = self.mpv.get_property_string("video-params/primaries");
+        let colormatrix = self.mpv.get_property_string("video-params/colormatrix");
+        let sig_peak = self
+            .mpv
+            .get_property_string("video-params/sig-peak")
+            .and_then(|v| v.parse::<f64>().ok());
+        is_hdr_video(
+            gamma.as_deref(),
+            primaries.as_deref(),
+            colormatrix.as_deref(),
+            sig_peak,
+        )
+    }
+
+    fn fallback_rife_live_to_oversample(&mut self, msg: &str) {
+        self.deactivate_rife_live();
+        self.apply_gpu_tscale("oversample", "0.0", "0.0");
+        self.state.smooth = SmoothMode::GpuOversample;
+        self.show_toast(msg);
+    }
+
+    fn activate_rife_live(&mut self) {
+        let txt = strings(self.is_en).multimedia;
+        if self.current_video_is_hdr() {
+            self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
+            return;
+        }
+        let Some(live) = detect_rife_live_environment() else {
+            self.fallback_rife_live_to_oversample(txt.rife_live_missing);
+            return;
+        };
+        if self.vsscript_lib.is_none() {
+            match load_verified_vsscript(&live) {
+                Ok(lib) => self.vsscript_lib = Some(lib),
+                Err(e) => {
+                    self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
+                    return;
+                }
+            }
+        }
+        let colormatrix = self.mpv.get_property_string("video-params/colormatrix");
+        let spec = match build_vf_add_spec(&live, self.state.rife_live_720p, colormatrix.as_deref())
+        {
+            Ok(s) => s,
+            Err(e) => {
+                self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
+                return;
+            }
+        };
+
+        let _ = self.mpv.command(&["vf", "remove", RIFE_LIVE_VF_LABEL]);
+        let _ = self.mpv.set_property_string("hwdec", MPV_HWDEC_RIFE_LIVE);
+        self.apply_gpu_tscale("oversample", "0.0", "0.0");
+
+        if let Err(e) = self.mpv.command(&["vf", "add", &spec]) {
+            self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
+            return;
+        }
+
+        let source_fps = self
+            .mpv
+            .get_property_string("container-fps")
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|&v| v.is_finite() && v > 1.0)
+            .unwrap_or(24.0);
+        self.rife_live_watchdog = Some(RifeLiveWatchdog::new(source_fps, Instant::now()));
+        self.state.smooth = SmoothMode::RifeLive;
+        let label = if self.state.rife_live_720p {
+            format!("{} (720p)", txt.rife_live_active)
+        } else {
+            txt.rife_live_active.to_string()
+        };
+        self.show_toast(&label);
+    }
+
+    fn poll_rife_live_watchdog(&mut self) {
+        if self.state.smooth != SmoothMode::RifeLive {
+            return;
+        }
+        let txt = strings(self.is_en).multimedia;
+        if self.current_video_is_hdr() {
+            self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
+            return;
+        }
+        let vf_prop = self.mpv.get_property_string("vf");
+        let est_fps = self
+            .mpv
+            .get_property_string("estimated-vf-fps")
+            .and_then(|v| v.parse::<f64>().ok());
+        let drops = self
+            .mpv
+            .get_property_string("frame-drop-count")
+            .and_then(|v| v.parse::<i64>().ok());
+        let verdict = self
+            .rife_live_watchdog
+            .as_mut()
+            .map_or(WatchdogVerdict::Healthy, |wd| {
+                wd.evaluate(
+                    Instant::now(),
+                    self.state.paused,
+                    vf_prop.as_deref(),
+                    est_fps,
+                    drops,
+                )
+            });
+        match verdict {
+            WatchdogVerdict::Healthy => {}
+            WatchdogVerdict::FilterFailed => {
+                self.fallback_rife_live_to_oversample(txt.rife_live_failed);
+            }
+            WatchdogVerdict::TooSlow => {
+                self.fallback_rife_live_to_oversample(txt.rife_live_slow_fallback);
+            }
+        }
     }
 
     fn apply_gpu_tscale(&self, tscale: &str, blur: &str, clamp: &str) {
@@ -1135,6 +1343,7 @@ pub fn PlayerShellView() -> Element {
     let sa_mute = send_action.clone();
     let sa_vol = send_action.clone();
     let sa_smooth = send_action.clone();
+    let sa_rife_720p = send_action.clone();
     let sa_upscale = send_action.clone();
     let sa_shader = send_action.clone();
     let sa_eq = send_action.clone();
@@ -1392,6 +1601,17 @@ pub fn PlayerShellView() -> Element {
                                 option { key: "{sm.key()}", value: "{sm.key()}", selected: sm.key() == smooth_key, "{sm.label()}" }
                             }
                         }
+                        button {
+                            class: if snap.rife_live_720p {
+                                "btn btn-sm btn-primary player-btn"
+                            } else {
+                                "btn btn-sm player-btn"
+                            },
+                            title: "{txt.rife_live_720p_tip}",
+                            "aria-pressed": if snap.rife_live_720p { "true" } else { "false" },
+                            onclick: move |_| sa_rife_720p(PlayerAction::ToggleRifeLive720p),
+                            "720p"
+                        }
                         select {
                             class: "player-select",
                             value: "{upscale_key}",
@@ -1521,8 +1741,9 @@ fn kill_child(slot: &mut Option<Child>) {
 mod tests {
     use super::*;
 
-    /// Regresión (`UI-28`, `UI-29`, `UI-31`): nunca usar `display-resample` en `WS_CHILD`;
-    /// Oversample se aplica por defecto con `display-vdrop` e `interpolation=yes`.
+    /// Regresión (`UI-28`, `UI-29`, `UI-31`, `UI-33`): nunca usar `display-resample` en `WS_CHILD`;
+    /// Oversample se aplica por defecto con `display-vdrop`, `interpolation=yes` y `hwdec=auto-safe`,
+    /// cambiando a `auto-copy-safe` solo mientras `RifeLive` está activo.
     #[test]
     fn av_sync_opciones_seguras() {
         let autosync: u32 = MPV_AUTOSYNC.parse().expect("numérico");
@@ -1532,19 +1753,23 @@ mod tests {
         assert_ne!(MPV_VIDEO_SYNC_GPU_TSCALE, "display-resample");
         assert_eq!(MPV_DEFAULT_INTERPOLATION, "yes");
         assert_eq!(MPV_DEFAULT_TSCALE, "oversample");
+        assert_eq!(MPV_HWDEC_DEFAULT, "auto-safe");
+        assert_eq!(MPV_HWDEC_RIFE_LIVE, "auto-copy-safe");
         assert!(autosync >= 30);
         assert!(threshold > 0.0);
     }
 
-    /// Regresión (`UI-31`, `UI-32`): el ciclo de la tecla `I` es `Off → Oversample → Mitchell → Off`
-    /// y nunca entra en `RifeNcnn`; las claves antiguas caen en `GpuOversample`.
+    /// Regresión (`UI-31`, `UI-32`, `UI-33`): el ciclo de la tecla `I` es `Off → Oversample → Mitchell → Off`
+    /// y nunca entra en `RifeLive` ni `RifeNcnn`; las claves antiguas caen en `GpuOversample`.
     #[test]
     fn ciclo_tecla_i_y_fallbacks_smooth() {
-        assert_eq!(SmoothMode::ALL.len(), 4);
+        assert_eq!(SmoothMode::ALL.len(), 5);
         assert_eq!(SmoothMode::Off.next(), SmoothMode::GpuOversample);
         assert_eq!(SmoothMode::GpuOversample.next(), SmoothMode::GpuMitchell);
         assert_eq!(SmoothMode::GpuMitchell.next(), SmoothMode::Off);
+        assert_eq!(SmoothMode::RifeLive.next(), SmoothMode::Off);
         assert_eq!(SmoothMode::RifeNcnn.next(), SmoothMode::Off);
+        assert_eq!(SmoothMode::from_key("rife_live"), SmoothMode::RifeLive);
         assert_eq!(
             SmoothMode::from_key("ottermotion_fg"),
             SmoothMode::GpuOversample
@@ -1559,6 +1784,7 @@ mod tests {
         );
         assert_eq!(SmoothMode::from_key("gpu_fluid"), SmoothMode::GpuMitchell);
         assert_eq!(PlayerSnapshot::default().smooth, SmoothMode::GpuOversample);
+        assert!(!PlayerSnapshot::default().rife_live_720p);
         assert_eq!(PlayerSnapshot::default().shader, ShaderPreset::None);
     }
 }

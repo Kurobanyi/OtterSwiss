@@ -12,6 +12,16 @@
   - Cálculo de FPS en fracción racional exacta (`24000/1001 → 48000/1001`, etc.) sin `clamp` que altere la duración, y extracción en CFR (`-fps_mode cfr -r <fps_origen>`) para evitar desfase A/V en vídeos VFR.
   - Asignación de `ffmpeg` y `rife-ncnn-vulkan` a un Job Object con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (termina ambos al cerrar el reproductor o cancelar), cancelación en extracción y ensamblado (`spawn` + `try_wait`), limpieza al inicio de carpetas `otterswiss_rife_*` de PIDs muertos y verificación previa de espacio libre en disco.
   - Salida en contenedor `.mkv` preservando audio, subtítulos y adjuntos del original, convirtiendo automáticamente pistas `mov_text` a `srt`.
+- **RIFE en vivo dentro de `mpv` mediante VapourSynth portable (`src/core/player/rife_live.rs`, `src/core/player/rife_live.vpy`, `src/ui/views/player_shell.rs`, `scripts/ensure-vapoursynth.ps1`, `scripts/test-rife-live.ps1`, `UI-33`):**
+  - Añadido `SmoothMode::RifeLive` en el selector del reproductor (sin alterar el ciclo de la tecla `I`: `Off → Oversample → Mitchell → Off`), con botón `720p` para interpolar a 720p y bloqueo automático en vídeos HDR.
+  - Carga verificada de `vsscript.dll` exclusivamente desde `<exe>\vs\Lib\site-packages\vapoursynth\vsscript.dll` con `LoadLibraryExW` antes de activar `vf add @rife:vapoursynth=...`, alternando `hwdec=auto-copy-safe` + `GPU Oversample` (`display-vdrop`) mientras está activo y restaurando `hwdec=auto-safe` al salir.
+  - Script `rife_live.vpy` con `misc.SCDetect` (`MiscFilters`), conversión a `RGBS`, `core.rife.RIFE(model_path=..., factor_num=2, sc=True)` y retorno a `YUV420P10` respetando la matriz de color vía `user-data`.
+  - Watchdog en tiempo real: si `@rife` falla o la GPU no sostiene el doble de FPS varios segundos, quita el filtro, vuelve a `GPU Oversample` y avisa.
+  - Scripts `scripts/ensure-vapoursynth.ps1` (versiones y SHA-256 fijados para Python 3.12.10 embeddable, VapourSynth R82 portable, MiscFilters R2, `librife_windows_x86-64.dll` `r9_mod_v33` y `rife-v4.6_ensembleFalse`) y `scripts/test-rife-live.ps1` para benchmarking en Windows, empaquetado de `<exe>\vs\` en `installer/otterswiss.iss` y `.github/workflows/release.yml`, y avisos en `THIRD_PARTY_NOTICES.md` y `licenses/`.
+- **Ajustes al RIFE offline de respaldo (`src/core/player/rife.rs`, `src/ui/views/player_shell.rs`, `ERR-31`):**
+  - Limpieza automática de carpetas temporales huérfanas `otterswiss_rife_*` al abrir el reproductor, y borrado del `.mkv` incompleto al cancelar o cerrar.
+  - Al terminar RIFE offline, el resultado se reproduce con `GPU Oversample` en lugar de dejar la interpolación apagada.
+  - Estimación previa de espacio en disco midiendo el tamaño real de una muestra de hasta 8 fotogramas extraídos (con respaldo por resolución si la muestra falla).
 - **Documentación (`README*.md`, `docs/STORE-LISTINGS.md`):**
   - Eliminadas las referencias a `OtterMotion FG`, generación de fotogramas propia y `display-resample` en los 8 README y en las fichas de Microsoft Store.
 

@@ -63,6 +63,12 @@ pub struct MultimediaStrings {
     pub rife_installing: &'static str,
     pub rife_installed_ok: &'static str,
     pub rife_cancel_btn: &'static str,
+    pub rife_live_720p_tip: &'static str,
+    pub rife_live_missing: &'static str,
+    pub rife_live_hdr_blocked: &'static str,
+    pub rife_live_failed: &'static str,
+    pub rife_live_slow_fallback: &'static str,
+    pub rife_live_active: &'static str,
 }
 
 pub static ES: MultimediaStrings = MultimediaStrings {
@@ -127,6 +133,12 @@ pub static ES: MultimediaStrings = MultimediaStrings {
     rife_installing: "Descargando RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg instalados correctamente.",
     rife_cancel_btn: "Cancelar RIFE",
+    rife_live_720p_tip: "Interpolar RIFE en vivo a 720p (menor carga de GPU)",
+    rife_live_missing: "RIFE en vivo no disponible: falta el entorno portable vs\\ junto al ejecutable.",
+    rife_live_hdr_blocked: "RIFE en vivo está desactivado en vídeos HDR; usando GPU Oversample.",
+    rife_live_failed: "El filtro RIFE en vivo falló; volviendo a GPU Oversample.",
+    rife_live_slow_fallback: "La GPU no sostuvo RIFE en vivo; volviendo a GPU Oversample (prueba activar 720p).",
+    rife_live_active: "RIFE en vivo (2× GPU)",
 };
 
 pub static EN: MultimediaStrings = MultimediaStrings {
@@ -191,6 +203,12 @@ pub static EN: MultimediaStrings = MultimediaStrings {
     rife_installing: "Downloading RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg installed successfully.",
     rife_cancel_btn: "Cancel RIFE",
+    rife_live_720p_tip: "Interpolate RIFE Live at 720p (lower GPU load)",
+    rife_live_missing: "RIFE Live unavailable: portable vs\\ folder missing beside the executable.",
+    rife_live_hdr_blocked: "RIFE Live is disabled for HDR videos; using GPU Oversample.",
+    rife_live_failed: "RIFE Live filter failed; reverting to GPU Oversample.",
+    rife_live_slow_fallback: "GPU could not keep up with RIFE Live; reverting to GPU Oversample (try 720p).",
+    rife_live_active: "RIFE Live (2× GPU)",
 };
 
 pub static PT: MultimediaStrings = MultimediaStrings {
@@ -255,6 +273,12 @@ pub static PT: MultimediaStrings = MultimediaStrings {
     rife_installing: "Baixando RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg instalados com sucesso.",
     rife_cancel_btn: "Cancelar RIFE",
+    rife_live_720p_tip: "Interpolar RIFE ao vivo em 720p (menor carga na GPU)",
+    rife_live_missing: "RIFE ao vivo indisponível: pasta portátil vs\\ ausente ao lado do executável.",
+    rife_live_hdr_blocked: "RIFE ao vivo desativado em vídeos HDR; usando GPU Oversample.",
+    rife_live_failed: "Falha no filtro RIFE ao vivo; voltando para GPU Oversample.",
+    rife_live_slow_fallback: "A GPU não manteve o ritmo do RIFE ao vivo; voltando para GPU Oversample (tente 720p).",
+    rife_live_active: "RIFE ao vivo (2× GPU)",
 };
 
 pub static FR: MultimediaStrings = MultimediaStrings {
@@ -319,6 +343,12 @@ pub static FR: MultimediaStrings = MultimediaStrings {
     rife_installing: "Téléchargement de RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg installés avec succès.",
     rife_cancel_btn: "Annuler RIFE",
+    rife_live_720p_tip: "Interpoler RIFE en direct à 720p (charge GPU réduite)",
+    rife_live_missing: "RIFE en direct indisponible : dossier portable vs\\ manquant près de l'exécutable.",
+    rife_live_hdr_blocked: "RIFE en direct est désactivé pour les vidéos HDR ; passage à GPU Oversample.",
+    rife_live_failed: "Le filtre RIFE en direct a échoué ; retour à GPU Oversample.",
+    rife_live_slow_fallback: "Le GPU ne suit pas le rythme de RIFE en direct ; retour à GPU Oversample (essayez 720p).",
+    rife_live_active: "RIFE en direct (2× GPU)",
 };
 
 pub static DE: MultimediaStrings = MultimediaStrings {
@@ -383,6 +413,12 @@ pub static DE: MultimediaStrings = MultimediaStrings {
     rife_installing: "RIFE + FFmpeg werden geladen…",
     rife_installed_ok: "RIFE + FFmpeg erfolgreich installiert.",
     rife_cancel_btn: "RIFE abbrechen",
+    rife_live_720p_tip: "RIFE Live auf 720p interpolieren (geringere GPU-Last)",
+    rife_live_missing: "RIFE Live nicht verfügbar: portabler Ordner vs\\ neben der Anwendung fehlt.",
+    rife_live_hdr_blocked: "RIFE Live ist bei HDR-Videos deaktiviert; GPU Oversample aktiv.",
+    rife_live_failed: "RIFE-Live-Filter fehlgeschlagen; zurück zu GPU Oversample.",
+    rife_live_slow_fallback: "GPU hält RIFE Live nicht stabil; zurück zu GPU Oversample (720p testen).",
+    rife_live_active: "RIFE Live (2× GPU)",
 };
 
 pub static IT: MultimediaStrings = MultimediaStrings {
@@ -447,6 +483,12 @@ pub static IT: MultimediaStrings = MultimediaStrings {
     rife_installing: "Download di RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg installati con successo.",
     rife_cancel_btn: "Annulla RIFE",
+    rife_live_720p_tip: "Interpola RIFE dal vivo a 720p (carico GPU ridotto)",
+    rife_live_missing: "RIFE dal vivo non disponibile: cartella portatile vs\\ mancante accanto all'eseguibile.",
+    rife_live_hdr_blocked: "RIFE dal vivo disattivato per video HDR; in uso GPU Oversample.",
+    rife_live_failed: "Errore del filtro RIFE dal vivo; ritorno a GPU Oversample.",
+    rife_live_slow_fallback: "La GPU non regge il ritmo di RIFE dal vivo; ritorno a GPU Oversample (prova 720p).",
+    rife_live_active: "RIFE dal vivo (2× GPU)",
 };
 
 pub static JA: MultimediaStrings = MultimediaStrings {
@@ -511,6 +553,12 @@ pub static JA: MultimediaStrings = MultimediaStrings {
     rife_installing: "RIFE + FFmpeg をダウンロード中…",
     rife_installed_ok: "RIFE + FFmpeg をインストールしました。",
     rife_cancel_btn: "RIFE をキャンセル",
+    rife_live_720p_tip: "RIFE ライブ補間を 720p に制限（GPU 負荷軽減）",
+    rife_live_missing: "RIFE ライブ補間を利用できません：実行ファイル横に vs\\ 環境がありません。",
+    rife_live_hdr_blocked: "HDR 動画では RIFE ライブ補間が無効です。GPU Oversample に戻します。",
+    rife_live_failed: "RIFE ライブフィルターが失敗しました。GPU Oversample に戻します。",
+    rife_live_slow_fallback: "GPU が RIFE ライブ補間の速度を維持できません。GPU Oversample に戻します（720p をお試しください）。",
+    rife_live_active: "RIFE ライブ (2× GPU)",
 };
 
 pub static ZH: MultimediaStrings = MultimediaStrings {
@@ -575,6 +623,12 @@ pub static ZH: MultimediaStrings = MultimediaStrings {
     rife_installing: "正在下载 RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg 安装成功。",
     rife_cancel_btn: "取消 RIFE",
+    rife_live_720p_tip: "以 720p 运行实时 RIFE 补帧（降低 GPU 负载）",
+    rife_live_missing: "实时 RIFE 不可用：可执行文件旁缺少便携版 vs\\ 环境。",
+    rife_live_hdr_blocked: "HDR 视频暂不支持实时 RIFE，已回退到 GPU Oversample。",
+    rife_live_failed: "实时 RIFE 滤镜初始化失败，已回退到 GPU Oversample。",
+    rife_live_slow_fallback: "GPU 无法维持实时 RIFE 帧率，已回退到 GPU Oversample（可尝试开启 720p）。",
+    rife_live_active: "实时 RIFE (2× GPU)",
 };
 
 pub static LT: MultimediaStrings = MultimediaStrings {
@@ -639,6 +693,12 @@ pub static LT: MultimediaStrings = MultimediaStrings {
     rife_installing: "Atsisiunčiama RIFE + FFmpeg…",
     rife_installed_ok: "RIFE + FFmpeg sėkmingai įdiegta.",
     rife_cancel_btn: "Atšaukti RIFE",
+    rife_live_720p_tip: "Interpoliuoti tiesioginį RIFE 720p raiška (mažesnė GPU apkrova)",
+    rife_live_missing: "Tiesioginis RIFE nepasiekiamas: šalia vykdomojo failo trūksta nešiojamojo aplanko vs\\.",
+    rife_live_hdr_blocked: "Tiesioginis RIFE išjungtas HDR vaizdo įrašams; naudojamas GPU Oversample.",
+    rife_live_failed: "Tiesioginio RIFE filtras nepavyko; grįžtama prie GPU Oversample.",
+    rife_live_slow_fallback: "GPU nepalaiko tiesioginio RIFE tempo; grįžtama prie GPU Oversample (išbandykite 720p).",
+    rife_live_active: "Tiesioginis RIFE (2× GPU)",
 };
 
 pub static HI: MultimediaStrings = MultimediaStrings {
@@ -703,6 +763,12 @@ pub static HI: MultimediaStrings = MultimediaStrings {
     rife_installing: "RIFE + FFmpeg डाउनलोड हो रहा है…",
     rife_installed_ok: "RIFE + FFmpeg सफलतापूर्वक इंस्टॉल हो गया।",
     rife_cancel_btn: "RIFE रद्द करें",
+    rife_live_720p_tip: "लाइव RIFE को 720p पर इंटरपोलेट करें (कम GPU लोड)",
+    rife_live_missing: "लाइव RIFE उपलब्ध नहीं है: निष्पादन योग्य फ़ाइल के पास पोर्टेबल vs\\ फ़ोल्डर नहीं है।",
+    rife_live_hdr_blocked: "HDR वीडियो के लिए लाइव RIFE अक्षम है; GPU Oversample उपयोग हो रहा है।",
+    rife_live_failed: "लाइव RIFE फ़िल्टर विफल रहा; GPU Oversample पर वापस जा रहा है।",
+    rife_live_slow_fallback: "GPU लाइव RIFE की गति नहीं संभाल सका; GPU Oversample पर वापस जा रहा है (720p आज़माएँ)।",
+    rife_live_active: "लाइव RIFE (2× GPU)",
 };
 
 #[cfg(test)]
@@ -770,6 +836,12 @@ mod tests {
                 s.rife_installing,
                 s.rife_installed_ok,
                 s.rife_cancel_btn,
+                s.rife_live_720p_tip,
+                s.rife_live_missing,
+                s.rife_live_hdr_blocked,
+                s.rife_live_failed,
+                s.rife_live_slow_fallback,
+                s.rife_live_active,
             ] {
                 assert!(!f.trim().is_empty());
                 assert!(!f.contains("..."), "usar «…»: {f}");

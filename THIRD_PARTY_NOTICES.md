@@ -35,11 +35,44 @@ The installer (`OtterSwiss-Setup-*.exe`, `OtterSwiss-Store-Setup-*.exe`) and the
 
 ---
 
-## 4. Built-in GLSL Shaders (CAS / FSR-Style / Anime4K-Style)
+## 4. Python Embeddable Runtime (`vs\python312.dll`) — Included
+- **Upstream Project:** [Python](https://www.python.org/)
+- **Pinned Build:** `python-3.12.10-embed-amd64.zip` ([python.org](https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip))
+- **SHA-256 (archive):** `4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3`
+- **License:** Python Software Foundation License v2.0 (`licenses\PYTHON-PSF-2.0.txt`).
+- **Compliance Note:** Isolated portable runtime scoped strictly to `<exe_dir>\vs\` via `python312._pth` to host VapourSynth scripts for live RIFE interpolation.
+
+---
+
+## 5. VapourSynth & MiscFilters (`vs\Lib\site-packages\vapoursynth\`) — Included
+- **VapourSynth Portable:** [vapoursynth/vapoursynth](https://github.com/vapoursynth/vapoursynth/releases/tag/R82) (`VapourSynth64-Portable-R82.zip`)
+  - **SHA-256 (archive):** `f97ea50c4c9f778eeac4bc4e3e43f86fb3b71787371d06e584e0c47f396874ca`
+  - **License:** GNU Lesser General Public License v2.1 or later (`licenses\LGPL-2.1.txt`).
+- **MiscFilters (`MiscFilters.dll`):** [vapoursynth/vs-miscfilters-obsolete](https://github.com/vapoursynth/vs-miscfilters-obsolete/releases/tag/R2) (`miscfilters-r2.7z`)
+  - **SHA-256 (archive):** `54cf54c4d66151c01c1c663ed0d47ca99c7f1b0a94927bd99b35362c02172bd2`
+  - **License:** GNU Lesser General Public License v2.1 or later (`licenses\LGPL-2.1.txt`).
+- **Compliance Note:** `otterswiss-player.exe` loads `vsscript.dll` dynamically from `<exe_dir>\vs\Lib\site-packages\vapoursynth\vsscript.dll` via `LoadLibraryExW` with canonical path verification, without statically linking LGPL code. End users may replace the VapourSynth runtime in `<exe_dir>\vs\` with any ABI-compatible build.
+
+---
+
+## 6. VapourSynth-RIFE-ncnn-Vulkan (`vs\Lib\site-packages\vapoursynth\plugins\librife_windows_x86-64.dll`) — Included
+- **Upstream Project:** [styler00dollar/VapourSynth-RIFE-ncnn-Vulkan](https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/releases/tag/r9_mod_v33) (based on [HomeOfVapourSynthEvolution/VapourSynth-RIFE-ncnn-Vulkan](https://github.com/HomeOfVapourSynthEvolution/VapourSynth-RIFE-ncnn-Vulkan))
+- **Pinned Plugin Binary:** `librife_windows_x86-64.dll` (`r9_mod_v33`)
+  - **SHA-256:** `36a25b471be88e6f915320c818022dc8657dd9beac22a8c3158bd7f4260cc410`
+- **Pinned Model (`rife-v4.6_ensembleFalse`, commit `c3ec6aabc07c8fa37a4f58d7fed9e2ad1fc1b13f`):**
+  - `flownet.param` SHA-256: `ae9b08af43fba97e27aa2c40c04c35b1a75f637b2d2b01a941fa94361ab25cbd`
+  - `flownet.bin` SHA-256: `03393cf14fe6d0af015d24d93bae1e5925f2828cb3b6555300a132643c617aa5`
+- **License:** MIT License (`licenses\VAPOURSYNTH-RIFE-MIT.txt`).
+- **Related Upstream Projects:** [Tencent/ncnn](https://github.com/Tencent/ncnn) (BSD 3-Clause), [hzwer/Practical-RIFE](https://github.com/hzwer/Practical-RIFE) (MIT).
+- **Compliance Note:** Runs locally on the user's Vulkan GPU inside `mpv`'s `vapoursynth` filter pipeline without writing temporary video frames to disk.
+
+---
+
+## 7. Built-in GLSL Shaders (CAS / FSR-Style / Anime4K-Style)
 - **AMD FidelityFX CAS (Contrast Adaptive Sharpening):** The adaptive sharpening formula used in `src/core/player/shaders.rs` is inspired by [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS), distributed under the **MIT License** (Copyright (c) 2019 Advanced Micro Devices, Inc.).
 - The built-in presets labelled **"estilo FSR"** / **"FSR-style"** and **"estilo Anime4K"** / **"Anime4K-style"** are original lightweight GLSL shaders inspired by those techniques; OtterSwiss does not redistribute official third-party AMD FSR or Anime4K shader files. Users may optionally place official `.glsl` files in `<exe_dir>\shaders\` to override them.
 
 ---
 
-## 5. Rust Dependencies
+## 8. Rust Dependencies
 All open-source Rust crates compiled into OtterSwiss are tracked in `Cargo.lock` and verified by `cargo deny check` (`deny.toml`).
