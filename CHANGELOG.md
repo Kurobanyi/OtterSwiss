@@ -1,5 +1,14 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **OtterMotion FG mejorado en GPU (`src/core/player/shaders.rs`):**
+  - Reemplazado el campo de flujo simple por un **tensor de estructura en 2 escalas** ($J_{xx}, J_{yy}, J_{xy}$ + coherencia direccional) que ignora ruido isotrópico y estabiliza bordes reales de movimiento.
+  - Reemplazado el warping lineal por **warping bilateral consciente de oclusión** (pesos por similitud de luminancia con retorno al fotograma original ante cambios bruscos, protegiendo texto y HUD). Todo corre en VRAM de `libmpv` sin E/S de disco ni DLLs propietarias.
+- **Modo UHD automático para `rife-ncnn-vulkan` (`src/core/player/rife.rs`):**
+  - Añadida detección de resolución mediante `ffmpeg` (`probe_video_dimensions` / `parse_video_dimensions`) y activación automática del flag `-u` (UHD) cuando el video es `>= 2560×1440`, reduciendo el consumo de VRAM y GPU en videos 1440p y 4K.
+
 ## [7.7.0] — 2026-12-25
 
 ### Novedades y mejoras

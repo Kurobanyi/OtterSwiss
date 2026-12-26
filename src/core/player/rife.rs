@@ -300,19 +300,11 @@ fn run_rife_pipeline(
     let expected_out = (count_jpg_frames(in_frames).saturating_mul(2)).max(1);
     set_progress(progress, 12);
 
+    let uhd =
+        probe_video_dimensions(ffmpeg, input).is_some_and(|(w, h)| should_enable_rife_uhd(w, h));
+    let rife_args = build_rife_args(in_frames, out_frames, model_dir, &threading.rife_jobs, uhd);
     let mut rife_child = Command::new(&env.rife_exe)
-        .args([
-            "-i",
-            &in_frames.to_string_lossy(),
-            "-o",
-            &out_frames.to_string_lossy(),
-            "-m",
-            &model_dir.to_string_lossy(),
-            "-f",
-            "%08d.jpg",
-            "-j",
-            &threading.rife_jobs,
-        ])
+        .args(&rife_args)
         .creation_flags(RIFE_PROCESS_FLAGS)
         .spawn()
         .map_err(|e| format!("Error ejecutando rife-ncnn-vulkan: {e}"))?;
@@ -647,4 +639,93 @@ mod tests {
         assert!(!should_extract_rife_entry(Path::new("rife-HD/flownet.bin")));
         assert!(!should_extract_rife_entry(Path::new("README.md")));
     }
+
+    #[test]
+    fn detecta_modo_uhd_y_dimensiones_de_video() {
+        let sample = "Stream #0:0(und): Video: h264 (High), yuv420p, 3840x2160 [SAR 1:1 DAR 16:9], 23.98 fps";
+        assert_eq!(parse_video_dimensions(sample), Some((3840, 2160)));
+        assert!(should_enable_rife_uhd(3840, 2160));
+        assert!(should_enable_rife_uhd(2560, 1440));
+        assert!(!should_enable_rife_uhd(1920, 1080));
+
+        let args_hd = build_rife_args(
+            Path::new("in"),
+            Path::new("out"),
+            Path::new("rife-v4.6"),
+            "2:1:2",
+            false,
+        );
+        assert!(!args_hd.iter().any(|a| a == "-u"));
+
+        let args_uhd = build_rife_args(
+            Path::new("in"),
+            Path::new("out"),
+            Path::new("rife-v4.6"),
+            "2:1:2",
+            true,
+        );
+        assert!(args_uhd.iter().any(|a| a == "-u"));
+    }
+}
+
+fn should_enable_rife_uhd(width: u32, height: u32) -> bool {
+    width >= 2560 || height >= 1440
+}
+
+fn parse_video_dimensions(stderr: &str) -> Option<(u32, u32)> {
+    for line in stderr.lines() {
+        if !line.contains("Video:") {
+            continue;
+        }
+        for token in line.split(|c: char| c.is_whitespace() || c == ',') {
+            let Some((w_str, h_str)) = token.split_once('x') else {
+                continue;
+            };
+            if w_str.len() < 3 || h_str.len() < 3 {
+                continue;
+            }
+            if let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>())
+                && w >= 128
+                && h >= 128
+            {
+                return Some((w, h));
+            }
+        }
+    }
+    None
+}
+
+fn probe_video_dimensions(ffmpeg: &Path, input: &Path) -> Option<(u32, u32)> {
+    let out = Command::new(ffmpeg)
+        .args(["-hide_banner", "-i", &input.to_string_lossy()])
+        .creation_flags(RIFE_PROCESS_FLAGS)
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    parse_video_dimensions(&stderr)
+}
+
+fn build_rife_args(
+    in_frames: &Path,
+    out_frames: &Path,
+    model_dir: &Path,
+    rife_jobs: &str,
+    uhd: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "-i".to_string(),
+        in_frames.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        out_frames.to_string_lossy().into_owned(),
+        "-m".to_string(),
+        model_dir.to_string_lossy().into_owned(),
+        "-f".to_string(),
+        "%08d.jpg".to_string(),
+        "-j".to_string(),
+        rife_jobs.to_string(),
+    ];
+    if uhd {
+        args.push("-u".to_string());
+    }
+    args
 }

@@ -9,54 +9,107 @@ const OTTERMOTION_FLOW_GLSL: &str = r#"//!HOOK SCALED
 //!SAVE OTTER_MOTION_FIELD
 //!WIDTH HOOKED.w 0.5 *
 //!HEIGHT HOOKED.h 0.5 *
-//!DESC OtterSwiss OtterMotion FG - Optical Flow Vector Field
+//!DESC OtterSwiss OtterMotion FG - Structure-Tensor Optical Flow
 
-vec4 hook() {
-    vec2 px = HOOKED_pt * 2.5;
-    vec2 pos = HOOKED_pos;
+float otter_luma(vec3 rgb) {
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
 
-    float tl = HOOKED_tex(pos + vec2(-px.x, -px.y)).x;
-    float tc = HOOKED_tex(pos + vec2(  0.0, -px.y)).x;
-    float tr = HOOKED_tex(pos + vec2( px.x, -px.y)).x;
-    float ml = HOOKED_tex(pos + vec2(-px.x,   0.0)).x;
-    float mr = HOOKED_tex(pos + vec2( px.x,   0.0)).x;
-    float bl = HOOKED_tex(pos + vec2(-px.x,  px.y)).x;
-    float bc = HOOKED_tex(pos + vec2(  0.0,  px.y)).x;
-    float br = HOOKED_tex(pos + vec2( px.x,  px.y)).x;
-
+vec2 otter_grad(vec2 pos, vec2 px) {
+    float tl = otter_luma(HOOKED_tex(pos + vec2(-px.x, -px.y)).rgb);
+    float tc = otter_luma(HOOKED_tex(pos + vec2(  0.0, -px.y)).rgb);
+    float tr = otter_luma(HOOKED_tex(pos + vec2( px.x, -px.y)).rgb);
+    float ml = otter_luma(HOOKED_tex(pos + vec2(-px.x,   0.0)).rgb);
+    float mr = otter_luma(HOOKED_tex(pos + vec2( px.x,   0.0)).rgb);
+    float bl = otter_luma(HOOKED_tex(pos + vec2(-px.x,  px.y)).rgb);
+    float bc = otter_luma(HOOKED_tex(pos + vec2(  0.0,  px.y)).rgb);
+    float br = otter_luma(HOOKED_tex(pos + vec2( px.x,  px.y)).rgb);
     float dx = ((tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)) * 0.25;
     float dy = ((bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)) * 0.25;
-    float mag = sqrt(dx * dx + dy * dy);
+    return vec2(dx, dy);
+}
 
-    vec2 dir = (mag > 0.0008) ? vec2(-dx, -dy) / (mag + 0.0008) : vec2(0.0);
-    float motion_energy = clamp(mag * 4.8, 0.0, 1.0);
+vec4 hook() {
+    vec2 pos = HOOKED_pos;
+    vec2 p1 = HOOKED_pt * 1.5;
+    vec2 p2 = HOOKED_pt * 3.0;
 
-    return vec4(dir * motion_energy * 0.5 + 0.5, motion_energy, 1.0);
+    // Tensor de estructura en 2 escalas (fino + grueso) para ignorar ruido isotrópico y estabilizar bordes.
+    vec2 g0 = otter_grad(pos, p1);
+    vec2 g1 = otter_grad(pos + vec2(-p2.x, 0.0), p2);
+    vec2 g2 = otter_grad(pos + vec2( p2.x, 0.0), p2);
+    vec2 g3 = otter_grad(pos + vec2(0.0, -p2.y), p2);
+    vec2 g4 = otter_grad(pos + vec2(0.0,  p2.y), p2);
+
+    float jxx = g0.x * g0.x * 0.36 + (g1.x * g1.x + g2.x * g2.x + g3.x * g3.x + g4.x * g4.x) * 0.16;
+    float jyy = g0.y * g0.y * 0.36 + (g1.y * g1.y + g2.y * g2.y + g3.y * g3.y + g4.y * g4.y) * 0.16;
+    float jxy = g0.x * g0.y * 0.36 + (g1.x * g1.y + g2.x * g2.y + g3.x * g3.y + g4.x * g4.y) * 0.16;
+
+    float trace = jxx + jyy;
+    float diff = jxx - jyy;
+    float root = sqrt(diff * diff + 4.0 * jxy * jxy);
+    float l1 = 0.5 * (trace + root);
+    float l2 = 0.5 * (trace - root);
+
+    // Coherencia direccional: alta en bordes de movimiento reales, baja en ruido plano o texto cruzado.
+    float coherence = (l1 + l2 > 0.0002) ? clamp((l1 - l2) / (l1 + l2 + 0.0002), 0.0, 1.0) : 0.0;
+    vec2 dir = (jxx >= jyy) ? vec2(l1 - jyy, jxy) : vec2(jxy, l1 - jxx);
+    float dlen = length(dir);
+    dir = (dlen > 0.00001) ? dir / dlen : vec2(0.0);
+
+    float mag = sqrt(max(l1, 0.0));
+    float energy = clamp(mag * 4.4, 0.0, 1.0) * smoothstep(0.18, 0.72, coherence);
+
+    return vec4(dir * 0.5 + 0.5, energy, coherence);
 }
 "#;
 
 const OTTERMOTION_WARP_GLSL: &str = r#"//!HOOK MAIN
 //!BIND HOOKED
 //!BIND OTTER_MOTION_FIELD
-//!DESC OtterSwiss OtterMotion FG - Motion-Compensated Warping
+//!DESC OtterSwiss OtterMotion FG - Occlusion-Aware Bilateral Warping
+
+float otter_warp_luma(vec3 rgb) {
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
 
 vec4 hook() {
     vec2 pos = HOOKED_pos;
     vec2 px = HOOKED_pt;
 
-    vec4 flow_sample = OTTER_MOTION_FIELD_tex(pos);
-    vec2 motion_vec = (flow_sample.xy - 0.5) * 2.0;
-    float energy = flow_sample.z;
+    vec4 flow = OTTER_MOTION_FIELD_tex(pos);
+    vec2 motion_vec = (flow.xy - 0.5) * 2.0;
+    float energy = flow.z;
+    float coherence = flow.w;
 
-    vec2 offset = motion_vec * px * (energy * 5.2);
-    vec2 half_offset = offset * 0.5;
+    vec4 center = HOOKED_tex(pos);
+    if (energy < 0.02) {
+        return center;
+    }
 
-    vec4 sample_center = HOOKED_tex(pos);
-    vec4 sample_fwd = 0.60 * HOOKED_tex(pos + offset) + 0.40 * HOOKED_tex(pos + half_offset);
-    vec4 sample_bwd = 0.60 * HOOKED_tex(pos - offset) + 0.40 * HOOKED_tex(pos - half_offset);
+    float c_luma = otter_warp_luma(center.rgb);
+    float scale = (1.5 + 3.2 * coherence) * energy;
+    vec2 off1 = motion_vec * px * scale;
+    vec2 off2 = off1 * 0.5;
 
-    vec4 warp_synth = mix(sample_center, 0.5 * (sample_fwd + sample_bwd), energy * 0.88);
-    return warp_synth;
+    vec4 f1 = HOOKED_tex(pos + off1);
+    vec4 f2 = HOOKED_tex(pos + off2);
+    vec4 b1 = HOOKED_tex(pos - off1);
+    vec4 b2 = HOOKED_tex(pos - off2);
+
+    // Pesos bilaterales por similitud de luminancia: protegen texto, HUD y cortes de escena.
+    float wf1 = exp(-abs(otter_warp_luma(f1.rgb) - c_luma) * 14.0) * 0.55;
+    float wf2 = exp(-abs(otter_warp_luma(f2.rgb) - c_luma) * 14.0) * 0.45;
+    float wb1 = exp(-abs(otter_warp_luma(b1.rgb) - c_luma) * 14.0) * 0.55;
+    float wb2 = exp(-abs(otter_warp_luma(b2.rgb) - c_luma) * 14.0) * 0.45;
+
+    float w_sum = wf1 + wf2 + wb1 + wb2;
+    vec4 accum = f1 * wf1 + f2 * wf2 + b1 * wb1 + b2 * wb2;
+    vec4 warp_est = (w_sum > 0.001) ? (accum / w_sum) : center;
+
+    // Si hay desacuerdo fuerte (oclusión / cambio de plano), vuelve al fotograma original.
+    float agree = clamp(w_sum * 0.5, 0.0, 1.0);
+    return mix(center, warp_est, energy * agree * 0.78);
 }
 "#;
 
