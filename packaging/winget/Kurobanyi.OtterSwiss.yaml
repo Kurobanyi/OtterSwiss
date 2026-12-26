@@ -1,9 +1,9 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
-# Rellena InstallerSha256 tras publicar el release v7.7.0 en GitHub:
-#   Get-FileHash .\OtterSwiss-Setup-v7.7.0.exe -Algorithm SHA256
+# Rellena InstallerSha256 tras publicar el release v7.8.0 en GitHub:
+#   Get-FileHash .\OtterSwiss-Setup-v7.8.0.exe -Algorithm SHA256
 
 PackageIdentifier: Kurobanyi.OtterSwiss
-PackageVersion: 7.7.0
+PackageVersion: 7.8.0
 PackageLocale: es-ES
 Publisher: Kurobanyi
 PublisherUrl: https://github.com/Kurobanyi
@@ -26,12 +26,12 @@ Tags:
   - windows
   - system
   - rust
-ReleaseNotesUrl: https://github.com/Kurobanyi/OtterSwiss/releases/tag/v7.7.0
+ReleaseNotesUrl: https://github.com/Kurobanyi/OtterSwiss/releases/tag/v7.8.0
 Installers:
   - Architecture: x64
     InstallerType: inno
-    InstallerUrl: https://github.com/Kurobanyi/OtterSwiss/releases/download/v7.7.0/OtterSwiss-Setup-v7.7.0.exe
-    InstallerSha256: A18C1ECBE6E4DAB35425F0878948A2E2C810B90B067E64A4086CBD813988BF9C
+    InstallerUrl: https://github.com/Kurobanyi/OtterSwiss/releases/download/v7.8.0/OtterSwiss-Setup-v7.8.0.exe
+    InstallerSha256: 1BDFB0798FB3D8182D530DC14FD9C18421FD9705723399760029370C79A27D07
     Scope: user
     UpgradeBehavior: install
     InstallModes:
