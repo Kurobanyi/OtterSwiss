@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
   <h1>OtterSwiss v7.4</h1>
   <p><strong>Windows 10 / 11 (x64) 向けのポータブルな最適化・診断・修復・ネイティブユーティリティ・3Dビューアー・マルチメディアプレーヤー（GPU動画・レトロ音楽）スイート</strong></p>
@@ -55,7 +55,7 @@
 11. **🚀 スタートアップマネージャー:** `Run`/`RunOnce`、Startup フォルダ、タスクスケジューラ、サービス、Authenticode 署名確認。
 12. **📊 ディスク容量 & 重複ファイル分析:** シンボリックリンク除外の並列スキャン、**Treemap**、3段階重複検出、ごみ箱への安全な削除。
 13. **📈 ライブプロセス & ネットワーク接続モニター:** CPU %、RAM、ディスク I/O、BSoD 防止保護、TCP/UDP ソケット一覧。
-14. **🎬 GPU 動画プレーヤー (`otterswiss-player.exe`):** GPU 版 `libmpv`、SmoothMotion 60–120 Hz、**OtterMotion FG**（AI 不使用の独自 GPU フレーム生成）、FSR風（AMD FidelityFX CAS 準拠・MIT）・Anime4K風シェーダー、10バンド EQ、FLAC 抽出。
+14. **🎬 GPU 動画プレーヤー (`otterswiss-player.exe`):** GPU 版 `libmpv`、GPU SmoothMotion（`Oversample` / `Mitchell`）と任意のローカル RIFE NCNN 2× 補間（Vulkan、`.mkv`）、FSR風（AMD FidelityFX CAS 準拠・MIT）・Anime4K風シェーダー、10バンド EQ、FLAC 抽出。
 15. **🧰 システムの健全性と修復 (`ツール`):** ネイティブ復元ポイント（`srclient.dll`）、`DISM`、`SFC /scannow`、ネットワークリセット、`powercfg /requests`。
 16. **🎵 レトロ音楽プレーヤー (`otterswiss-audio.exe`):** アンバー液晶表示、16バンドスペクトラムアナライザー、10バンド EQ、プレイリスト。
 17. **🧊 オフライン 3D ビューアー & エディター (`--viewer3d`):** `.stl`（ASCII/バイナリ）、`.obj`、`.glb`、`.gltf` 対応の独立ウィンドウ。WebGL2 描画、シェーディング切替、グリッド/軸表示、回転・拡大縮小・移動・法線反転・ローカル保存（**保存** / **名前を付けて保存…**）に対応し、Windows 11 のコンテキストメニューおよび「プログラムから開く」に統合されています。

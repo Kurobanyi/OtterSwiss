@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Security::{
     DuplicateTokenEx, SecurityImpersonation, TOKEN_ALL_ACCESS, TOKEN_DUPLICATE, TOKEN_QUERY,
     TokenPrimary,
@@ -412,6 +412,62 @@ pub fn run_captured<S: AsRef<std::ffi::OsStr>>(
         stdout: text(out_reader),
         stderr: text(err_reader).trim().to_string(),
     })
+}
+
+/// Job Object con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` seguro para compartir entre hilos (`Arc<ChildJob>`).
+/// Si el proceso principal se cierra o muere, Windows termina todos los hijos asignados (ERR-29).
+pub struct ChildJob(JobObject);
+
+#[allow(
+    clippy::non_send_fields_in_send_ty,
+    reason = "HANDLE de Job Object de Windows; ver SAFETY"
+)]
+// SAFETY: un Job Object de Windows es un handle del kernel seguro de usar (`AssignProcessToJobObject`,
+// `TerminateJobObject`, `CloseHandle`) desde cualquier hilo del mismo proceso.
+unsafe impl Send for ChildJob {}
+// SAFETY: las llamadas de Windows sobre un handle de Job Object están sincronizadas en el kernel.
+unsafe impl Sync for ChildJob {}
+
+impl ChildJob {
+    pub fn new_kill_on_close() -> CoreResult<Self> {
+        Ok(Self(JobObject::new_kill_on_close()?))
+    }
+
+    pub fn assign_child(&self, child: &std::process::Child) -> CoreResult<()> {
+        use std::os::windows::io::AsRawHandle;
+        self.0.assign(HANDLE(child.as_raw_handle()))
+    }
+
+    pub fn terminate_all(&self, exit_code: u32) {
+        self.0.terminate_all(exit_code);
+    }
+}
+
+/// Comprueba si existe un proceso activo en Windows con el PID dado (ERR-29).
+/// Conservador ante errores inesperados o acceso denegado: devuelve `true` para no borrar carpetas de procesos vivos.
+pub fn is_process_alive(pid: u32) -> bool {
+    const STILL_ACTIVE_CODE: u32 = 259;
+
+    if pid == 0 {
+        return true;
+    }
+    // SAFETY: consulta de solo lectura sobre un PID numérico; el handle válido pasa de inmediato a SafeHandle.
+    match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        Ok(raw) => {
+            let Some(handle) = SafeHandle::new(raw) else {
+                return false;
+            };
+            let mut exit_code = 0u32;
+            // SAFETY: `handle` es un handle de proceso válido y `exit_code` es una variable local.
+            match unsafe { GetExitCodeProcess(handle.raw(), &mut exit_code) } {
+                Ok(()) => exit_code == STILL_ACTIVE_CODE,
+                Err(_) => true,
+            }
+        }
+        Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => false,
+        // Acceso denegado (ERROR_ACCESS_DENIED) u otro error: asumir vivo para no borrar temporales en uso.
+        Err(_) => true,
+    }
 }
 
 #[cfg(test)]

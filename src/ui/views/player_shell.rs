@@ -15,6 +15,7 @@ use dioxus::desktop::{use_window, use_wry_event_handler};
 use dioxus::prelude::*;
 
 use crate::core::cli::{DURATION_MS_ARG, EQ_PANEL, EXTRACT_PANEL, PIPE_ARG, VIDEO_ARG};
+use crate::core::platform::process::ChildJob;
 use crate::core::player::extractor::{extract_audio_range, unique_flac_path};
 use crate::core::player::host::{VideoChildWindow, cursor_inside_window};
 use crate::core::player::ipc::{
@@ -40,41 +41,34 @@ pub struct PlayerLaunchContext {
     pub video_path: PathBuf,
 }
 
-const MPV_VIDEO_SYNC_DEFAULT: &str = "audio";
+const MPV_VIDEO_SYNC_OFF: &str = "audio";
 const MPV_VIDEO_SYNC_GPU_TSCALE: &str = "display-vdrop";
+const MPV_DEFAULT_INTERPOLATION: &str = "yes";
+const MPV_DEFAULT_TSCALE: &str = "oversample";
 const MPV_AUTOSYNC: &str = "30";
 const MPV_INTERPOLATION_THRESHOLD: &str = "0.01";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmoothMode {
     Off,
-    GpuLinear,
-    GpuFluid,
-    GpuBicubic,
-    GpuSphinx,
-    OtterMotion,
+    GpuOversample,
+    GpuMitchell,
     RifeNcnn,
 }
 
 impl SmoothMode {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 4] = [
         Self::Off,
-        Self::GpuLinear,
-        Self::GpuFluid,
-        Self::GpuBicubic,
-        Self::GpuSphinx,
-        Self::OtterMotion,
+        Self::GpuOversample,
+        Self::GpuMitchell,
         Self::RifeNcnn,
     ];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Off => "off",
-            Self::GpuLinear => "gpu_linear",
-            Self::GpuFluid => "gpu_fluid",
-            Self::GpuBicubic => "gpu_bicubic",
-            Self::GpuSphinx => "gpu_sphinx",
-            Self::OtterMotion => "ottermotion_fg",
+            Self::GpuOversample => "gpu_oversample",
+            Self::GpuMitchell => "gpu_mitchell",
             Self::RifeNcnn => "rife_ncnn",
         }
     }
@@ -82,35 +76,27 @@ impl SmoothMode {
     pub fn from_key(key: &str) -> Self {
         match key {
             "off" => Self::Off,
-            "gpu_linear" => Self::GpuLinear,
-            "gpu_fluid" => Self::GpuFluid,
-            "gpu_bicubic" => Self::GpuBicubic,
-            "gpu_sphinx" => Self::GpuSphinx,
+            "gpu_oversample" => Self::GpuOversample,
+            "gpu_mitchell" | "gpu_fluid" => Self::GpuMitchell,
             "rife_ncnn" => Self::RifeNcnn,
-            _ => Self::OtterMotion,
+            _ => Self::GpuOversample,
         }
     }
 
+    /// Ciclo de la tecla `I` (`UI-32`): `Off → Oversample → Mitchell → Off`. RIFE solo se elige en el selector.
     pub fn next(self) -> Self {
         match self {
-            Self::Off => Self::GpuLinear,
-            Self::GpuLinear => Self::GpuFluid,
-            Self::GpuFluid => Self::GpuBicubic,
-            Self::GpuBicubic => Self::GpuSphinx,
-            Self::GpuSphinx => Self::OtterMotion,
-            Self::OtterMotion => Self::RifeNcnn,
-            Self::RifeNcnn => Self::Off,
+            Self::Off => Self::GpuOversample,
+            Self::GpuOversample => Self::GpuMitchell,
+            Self::GpuMitchell | Self::RifeNcnn => Self::Off,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Smooth: Off",
-            Self::GpuLinear => "GPU Linear",
-            Self::GpuFluid => "GPU Mitchell",
-            Self::GpuBicubic => "GPU Bicubic",
-            Self::GpuSphinx => "GPU Sphinx",
-            Self::OtterMotion => "OtterMotion FG",
+            Self::GpuOversample => "GPU Oversample",
+            Self::GpuMitchell => "GPU Mitchell",
             Self::RifeNcnn => "RIFE NCNN (AI 2x)",
         }
     }
@@ -200,9 +186,9 @@ impl Default for PlayerSnapshot {
             duration_secs: 0.0,
             volume: 100.0,
             muted: false,
-            smooth: SmoothMode::OtterMotion,
+            smooth: SmoothMode::GpuOversample,
             upscale: UpscaleMode::Balanced,
-            shader: ShaderPreset::OtterMotionFg,
+            shader: ShaderPreset::None,
             toast: String::new(),
             is_fullscreen: false,
             wake_seq: 0,
@@ -266,6 +252,7 @@ struct EngineRuntime {
     rife_cancel: Arc<AtomicBool>,
     rife_busy: Arc<AtomicBool>,
     rife_progress: Arc<AtomicU8>,
+    rife_job: Arc<Mutex<Option<Arc<ChildJob>>>>,
     rife_done_tx: Sender<Result<PathBuf, String>>,
     rife_done_rx: Receiver<Result<PathBuf, String>>,
     eq_child: Option<Child>,
@@ -283,6 +270,13 @@ impl Drop for EngineRuntime {
             muted: self.state.muted,
         });
         self.extract_cancel.store(true, Ordering::Release);
+        self.rife_cancel.store(true, Ordering::Release);
+        // ERR-29: termina cualquier rife-ncnn-vulkan o ffmpeg activo al cerrar el reproductor.
+        if let Ok(mut slot) = self.rife_job.lock()
+            && let Some(job) = slot.take()
+        {
+            job.terminate_all(1);
+        }
         kill_child(&mut self.eq_child);
         kill_child(&mut self.extract_child);
     }
@@ -307,6 +301,7 @@ impl EngineRuntime {
         // Decodificación por hardware (hwdec) para mantener el CPU bajo, con tope de hilos si cae a software.
         let lavc_threads = (parallelism / 2).clamp(2, 6).to_string();
 
+        // UI-28, UI-29, UI-31: GPU Oversample por defecto con display-vdrop (nunca display-resample).
         let mpv = lib.create_with_options(&[
             ("wid", &wid_str),
             ("ytdl", "no"),
@@ -323,11 +318,11 @@ impl EngineRuntime {
             ("demuxer-max-back-bytes", "32MiB"),
             ("framedrop", "vo"),
             ("autosync", MPV_AUTOSYNC),
-            ("video-sync", MPV_VIDEO_SYNC_DEFAULT),
-            ("interpolation", "no"),
+            ("video-sync", MPV_VIDEO_SYNC_GPU_TSCALE),
+            ("interpolation", MPV_DEFAULT_INTERPOLATION),
             ("interpolation-threshold", MPV_INTERPOLATION_THRESHOLD),
             ("interpolation-preserve", "no"),
-            ("tscale", "mitchell"),
+            ("tscale", MPV_DEFAULT_TSCALE),
             ("tscale-blur", "0.0"),
             ("tscale-clamp", "0.0"),
             ("scale", UpscaleMode::Balanced.filter_name()),
@@ -344,8 +339,6 @@ impl EngineRuntime {
         let saved_eq = load_eq_profile();
         apply_eq_filter(&mpv, &saved_eq);
 
-        apply_shader_preset(&mpv, ShaderPreset::OtterMotionFg);
-
         let (pipe_tx, pipe_rx) = mpsc::channel();
         let pipe_server = PipeServer::start(pipe_tx)?;
         let (extract_done_tx, extract_done_rx) = mpsc::channel();
@@ -354,8 +347,8 @@ impl EngineRuntime {
         let state = PlayerSnapshot {
             volume: prefs.volume,
             muted: prefs.muted,
-            smooth: SmoothMode::OtterMotion,
-            shader: ShaderPreset::OtterMotionFg,
+            smooth: SmoothMode::GpuOversample,
+            shader: ShaderPreset::None,
             ..PlayerSnapshot::default()
         };
 
@@ -373,6 +366,7 @@ impl EngineRuntime {
             rife_cancel: Arc::new(AtomicBool::new(false)),
             rife_busy: Arc::new(AtomicBool::new(false)),
             rife_progress: Arc::new(AtomicU8::new(0)),
+            rife_job: Arc::new(Mutex::new(None)),
             rife_done_tx,
             rife_done_rx,
             eq_child: None,
@@ -427,6 +421,11 @@ impl EngineRuntime {
                 PlayerAction::ConfirmRifeNcnn(model) => self.activate_rife_ncnn(model),
                 PlayerAction::CancelRife => {
                     self.rife_cancel.store(true, Ordering::Release);
+                    if let Ok(slot) = self.rife_job.lock()
+                        && let Some(job) = slot.as_ref()
+                    {
+                        job.terminate_all(1);
+                    }
                 }
                 PlayerAction::CycleSmooth => self.request_smooth(self.state.smooth.next()),
                 PlayerAction::SetUpscale(mode) => self.set_upscale(mode),
@@ -490,6 +489,10 @@ impl EngineRuntime {
                 Ok(out) => {
                     let path_str = out.to_string_lossy().into_owned();
                     let _ = self.mpv.command(&["loadfile", &path_str]);
+                    let _ = self.mpv.set_property_string("interpolation", "no");
+                    let _ = self
+                        .mpv
+                        .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
                     self.video_path = out;
                     self.state.smooth = SmoothMode::RifeNcnn;
                     self.show_toast(txt.rife_done);
@@ -512,7 +515,7 @@ impl EngineRuntime {
         let txt = strings(self.is_en).multimedia;
         let Some(env) = detect_rife_environment() else {
             self.show_toast(txt.rife_warn_missing);
-            self.set_smooth(SmoothMode::OtterMotion);
+            self.set_smooth(SmoothMode::GpuOversample);
             return;
         };
         if self.rife_busy.swap(true, Ordering::AcqRel) {
@@ -521,12 +524,17 @@ impl EngineRuntime {
         }
         self.rife_cancel.store(false, Ordering::Release);
         self.rife_progress.store(0, Ordering::Release);
+        let job = ChildJob::new_kill_on_close().ok().map(Arc::new);
+        if let Ok(mut slot) = self.rife_job.lock() {
+            *slot = job.clone();
+        }
+        let job_slot = Arc::clone(&self.rife_job);
         let input = self.video_path.clone();
         let fps = self
             .mpv
             .get_property_string("container-fps")
             .and_then(|s| s.parse::<f64>().ok())
-            .filter(|&v| v > 1.0)
+            .filter(|&v| v.is_finite() && v > 0.0)
             .unwrap_or(24.0);
         let cancel = Arc::clone(&self.rife_cancel);
         let busy = Arc::clone(&self.rife_busy);
@@ -544,9 +552,13 @@ impl EngineRuntime {
                     model,
                     Some(&progress),
                     &cancel,
+                    job.as_deref(),
                 )
                 .map(|()| out)
             });
+            if let Ok(mut slot) = job_slot.lock() {
+                *slot = None;
+            }
             busy.store(false, Ordering::Release);
             let _ = done_tx.send(result);
         });
@@ -566,7 +578,8 @@ impl EngineRuntime {
             "seek-fwd" => {
                 let _ = self.mpv.command(&["seek", "5", "relative"]);
             }
-            "toggle-smooth" => self.set_smooth(self.state.smooth.next()),
+            // UI-32: pasa siempre por request_smooth (y SmoothMode::next nunca entra en RIFE).
+            "toggle-smooth" => self.request_smooth(self.state.smooth.next()),
             "cycle-upscale" => self.set_upscale(self.state.upscale.next()),
             "cycle-shader" => self.set_shader(self.state.shader.next()),
             "open-eq" => self.open_eq_panel(),
@@ -688,44 +701,17 @@ impl EngineRuntime {
     fn set_smooth(&mut self, mode: SmoothMode) {
         self.state.smooth = mode;
         match mode {
-            SmoothMode::Off => {
-                let _ = self.mpv.set_property_string("interpolation", "no");
-                let _ = self.mpv.set_property_string("video-sync", "audio");
-                if self.state.shader == ShaderPreset::OtterMotionFg {
-                    self.set_shader(ShaderPreset::None);
-                }
-            }
-            SmoothMode::GpuLinear => {
-                self.apply_gpu_tscale("linear", "0.0", "0.0");
-                if self.state.shader == ShaderPreset::OtterMotionFg {
-                    self.set_shader(ShaderPreset::None);
-                }
-            }
-            SmoothMode::GpuFluid => {
-                self.apply_gpu_tscale("mitchell", "0.0", "0.0");
-                if self.state.shader == ShaderPreset::OtterMotionFg {
-                    self.set_shader(ShaderPreset::None);
-                }
-            }
-            SmoothMode::GpuBicubic => {
-                self.apply_gpu_tscale("bicubic", "0.0", "0.0");
-                if self.state.shader == ShaderPreset::OtterMotionFg {
-                    self.set_shader(ShaderPreset::None);
-                }
-            }
-            SmoothMode::GpuSphinx => {
-                self.apply_gpu_tscale("sphinx", "0.72", "0.0");
-                if self.state.shader == ShaderPreset::OtterMotionFg {
-                    self.set_shader(ShaderPreset::None);
-                }
-            }
-            SmoothMode::OtterMotion | SmoothMode::RifeNcnn => {
-                // UI-29: bloquear al reloj de audio evita ráfagas ~2× y desfase A/V con el shader OtterMotionFg.
+            SmoothMode::Off | SmoothMode::RifeNcnn => {
                 let _ = self.mpv.set_property_string("interpolation", "no");
                 let _ = self
                     .mpv
-                    .set_property_string("video-sync", MPV_VIDEO_SYNC_DEFAULT);
-                self.set_shader(ShaderPreset::OtterMotionFg);
+                    .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
+            }
+            SmoothMode::GpuOversample => {
+                self.apply_gpu_tscale("oversample", "0.0", "0.0");
+            }
+            SmoothMode::GpuMitchell => {
+                self.apply_gpu_tscale("mitchell", "0.0", "0.0");
             }
         }
 
@@ -1535,14 +1521,44 @@ fn kill_child(slot: &mut Option<Child>) {
 mod tests {
     use super::*;
 
-    /// Regresión (`UI-28`, `UI-29`): nunca usar `display-resample` en `WS_CHILD` para evitar ráfagas ~2× y desfase A/V.
+    /// Regresión (`UI-28`, `UI-29`, `UI-31`): nunca usar `display-resample` en `WS_CHILD`;
+    /// Oversample se aplica por defecto con `display-vdrop` e `interpolation=yes`.
     #[test]
     fn av_sync_opciones_seguras() {
         let autosync: u32 = MPV_AUTOSYNC.parse().expect("numérico");
         let threshold: f64 = MPV_INTERPOLATION_THRESHOLD.parse().expect("numérico");
-        assert_eq!(MPV_VIDEO_SYNC_DEFAULT, "audio");
+        assert_eq!(MPV_VIDEO_SYNC_OFF, "audio");
+        assert_eq!(MPV_VIDEO_SYNC_GPU_TSCALE, "display-vdrop");
         assert_ne!(MPV_VIDEO_SYNC_GPU_TSCALE, "display-resample");
+        assert_eq!(MPV_DEFAULT_INTERPOLATION, "yes");
+        assert_eq!(MPV_DEFAULT_TSCALE, "oversample");
         assert!(autosync >= 30);
         assert!(threshold > 0.0);
+    }
+
+    /// Regresión (`UI-31`, `UI-32`): el ciclo de la tecla `I` es `Off → Oversample → Mitchell → Off`
+    /// y nunca entra en `RifeNcnn`; las claves antiguas caen en `GpuOversample`.
+    #[test]
+    fn ciclo_tecla_i_y_fallbacks_smooth() {
+        assert_eq!(SmoothMode::ALL.len(), 4);
+        assert_eq!(SmoothMode::Off.next(), SmoothMode::GpuOversample);
+        assert_eq!(SmoothMode::GpuOversample.next(), SmoothMode::GpuMitchell);
+        assert_eq!(SmoothMode::GpuMitchell.next(), SmoothMode::Off);
+        assert_eq!(SmoothMode::RifeNcnn.next(), SmoothMode::Off);
+        assert_eq!(
+            SmoothMode::from_key("ottermotion_fg"),
+            SmoothMode::GpuOversample
+        );
+        assert_eq!(
+            SmoothMode::from_key("gpu_linear"),
+            SmoothMode::GpuOversample
+        );
+        assert_eq!(
+            SmoothMode::from_key("gpu_sphinx"),
+            SmoothMode::GpuOversample
+        );
+        assert_eq!(SmoothMode::from_key("gpu_fluid"), SmoothMode::GpuMitchell);
+        assert_eq!(PlayerSnapshot::default().smooth, SmoothMode::GpuOversample);
+        assert_eq!(PlayerSnapshot::default().shader, ShaderPreset::None);
     }
 }

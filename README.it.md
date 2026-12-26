@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
   <h1>OtterSwiss v7.4</h1>
   <p><strong>Suite portatile di ottimizzazione, diagnostica, riparazione, utilità native, visualizzatore 3D e lettori multimediali (video GPU e musica retrò) per Windows 10 / 11 (x64)</strong></p>
@@ -55,7 +55,7 @@ Aprendo un file video, audio o modello 3D (`.stl`, `.obj`, `.glb`, `.gltf`), `ot
 11. **🚀 Gestore Avvio:** Chiavi `Run`/`RunOnce`, cartelle Startup, attività pianificate, servizi e firma Authenticode.
 12. **📊 Analizzatore Spazio e Duplicati:** Scansione parallela ignorando i reparse point, **Treemap**, pipeline a 3 stadi (dimensione → 16 KB → SHA-256) ed eliminazione nel Cestino.
 13. **📈 Monitor Processi e Connessioni Live:** CPU %, RAM, I/O disco, protezione anti-BSoD e socket TCP/UDP.
-14. **🎬 Lettore Video GPU Satellite (`otterswiss-player.exe`):** `libmpv` GPU, SmoothMotion 60–120 Hz, **OtterMotion FG** (generazione frame GPU proprietaria senza IA), shader in stile FSR (ispirati ad AMD FidelityFX CAS, MIT) e stile Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
+14. **🎬 Lettore Video GPU Satellite (`otterswiss-player.exe`):** `libmpv` GPU, SmoothMotion GPU (`Oversample` / `Mitchell`) e interpolazione offline opzionale RIFE NCNN (Vulkan, `.mkv`), shader in stile FSR (ispirati ad AMD FidelityFX CAS, MIT) e stile Anime4K, equalizzatore a 10 bande ed estrattore FLAC.
 15. **🧰 Salute e Riparazione Sistema (`Strumenti`):** Punti di ripristino nativi (`srclient.dll`), `DISM`, `SFC /scannow`, reset rete e `powercfg /requests`.
 16. **🎵 Lettore Musicale Retrò (`otterswiss-audio.exe`):** Display LCD ambra, analizzatore di spettro a 16 bande, EQ a 10 bande e playlist.
 17. **🧊 Visualizzatore ed Editor 3D Offline (`--viewer3d`):** Finestra indipendente per `.stl` (ASCII e binario), `.obj`, `.glb` e `.gltf` con WebGL2, modalità di ombreggiatura, griglia/assi, rotazione/scala/traslazione, inversione normali e salvataggio locale (**Salva** / **Salva con nome…**), integrato nel menu contestuale e «Apri con» di Windows 11.

@@ -9,8 +9,8 @@ use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_NONE, FILE_SHARE_READ,
-    FileDispositionInfo, GetFileInformationByHandle, GetFinalPathNameByHandleW, OPEN_EXISTING,
-    SetFileInformationByHandle, VOLUME_NAME_DOS,
+    FileDispositionInfo, GetDiskFreeSpaceExW, GetFileInformationByHandle,
+    GetFinalPathNameByHandleW, OPEN_EXISTING, SetFileInformationByHandle, VOLUME_NAME_DOS,
 };
 use windows::core::PCWSTR;
 
@@ -484,6 +484,28 @@ pub fn write_zone_identifier_raw(target_file: &Path, content: &[u8]) -> CoreResu
         .open(PathBuf::from(ads_os))?;
     file.write_all(content)?;
     Ok(())
+}
+
+/// Bytes libres disponibles para el usuario actual en el volumen que contiene `dir` (ERR-29).
+pub fn available_disk_space(dir: &Path) -> CoreResult<u64> {
+    let wide = to_wide_null(dir);
+    let mut free_bytes_available = 0u64;
+    // SAFETY: `wide` termina en NUL y `free_bytes_available` es una variable local válida.
+    unsafe {
+        GetDiskFreeSpaceExW(
+            PCWSTR(wide.as_ptr()),
+            Some(&mut free_bytes_available),
+            None,
+            None,
+        )
+    }
+    .map_err(|e| {
+        CoreError::Io(io::Error::other(format!(
+            "GetDiskFreeSpaceExW falló para '{}': {e}",
+            dir.display()
+        )))
+    })?;
+    Ok(free_bytes_available)
 }
 
 #[cfg(test)]

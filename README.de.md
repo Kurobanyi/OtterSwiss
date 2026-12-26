@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
   <h1>OtterSwiss v7.4</h1>
   <p><strong>Portable Suite für Optimierung, Diagnose, Reparatur, native Werkzeuge, 3D-Viewer und Mediaplayer (GPU-Video & Retro-Audio) für Windows 10 / 11 (x64)</strong></p>
@@ -55,7 +55,7 @@ Beim Öffnen einer Video-, Audio- oder 3D-Modelldatei (`.stl`, `.obj`, `.glb`, `
 11. **🚀 Autostart-Manager:** `Run`/`RunOnce`, Startup-Ordner, geplante Aufgaben, Dienste und Authenticode-Signaturprüfung.
 12. **📊 Speicherplatz- & Duplikate-Analyzer:** Paralleler Scan ohne Symlinks, **Treemap**, 3-Stufen-Pipeline (Größe → 16 KB → SHA-256) und Löschen in den Papierkorb.
 13. **📈 Live-Prozess- & Verbindungsmonitor:** CPU %, RAM, Datenträger-I/O, Anti-BSoD-Schutz und TCP/UDP-Sockets.
-14. **🎬 GPU-Videoplayer (`otterswiss-player.exe`):** `libmpv` GPU, SmoothMotion 60–120 Hz, **OtterMotion FG** (eigene GPU-Frame-Generierung ohne KI), Shader im FSR-Stil (inspiriert von AMD FidelityFX CAS, MIT) und Anime4K-Stil, 10-Band-EQ und FLAC-Extraktor.
+14. **🎬 GPU-Videoplayer (`otterswiss-player.exe`):** `libmpv` GPU, GPU-SmoothMotion (`Oversample` / `Mitchell`) und optionale lokale 2×-Interpolation mit RIFE NCNN (Vulkan, `.mkv`), Shader im FSR-Stil (inspiriert von AMD FidelityFX CAS, MIT) und Anime4K-Stil, 10-Band-EQ und FLAC-Extraktor.
 15. **🧰 Systemgesundheit & Reparatur (`Werkzeuge`):** Native Wiederherstellungspunkte (`srclient.dll`), `DISM`, `SFC /scannow`, Netzwerk-Reset und `powercfg /requests`.
 16. **🎵 Retro-Musikplayer (`otterswiss-audio.exe`):** Bernsteinfarbenes LCD-Display, 16-Band-Spektrumanalyzer, 10-Band-EQ und Playlist.
 17. **🧊 Offline-3D-Viewer & -Editor (`--viewer3d`):** Eigenständiges Fenster für `.stl` (ASCII & binär), `.obj`, `.glb` und `.gltf` mit WebGL2, Shading-Modi, Raster/Achsen, Drehen/Skalieren/Verschieben, Normalen umkehren und lokalem Speichern (**Speichern** / **Speichern unter…**), integriert in das Kontextmenü und „Öffnen mit“ von Windows 11.

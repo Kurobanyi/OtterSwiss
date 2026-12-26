@@ -3,13 +3,15 @@
 use std::fs;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::core::platform::process::{ChildJob, is_process_alive};
+use crate::core::platform::safe_fs::available_disk_space;
 use crate::core::security::http::{self, Timeouts};
 
 const RIFE_URL: &str = "https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip";
@@ -21,6 +23,7 @@ const FFMPEG_SHA256: &str = "9669430b586a37f44e5f112645f287a01ce668e64b8c20daeb0
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 const RIFE_PROCESS_FLAGS: u32 = CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS;
+const RIFE_TEMP_PREFIX: &str = "otterswiss_rife_";
 
 struct RifeThreading {
     ffmpeg_threads: String,
@@ -162,7 +165,7 @@ pub fn detect_rife_environment() -> Option<RifeEnvironment> {
     })
 }
 
-/// Ruta de salida `<nombre> (RIFE 2x).mp4` sin sobrescribir archivos previos.
+/// Ruta de salida `<nombre> (RIFE 2x).mkv` sin sobrescribir archivos previos (ERR-30).
 pub fn unique_rife_output_path(source_video: &Path) -> Result<PathBuf, String> {
     let parent = source_video.parent().unwrap_or_else(|| Path::new("."));
     let stem = source_video
@@ -170,12 +173,12 @@ pub fn unique_rife_output_path(source_video: &Path) -> Result<PathBuf, String> {
         .and_then(|s| s.to_str())
         .unwrap_or("video");
 
-    let base = parent.join(format!("{stem} (RIFE 2x).mp4"));
+    let base = parent.join(format!("{stem} (RIFE 2x).mkv"));
     if !base.exists() {
         return Ok(base);
     }
     for idx in 2..1000 {
-        let candidate = parent.join(format!("{stem} (RIFE 2x #{idx}).mp4"));
+        let candidate = parent.join(format!("{stem} (RIFE 2x #{idx}).mkv"));
         if !candidate.exists() {
             return Ok(candidate);
         }
@@ -184,6 +187,10 @@ pub fn unique_rife_output_path(source_video: &Path) -> Result<PathBuf, String> {
 }
 
 /// Interpola `input` al doble de FPS usando `rife-ncnn-vulkan.exe` + `ffmpeg.exe` en GPU Vulkan local.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "coordina entrada, salida, tasa, modelo, progreso, cancelación y Job Object"
+)]
 pub fn interpolate_video_with_rife(
     env: &RifeEnvironment,
     input: &Path,
@@ -192,6 +199,7 @@ pub fn interpolate_video_with_rife(
     model: RifeModel,
     progress: Option<&AtomicU8>,
     cancel: &AtomicBool,
+    job: Option<&ChildJob>,
 ) -> Result<(), String> {
     let ffmpeg = env
         .ffmpeg_exe
@@ -199,7 +207,28 @@ pub fn interpolate_video_with_rife(
         .ok_or_else(|| "Falta ffmpeg.exe junto al ejecutable o en el PATH.".to_string())?;
 
     set_progress(progress, 2);
-    let work_dir = std::env::temp_dir().join(format!("otterswiss_rife_{}", std::process::id()));
+    let temp_root = std::env::temp_dir();
+    cleanup_stale_rife_dirs_in(&temp_root, std::process::id(), is_process_alive);
+
+    if cancel.load(Ordering::Acquire) {
+        return Err("Interpolación RIFE cancelada.".into());
+    }
+
+    let owned_job = if job.is_none() {
+        ChildJob::new_kill_on_close().ok()
+    } else {
+        None
+    };
+    let active_job = job.or(owned_job.as_ref());
+
+    let src_fps = RationalFps::from_source_fps(source_fps);
+    let probe = probe_video_info(ffmpeg, input);
+    let input_size = fs::metadata(input).map(|m| m.len()).unwrap_or(0);
+    let estimate = estimate_rife_space_bytes(&probe, src_fps, input_size);
+    let output_dir = output.parent().unwrap_or_else(|| Path::new("."));
+    check_rife_disk_space(&temp_root, output_dir, estimate)?;
+
+    let work_dir = temp_root.join(format!("{RIFE_TEMP_PREFIX}{}", std::process::id()));
     let in_frames = work_dir.join("in");
     let out_frames = work_dir.join("out");
     let _ = fs::remove_dir_all(&work_dir);
@@ -217,9 +246,11 @@ pub fn interpolate_video_with_rife(
         output,
         &in_frames,
         &out_frames,
-        source_fps,
+        src_fps,
+        &probe,
         progress,
         cancel,
+        active_job,
     );
     let _ = fs::remove_dir_all(&work_dir);
     if res.is_err() {
@@ -253,7 +284,7 @@ fn count_jpg_frames(dir: &Path) -> usize {
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "pasa rutas temporales ya creadas para limpieza garantizada en el llamador"
+    reason = "pasa rutas temporales ya creadas, metadatos y Job Object para limpieza garantizada en el llamador"
 )]
 fn run_rife_pipeline(
     env: &RifeEnvironment,
@@ -263,9 +294,11 @@ fn run_rife_pipeline(
     output: &Path,
     in_frames: &Path,
     out_frames: &Path,
-    source_fps: f64,
+    src_fps: RationalFps,
+    probe: &VideoProbe,
     progress: Option<&AtomicU8>,
     cancel: &AtomicBool,
+    job: Option<&ChildJob>,
 ) -> Result<(), String> {
     let parallelism = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
@@ -274,102 +307,72 @@ fn run_rife_pipeline(
 
     set_progress(progress, 5);
     let in_pattern = in_frames.join("%08d.jpg");
-    let extract = Command::new(ffmpeg)
-        .args([
-            "-y",
-            "-hwaccel",
-            "auto",
-            "-threads",
-            &threading.ffmpeg_threads,
-            "-i",
-            &input.to_string_lossy(),
-            "-qscale:v",
-            "2",
-            &in_pattern.to_string_lossy(),
-        ])
-        .creation_flags(RIFE_PROCESS_FLAGS)
-        .output()
-        .map_err(|e| format!("Error ejecutando ffmpeg (extracción): {e}"))?;
-    if !extract.status.success() {
-        return Err("ffmpeg falló al extraer los fotogramas del vídeo.".into());
-    }
-    if cancel.load(Ordering::Acquire) {
-        return Err("Interpolación RIFE cancelada.".into());
-    }
+    let extract_args = build_extract_args(&threading.ffmpeg_threads, input, src_fps, &in_pattern);
+    let expected_in = probe
+        .duration_secs
+        .filter(|&d| d.is_finite() && d > 0.0)
+        .map(|d| (d * src_fps.as_f64()).ceil().max(1.0) as usize);
+
+    run_cancellable_child(
+        ffmpeg,
+        &extract_args,
+        job,
+        cancel,
+        "ffmpeg (extracción)",
+        || {
+            if let Some(total_in) = expected_in {
+                let extracted = count_jpg_frames(in_frames);
+                let pct = 5 + ((extracted.saturating_mul(7)) / total_in).min(7) as u8;
+                set_progress(progress, pct);
+            }
+        },
+    )?;
 
     let expected_out = (count_jpg_frames(in_frames).saturating_mul(2)).max(1);
     set_progress(progress, 12);
 
-    let uhd =
-        probe_video_dimensions(ffmpeg, input).is_some_and(|(w, h)| should_enable_rife_uhd(w, h));
+    let uhd = probe
+        .dimensions
+        .is_some_and(|(w, h)| should_enable_rife_uhd(w, h));
     let rife_args = build_rife_args(in_frames, out_frames, model_dir, &threading.rife_jobs, uhd);
-    let mut rife_child = Command::new(&env.rife_exe)
-        .args(&rife_args)
-        .creation_flags(RIFE_PROCESS_FLAGS)
-        .spawn()
-        .map_err(|e| format!("Error ejecutando rife-ncnn-vulkan: {e}"))?;
+    run_cancellable_child(
+        &env.rife_exe,
+        &rife_args,
+        job,
+        cancel,
+        "rife-ncnn-vulkan",
+        || {
+            let done = count_jpg_frames(out_frames);
+            let pct = 12 + ((done.saturating_mul(75)) / expected_out).min(75) as u8;
+            set_progress(progress, pct);
+        },
+    )?;
 
-    loop {
-        if cancel.load(Ordering::Acquire) {
-            let _ = rife_child.kill();
-            let _ = rife_child.wait();
-            return Err("Interpolación RIFE cancelada.".into());
-        }
-        match rife_child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(status)) => {
-                return Err(format!(
-                    "rife-ncnn-vulkan falló (código {}).",
-                    status.code().unwrap_or(-1)
-                ));
-            }
-            Ok(None) => {
-                let done = count_jpg_frames(out_frames);
-                let pct = 12 + ((done.saturating_mul(75)) / expected_out).min(75) as u8;
-                set_progress(progress, pct);
-                std::thread::sleep(Duration::from_millis(350));
-            }
-            Err(e) => return Err(format!("Error esperando rife-ncnn-vulkan: {e}")),
-        }
+    if cancel.load(Ordering::Acquire) {
+        return Err("Interpolación RIFE cancelada.".into());
     }
 
     set_progress(progress, 90);
-    let target_fps = (source_fps.clamp(12.0, 120.0) * 2.0).round();
-    let fps_str = format!("{target_fps:.0}");
+    let target_fps = src_fps.doubled();
     let out_pattern = out_frames.join("%08d.jpg");
     let encoder = detect_video_encoder(ffmpeg);
-    let mut encode_args = vec![
-        "-y".to_string(),
-        "-threads".to_string(),
-        threading.ffmpeg_threads,
-        "-framerate".to_string(),
-        fps_str,
-        "-i".to_string(),
-        out_pattern.to_string_lossy().into_owned(),
-        "-i".to_string(),
-        input.to_string_lossy().into_owned(),
-        "-map".to_string(),
-        "0:v:0".to_string(),
-        "-map".to_string(),
-        "1:a?".to_string(),
-    ];
-    encode_args.extend(encoder.quality_args().iter().map(|s| (*s).to_string()));
-    encode_args.extend([
-        "-pix_fmt".to_string(),
-        "yuv420p".to_string(),
-        "-c:a".to_string(),
-        "copy".to_string(),
-        output.to_string_lossy().into_owned(),
-    ]);
-    let encode = Command::new(ffmpeg)
-        .args(&encode_args)
-        .creation_flags(RIFE_PROCESS_FLAGS)
-        .output()
-        .map_err(|e| format!("Error ejecutando ffmpeg (ensamblado): {e}"))?;
-    if !encode.status.success() {
-        return Err("ffmpeg falló al reensamblar el vídeo interpolado.".into());
-    }
-    Ok(())
+    let encode_args = build_encode_args(
+        &threading.ffmpeg_threads,
+        target_fps,
+        &out_pattern,
+        input,
+        output,
+        &encoder,
+        &probe.subtitle_codecs,
+    );
+    run_cancellable_child(
+        ffmpeg,
+        &encode_args,
+        job,
+        cancel,
+        "ffmpeg (ensamblado)",
+        || {},
+    )
 }
 
 /// Descarga e instala bajo demanda `rife-ncnn-vulkan` y `ffmpeg.exe` en `<exe_dir>\rife\`.
@@ -601,6 +604,269 @@ fn find_in_path(exe_name: &str) -> Option<PathBuf> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RationalFps {
+    num: u64,
+    den: u64,
+}
+
+impl RationalFps {
+    fn reduced(num: u64, den: u64) -> Self {
+        let safe_den = den.max(1);
+        let safe_num = num.max(1);
+        let g = gcd(safe_num, safe_den);
+        Self {
+            num: safe_num / g,
+            den: safe_den / g,
+        }
+    }
+
+    /// Convierte `source_fps` a fracción racional exacta sin `clamp` que altere la duración (ERR-28).
+    fn from_source_fps(fps: f64) -> Self {
+        if !fps.is_finite() || fps <= 0.0 {
+            return Self { num: 24, den: 1 };
+        }
+        let rounded = fps.round();
+        if rounded >= 1.0 && (fps - rounded).abs() < 1e-3 {
+            return Self {
+                num: rounded as u64,
+                den: 1,
+            };
+        }
+        let ntsc_base = (fps * 1001.0 / 1000.0).round();
+        if ntsc_base >= 1.0 {
+            let approx = ntsc_base * 1000.0 / 1001.0;
+            if ((approx - fps).abs() / fps) <= 2e-4 {
+                return Self::reduced((ntsc_base as u64).saturating_mul(1000), 1001);
+            }
+        }
+        let scaled = (fps * 1000.0).round().max(1.0) as u64;
+        Self::reduced(scaled, 1000)
+    }
+
+    fn doubled(self) -> Self {
+        Self::reduced(self.num.saturating_mul(2), self.den)
+    }
+
+    fn as_ffmpeg_arg(self) -> String {
+        if self.den == 1 {
+            self.num.to_string()
+        } else {
+            format!("{}/{}", self.num, self.den)
+        }
+    }
+
+    fn as_f64(self) -> f64 {
+        self.num as f64 / self.den as f64
+    }
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let rem = a % b;
+        a = b;
+        b = rem;
+    }
+    a.max(1)
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+struct VideoProbe {
+    dimensions: Option<(u32, u32)>,
+    duration_secs: Option<f64>,
+    subtitle_codecs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RifeSpaceEstimate {
+    temp_bytes: u64,
+    output_bytes: u64,
+}
+
+fn cleanup_stale_rife_dirs_in(temp_root: &Path, current_pid: u32, is_alive: impl Fn(u32) -> bool) {
+    let Ok(items) = fs::read_dir(temp_root) else {
+        return;
+    };
+    for item in items.flatten() {
+        let Ok(ft) = item.file_type() else {
+            continue;
+        };
+        if !ft.is_dir() || ft.is_symlink() {
+            continue;
+        }
+        let name = item.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(pid_str) = name_str.strip_prefix(RIFE_TEMP_PREFIX) else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == current_pid || is_alive(pid) {
+            continue;
+        }
+        let _ = fs::remove_dir_all(item.path());
+    }
+}
+
+fn estimate_rife_space_bytes(
+    probe: &VideoProbe,
+    src_fps: RationalFps,
+    input_file_bytes: u64,
+) -> RifeSpaceEstimate {
+    let (w, h) = probe.dimensions.unwrap_or((1920, 1080));
+    let pixels = u64::from(w).saturating_mul(u64::from(h));
+    // JPEG -qscale:v 2 ronda ~0,15-0,20 bytes/píxel; se usa 0,20 como margen prudente.
+    let bytes_per_frame = (pixels / 5).clamp(40_000, 4_000_000);
+    let temp_bytes = if let Some(dur) = probe.duration_secs.filter(|&d| d.is_finite() && d > 0.0) {
+        let src_frames = (dur * src_fps.as_f64()).ceil().max(1.0) as u64;
+        // 1x fotogramas de entrada + 2x interpolados = 3x en %TEMP%, más 10% de holgura.
+        let raw = src_frames.saturating_mul(3).saturating_mul(bytes_per_frame);
+        raw.saturating_add(raw / 10).max(128 * 1024 * 1024)
+    } else {
+        input_file_bytes.saturating_mul(12).max(256 * 1024 * 1024)
+    };
+    let output_bytes = input_file_bytes.saturating_mul(2).max(128 * 1024 * 1024);
+    RifeSpaceEstimate {
+        temp_bytes,
+        output_bytes,
+    }
+}
+
+fn volume_prefix_key(path: &Path) -> Option<String> {
+    let s = path.to_string_lossy();
+    let trimmed = s.strip_prefix(r"\\?\").unwrap_or(&s);
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Some(format!("{}:", (bytes[0] as char).to_ascii_lowercase()));
+    }
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            Some(prefix.as_os_str().to_string_lossy().to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+fn same_volume(a: &Path, b: &Path) -> bool {
+    match (volume_prefix_key(a), volume_prefix_key(b)) {
+        (Some(pa), Some(pb)) => pa == pb,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn format_gib(bytes: u64) -> String {
+    let gib = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    format!("{gib:.1} GB")
+}
+
+fn verify_disk_space(
+    temp_dir: &Path,
+    output_dir: &Path,
+    estimate: RifeSpaceEstimate,
+    temp_free: Option<u64>,
+    output_free: Option<u64>,
+) -> Result<(), String> {
+    if same_volume(temp_dir, output_dir) {
+        let required = estimate.temp_bytes.saturating_add(estimate.output_bytes);
+        if let Some(free) = temp_free
+            && free < required
+        {
+            return Err(format!(
+                "Espacio insuficiente en disco para RIFE: se estiman {} necesarios y solo hay {} disponibles.",
+                format_gib(required),
+                format_gib(free),
+            ));
+        }
+        return Ok(());
+    }
+    if let Some(free) = temp_free
+        && free < estimate.temp_bytes
+    {
+        return Err(format!(
+            "Espacio insuficiente en la carpeta temporal para RIFE: se estiman {} y solo hay {} disponibles.",
+            format_gib(estimate.temp_bytes),
+            format_gib(free),
+        ));
+    }
+    if let Some(free) = output_free
+        && free < estimate.output_bytes
+    {
+        return Err(format!(
+            "Espacio insuficiente en la carpeta destino para RIFE: se estiman {} y solo hay {} disponibles.",
+            format_gib(estimate.output_bytes),
+            format_gib(free),
+        ));
+    }
+    Ok(())
+}
+
+fn check_rife_disk_space(
+    temp_dir: &Path,
+    output_dir: &Path,
+    estimate: RifeSpaceEstimate,
+) -> Result<(), String> {
+    let temp_free = available_disk_space(temp_dir).ok();
+    let output_free = if same_volume(temp_dir, output_dir) {
+        temp_free
+    } else {
+        available_disk_space(output_dir).ok()
+    };
+    verify_disk_space(temp_dir, output_dir, estimate, temp_free, output_free)
+}
+
+fn run_cancellable_child(
+    program: &Path,
+    args: &[String],
+    job: Option<&ChildJob>,
+    cancel: &AtomicBool,
+    stage_label: &str,
+    mut on_tick: impl FnMut(),
+) -> Result<(), String> {
+    if cancel.load(Ordering::Acquire) {
+        return Err("Interpolación RIFE cancelada.".into());
+    }
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(RIFE_PROCESS_FLAGS)
+        .spawn()
+        .map_err(|e| format!("Error ejecutando {stage_label}: {e}"))?;
+    if let Some(j) = job {
+        let _ = j.assign_child(&child);
+    }
+
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            let _ = child.kill();
+            if let Some(j) = job {
+                j.terminate_all(1);
+            }
+            let _ = child.wait();
+            return Err("Interpolación RIFE cancelada.".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(format!(
+                    "{stage_label} falló (código {}).",
+                    status.code().unwrap_or(-1)
+                ));
+            }
+            Ok(None) => {
+                on_tick();
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(e) => return Err(format!("Error esperando {stage_label}: {e}")),
+        }
+    }
+}
+
 fn should_enable_rife_uhd(width: u32, height: u32) -> bool {
     width >= 2560 || height >= 1440
 }
@@ -628,14 +894,91 @@ fn parse_video_dimensions(stderr: &str) -> Option<(u32, u32)> {
     None
 }
 
-fn probe_video_dimensions(ffmpeg: &Path, input: &Path) -> Option<(u32, u32)> {
-    let out = Command::new(ffmpeg)
+fn parse_duration_secs(stderr: &str) -> Option<f64> {
+    for line in stderr.lines() {
+        let Some((_, rest)) = line.split_once("Duration:") else {
+            continue;
+        };
+        let raw = rest.split(',').next()?.trim();
+        if raw.eq_ignore_ascii_case("N/A") {
+            return None;
+        }
+        let mut parts = raw.split(':');
+        let hours: f64 = parts.next()?.trim().parse().ok()?;
+        let mins: f64 = parts.next()?.trim().parse().ok()?;
+        let secs: f64 = parts.next()?.trim().parse().ok()?;
+        let total = hours * 3600.0 + mins * 60.0 + secs;
+        if total.is_finite() && total > 0.0 {
+            return Some(total);
+        }
+    }
+    None
+}
+
+fn parse_subtitle_codecs(stderr: &str) -> Vec<String> {
+    let mut codecs = Vec::new();
+    for line in stderr.lines() {
+        if !line.contains("Stream #") {
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("Subtitle:") else {
+            continue;
+        };
+        let codec = rest
+            .trim_start()
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '(')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !codec.is_empty() {
+            codecs.push(codec);
+        }
+    }
+    codecs
+}
+
+fn parse_video_info(stderr: &str) -> VideoProbe {
+    VideoProbe {
+        dimensions: parse_video_dimensions(stderr),
+        duration_secs: parse_duration_secs(stderr),
+        subtitle_codecs: parse_subtitle_codecs(stderr),
+    }
+}
+
+fn probe_video_info(ffmpeg: &Path, input: &Path) -> VideoProbe {
+    let Ok(out) = Command::new(ffmpeg)
         .args(["-hide_banner", "-i", &input.to_string_lossy()])
         .creation_flags(RIFE_PROCESS_FLAGS)
         .output()
-        .ok()?;
+    else {
+        return VideoProbe::default();
+    };
     let stderr = String::from_utf8_lossy(&out.stderr);
-    parse_video_dimensions(&stderr)
+    parse_video_info(&stderr)
+}
+
+fn build_extract_args(
+    ffmpeg_threads: &str,
+    input: &Path,
+    src_fps: RationalFps,
+    in_pattern: &Path,
+) -> Vec<String> {
+    vec![
+        "-y".to_string(),
+        "-hwaccel".to_string(),
+        "auto".to_string(),
+        "-threads".to_string(),
+        ffmpeg_threads.to_string(),
+        "-i".to_string(),
+        input.to_string_lossy().into_owned(),
+        "-fps_mode".to_string(),
+        "cfr".to_string(),
+        "-r".to_string(),
+        src_fps.as_ffmpeg_arg(),
+        "-qscale:v".to_string(),
+        "2".to_string(),
+        in_pattern.to_string_lossy().into_owned(),
+    ]
 }
 
 fn build_rife_args(
@@ -663,6 +1006,53 @@ fn build_rife_args(
     args
 }
 
+fn build_encode_args(
+    ffmpeg_threads: &str,
+    target_fps: RationalFps,
+    out_pattern: &Path,
+    input: &Path,
+    output: &Path,
+    encoder: &HwVideoEncoder,
+    subtitle_codecs: &[String],
+) -> Vec<String> {
+    let mut args = vec![
+        "-y".to_string(),
+        "-threads".to_string(),
+        ffmpeg_threads.to_string(),
+        "-framerate".to_string(),
+        target_fps.as_ffmpeg_arg(),
+        "-i".to_string(),
+        out_pattern.to_string_lossy().into_owned(),
+        "-i".to_string(),
+        input.to_string_lossy().into_owned(),
+        "-map".to_string(),
+        "0:v:0".to_string(),
+        "-map".to_string(),
+        "1:a?".to_string(),
+        "-map".to_string(),
+        "1:s?".to_string(),
+        "-map".to_string(),
+        "1:t?".to_string(),
+    ];
+    args.extend(encoder.quality_args().iter().map(|s| (*s).to_string()));
+    args.extend([
+        "-pix_fmt".to_string(),
+        "yuv420p".to_string(),
+        "-c:a".to_string(),
+        "copy".to_string(),
+        "-c:s".to_string(),
+        "copy".to_string(),
+    ]);
+    for (idx, codec) in subtitle_codecs.iter().enumerate() {
+        if codec.eq_ignore_ascii_case("mov_text") {
+            args.push(format!("-c:s:{idx}"));
+            args.push("srt".to_string());
+        }
+    }
+    args.push(output.to_string_lossy().into_owned());
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -670,7 +1060,7 @@ mod tests {
     #[test]
     fn salida_rife_conserva_carpeta_y_nombre() {
         let p = unique_rife_output_path(Path::new(r"C:\Videos\anime.mp4")).expect("ruta válida");
-        assert!(p.to_string_lossy().contains("(RIFE 2x).mp4"));
+        assert!(p.to_string_lossy().contains("(RIFE 2x).mkv"));
     }
 
     #[test]
@@ -727,5 +1117,139 @@ mod tests {
             true,
         );
         assert!(args_uhd.iter().any(|a| a == "-u"));
+    }
+
+    /// Regresión (`ERR-28`): preserva fracciones exactas NTSC/arbitrarias sin redondeo ni clamp
+    /// y extrae en modo CFR con la tasa de origen para evitar desfase A/V en vídeos VFR.
+    #[test]
+    fn fps_racional_exacto_y_extraccion_cfr() {
+        let film = RationalFps::from_source_fps(24000.0 / 1001.0);
+        assert_eq!(film.as_ffmpeg_arg(), "24000/1001");
+        assert_eq!(film.doubled().as_ffmpeg_arg(), "48000/1001");
+
+        let film_approx = RationalFps::from_source_fps(23.976);
+        assert_eq!(film_approx.as_ffmpeg_arg(), "24000/1001");
+        assert_eq!(film_approx.doubled().as_ffmpeg_arg(), "48000/1001");
+
+        let ntsc30 = RationalFps::from_source_fps(30000.0 / 1001.0);
+        assert_eq!(ntsc30.as_ffmpeg_arg(), "30000/1001");
+        assert_eq!(ntsc30.doubled().as_ffmpeg_arg(), "60000/1001");
+
+        let ntsc60 = RationalFps::from_source_fps(59.94);
+        assert_eq!(ntsc60.as_ffmpeg_arg(), "60000/1001");
+        assert_eq!(ntsc60.doubled().as_ffmpeg_arg(), "120000/1001");
+
+        // Sin clamp que acorte/alargue vídeos fuera de 12..=120 fps.
+        let low = RationalFps::from_source_fps(10.0);
+        assert_eq!(low.as_ffmpeg_arg(), "10");
+        assert_eq!(low.doubled().as_ffmpeg_arg(), "20");
+
+        let high = RationalFps::from_source_fps(144.0);
+        assert_eq!(high.as_ffmpeg_arg(), "144");
+        assert_eq!(high.doubled().as_ffmpeg_arg(), "288");
+
+        let half = RationalFps::from_source_fps(23.5);
+        assert_eq!(half.as_ffmpeg_arg(), "47/2");
+        assert_eq!(half.doubled().as_ffmpeg_arg(), "47");
+
+        let extract = build_extract_args("4", Path::new("in.mp4"), film, Path::new("%08d.jpg"));
+        let pos_mode = extract
+            .iter()
+            .position(|a| a == "-fps_mode")
+            .expect("-fps_mode presente");
+        assert_eq!(extract[pos_mode + 1], "cfr");
+        let pos_r = extract.iter().position(|a| a == "-r").expect("-r presente");
+        assert_eq!(extract[pos_r + 1], "24000/1001");
+    }
+
+    /// Regresión (`ERR-30`): salida MKV con copia de audio, subtítulos y adjuntos, convirtiendo `mov_text` a `srt`.
+    #[test]
+    fn ensamblado_mkv_copia_subtitulos_adjuntos_y_convierte_mov_text() {
+        let stderr = "\
+  Duration: 00:24:10.50, start: 0.000000, bitrate: 3500 kb/s
+  Stream #0:0(jpn): Video: h264, yuv420p, 1920x1080, 23.98 fps
+  Stream #0:1(jpn): Audio: aac, 48000 Hz, stereo
+  Stream #0:2(spa): Subtitle: ass (default)
+  Stream #0:3(eng): Subtitle: mov_text (tx3g / 0x67337874)
+  Stream #0:4: Attachment: ttf";
+        let probe = parse_video_info(stderr);
+        assert_eq!(probe.dimensions, Some((1920, 1080)));
+        assert!((probe.duration_secs.expect("duración") - 1450.5).abs() < 0.01);
+        assert_eq!(probe.subtitle_codecs, vec!["ass", "mov_text"]);
+
+        let target_fps = RationalFps::from_source_fps(24000.0 / 1001.0).doubled();
+        let args = build_encode_args(
+            "4",
+            target_fps,
+            Path::new("out/%08d.jpg"),
+            Path::new("anime.mp4"),
+            Path::new("anime (RIFE 2x).mkv"),
+            &HwVideoEncoder::Libx264,
+            &probe.subtitle_codecs,
+        );
+        assert!(args.windows(2).any(|w| w == ["-framerate", "48000/1001"]));
+        assert!(args.windows(2).any(|w| w == ["-map", "0:v:0"]));
+        assert!(args.windows(2).any(|w| w == ["-map", "1:a?"]));
+        assert!(args.windows(2).any(|w| w == ["-map", "1:s?"]));
+        assert!(args.windows(2).any(|w| w == ["-map", "1:t?"]));
+        assert!(args.windows(2).any(|w| w == ["-c:a", "copy"]));
+        assert!(args.windows(2).any(|w| w == ["-c:s", "copy"]));
+        assert!(args.windows(2).any(|w| w == ["-c:s:1", "srt"]));
+        assert!(!args.iter().any(|a| a == "-c:s:0"));
+        assert_eq!(args.last().map(String::as_str), Some("anime (RIFE 2x).mkv"));
+    }
+
+    /// Regresión (`ERR-29`): limpia carpetas `otterswiss_rife_*` de procesos muertos y rechaza si falta espacio.
+    #[test]
+    fn limpia_temporales_huerfanos_y_valida_espacio_disco() {
+        let base = std::env::temp_dir().join(format!(
+            "otterswiss_test_rife_cleanup_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let dead_dir = base.join("otterswiss_rife_99991");
+        let alive_dir = base.join("otterswiss_rife_99992");
+        let self_dir = base.join("otterswiss_rife_99993");
+        let other_dir = base.join("otra_carpeta");
+        fs::create_dir_all(&dead_dir).expect("crear dead_dir");
+        fs::create_dir_all(&alive_dir).expect("crear alive_dir");
+        fs::create_dir_all(&self_dir).expect("crear self_dir");
+        fs::create_dir_all(&other_dir).expect("crear other_dir");
+
+        cleanup_stale_rife_dirs_in(&base, 99993, |pid| pid == 99992);
+
+        assert!(!dead_dir.exists());
+        assert!(alive_dir.exists());
+        assert!(self_dir.exists());
+        assert!(other_dir.exists());
+        let _ = fs::remove_dir_all(&base);
+
+        let probe = VideoProbe {
+            dimensions: Some((1920, 1080)),
+            duration_secs: Some(60.0),
+            subtitle_codecs: Vec::new(),
+        };
+        let est = estimate_rife_space_bytes(&probe, RationalFps { num: 24, den: 1 }, 50_000_000);
+        assert!(est.temp_bytes > 1_000_000_000);
+        assert!(
+            verify_disk_space(
+                Path::new(r"C:\Temp"),
+                Path::new(r"C:\Videos"),
+                est,
+                Some(500_000_000),
+                Some(500_000_000),
+            )
+            .is_err()
+        );
+        assert!(
+            verify_disk_space(
+                Path::new(r"C:\Temp"),
+                Path::new(r"D:\Videos"),
+                est,
+                Some(est.temp_bytes + 1),
+                Some(est.output_bytes + 1),
+            )
+            .is_ok()
+        );
     }
 }

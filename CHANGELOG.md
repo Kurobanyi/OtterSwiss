@@ -3,11 +3,17 @@
 ## [Sin publicar]
 
 ### Novedades y mejoras
-- **OtterMotion FG mejorado en GPU (`src/core/player/shaders.rs`):**
-  - Reemplazado el campo de flujo simple por un **tensor de estructura en 2 escalas** ($J_{xx}, J_{yy}, J_{xy}$ + coherencia direccional) que ignora ruido isotrópico y estabiliza bordes reales de movimiento.
-  - Reemplazado el warping lineal por **warping bilateral consciente de oclusión** (pesos por similitud de luminancia con retorno al fotograma original ante cambios bruscos, protegiendo texto y HUD). Todo corre en VRAM de `libmpv` sin E/S de disco ni DLLs propietarias.
-- **Modo UHD automático para `rife-ncnn-vulkan` (`src/core/player/rife.rs`):**
-  - Añadida detección de resolución mediante `ffmpeg` (`probe_video_dimensions` / `parse_video_dimensions`) y activación automática del flag `-u` (UHD) cuando el video es `>= 2560×1440`, reduciendo el consumo de VRAM y GPU en videos 1440p y 4K.
+- **Suavizado de vídeo en `OtterSwiss Player` (`src/core/player/shaders.rs`, `src/ui/views/player_shell.rs`, `UI-31`, `UI-32`):**
+  - Eliminado `OtterMotion FG` (`SmoothMode::OtterMotion`, presets `OtterMotionFg`, `OtterMotionPlusFsr`, `OtterMotionPlusAnime4k`, sus 3 shaders GLSL y su carga al arrancar) y los modos sobrantes `Linear`, `Bicubic` y `Sphinx`.
+  - Simplificados los modos de suavizado a `Off`, `GPU Oversample` (`tscale=oversample`, por defecto y aplicado en `mpv` al iniciar con `interpolation=yes` y `video-sync=display-vdrop`, respetando `UI-28`/`UI-29`), `GPU Mitchell` y `RIFE NCNN (AI 2x)`.
+  - Corregida la tecla `I` (`toggle-smooth`): ahora cicla solo `Off → Oversample → Mitchell → Off` pasando por `request_smooth`; `RIFE` se elige únicamente desde el selector con confirmación.
+- **Interpolación local RIFE NCNN (`src/core/player/rife.rs`, `src/core/platform/{process,safe_fs}.rs`, `ERR-28`, `ERR-29`, `ERR-30`):**
+  - Modo UHD automático (`-u`) en `rife-ncnn-vulkan` para vídeos `>= 2560×1440`.
+  - Cálculo de FPS en fracción racional exacta (`24000/1001 → 48000/1001`, etc.) sin `clamp` que altere la duración, y extracción en CFR (`-fps_mode cfr -r <fps_origen>`) para evitar desfase A/V en vídeos VFR.
+  - Asignación de `ffmpeg` y `rife-ncnn-vulkan` a un Job Object con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (termina ambos al cerrar el reproductor o cancelar), cancelación en extracción y ensamblado (`spawn` + `try_wait`), limpieza al inicio de carpetas `otterswiss_rife_*` de PIDs muertos y verificación previa de espacio libre en disco.
+  - Salida en contenedor `.mkv` preservando audio, subtítulos y adjuntos del original, convirtiendo automáticamente pistas `mov_text` a `srt`.
+- **Documentación (`README*.md`, `docs/STORE-LISTINGS.md`):**
+  - Eliminadas las referencias a `OtterMotion FG`, generación de fotogramas propia y `display-resample` en los 8 README y en las fichas de Microsoft Store.
 
 ## [7.7.0] — 2026-12-25
 
