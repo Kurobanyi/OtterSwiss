@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.8.0] — 2026-12-26
 
 ### Novedades y mejoras
 - **Suavizado de vídeo en `OtterSwiss Player` (`src/core/player/shaders.rs`, `src/ui/views/player_shell.rs`, `UI-31`, `UI-32`):**
