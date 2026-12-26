@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.8.1] — 2026-12-26
 
 ### Correcciones
 - **Watchdog de «RIFE en vivo» (`src/core/player/rife_live.rs`, `src/ui/views/player_shell.rs`, `scripts/test-rife-live.ps1`, `ERR-32`):**
