@@ -601,6 +601,68 @@ fn find_in_path(exe_name: &str) -> Option<PathBuf> {
     None
 }
 
+fn should_enable_rife_uhd(width: u32, height: u32) -> bool {
+    width >= 2560 || height >= 1440
+}
+
+fn parse_video_dimensions(stderr: &str) -> Option<(u32, u32)> {
+    for line in stderr.lines() {
+        if !line.contains("Video:") {
+            continue;
+        }
+        for token in line.split(|c: char| c.is_whitespace() || c == ',') {
+            let Some((w_str, h_str)) = token.split_once('x') else {
+                continue;
+            };
+            if w_str.len() < 3 || h_str.len() < 3 {
+                continue;
+            }
+            if let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>())
+                && w >= 128
+                && h >= 128
+            {
+                return Some((w, h));
+            }
+        }
+    }
+    None
+}
+
+fn probe_video_dimensions(ffmpeg: &Path, input: &Path) -> Option<(u32, u32)> {
+    let out = Command::new(ffmpeg)
+        .args(["-hide_banner", "-i", &input.to_string_lossy()])
+        .creation_flags(RIFE_PROCESS_FLAGS)
+        .output()
+        .ok()?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    parse_video_dimensions(&stderr)
+}
+
+fn build_rife_args(
+    in_frames: &Path,
+    out_frames: &Path,
+    model_dir: &Path,
+    rife_jobs: &str,
+    uhd: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "-i".to_string(),
+        in_frames.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        out_frames.to_string_lossy().into_owned(),
+        "-m".to_string(),
+        model_dir.to_string_lossy().into_owned(),
+        "-f".to_string(),
+        "%08d.jpg".to_string(),
+        "-j".to_string(),
+        rife_jobs.to_string(),
+    ];
+    if uhd {
+        args.push("-u".to_string());
+    }
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,66 +728,4 @@ mod tests {
         );
         assert!(args_uhd.iter().any(|a| a == "-u"));
     }
-}
-
-fn should_enable_rife_uhd(width: u32, height: u32) -> bool {
-    width >= 2560 || height >= 1440
-}
-
-fn parse_video_dimensions(stderr: &str) -> Option<(u32, u32)> {
-    for line in stderr.lines() {
-        if !line.contains("Video:") {
-            continue;
-        }
-        for token in line.split(|c: char| c.is_whitespace() || c == ',') {
-            let Some((w_str, h_str)) = token.split_once('x') else {
-                continue;
-            };
-            if w_str.len() < 3 || h_str.len() < 3 {
-                continue;
-            }
-            if let (Ok(w), Ok(h)) = (w_str.parse::<u32>(), h_str.parse::<u32>())
-                && w >= 128
-                && h >= 128
-            {
-                return Some((w, h));
-            }
-        }
-    }
-    None
-}
-
-fn probe_video_dimensions(ffmpeg: &Path, input: &Path) -> Option<(u32, u32)> {
-    let out = Command::new(ffmpeg)
-        .args(["-hide_banner", "-i", &input.to_string_lossy()])
-        .creation_flags(RIFE_PROCESS_FLAGS)
-        .output()
-        .ok()?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    parse_video_dimensions(&stderr)
-}
-
-fn build_rife_args(
-    in_frames: &Path,
-    out_frames: &Path,
-    model_dir: &Path,
-    rife_jobs: &str,
-    uhd: bool,
-) -> Vec<String> {
-    let mut args = vec![
-        "-i".to_string(),
-        in_frames.to_string_lossy().into_owned(),
-        "-o".to_string(),
-        out_frames.to_string_lossy().into_owned(),
-        "-m".to_string(),
-        model_dir.to_string_lossy().into_owned(),
-        "-f".to_string(),
-        "%08d.jpg".to_string(),
-        "-j".to_string(),
-        rife_jobs.to_string(),
-    ];
-    if uhd {
-        args.push("-u".to_string());
-    }
-    args
 }
