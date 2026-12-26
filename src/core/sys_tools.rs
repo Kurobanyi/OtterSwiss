@@ -6,10 +6,9 @@ use crate::core::platform::folders::{
 };
 use crate::core::platform::safe_fs::{canonical_dos_path, path_is_strictly_under};
 
-pub const OTTER_SOLUTIONS_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev";
-pub const OTTER_HTML_URL: &str = "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterHTML";
-pub const OTTER_OFFICE_URL: &str =
-    "https://ottersolutions.kitkatpelusa.workers.dev/#app-OtterOffice";
+pub const OTTER_SOLUTIONS_URL: &str = "https://ottersolutions.org";
+pub const OTTER_HTML_URL: &str = "https://ottersolutions.org/#app-OtterHTML";
+pub const OTTER_OFFICE_URL: &str = "https://ottersolutions.org/#app-OtterOffice";
 
 /// Aplicaciones hermanas de la suite Otter detectables localmente en Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
