@@ -1,5 +1,12 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Correcciones
+- **Watchdog de «RIFE en vivo» (`src/core/player/rife_live.rs`, `src/ui/views/player_shell.rs`, `scripts/test-rife-live.ps1`, `ERR-32`):**
+  - Eliminado `estimated-vf-fps` de `RifeLiveWatchdog` y del criterio de `scripts/test-rife-live.ps1` (en `mpv` permanecía en la tasa nominal `47,95` aunque la GPU no diera abasto).
+  - Ahora vuelve automáticamente a `GPU Oversample` si, durante 5 s continuos, `time-pos` avanza menos del 85 % del tiempo real × `speed` o `frame-drop-count` crece de forma sostenida (sin condición de FPS), excluyendo pausa, saltos, buffering (`paused-for-cache`/`core-idle`) y fin de archivo (`eof-reached` / margen final de `duration`).
+
 ## [7.8.0] — 2026-12-26
 
 ### Novedades y mejoras

@@ -27,8 +27,8 @@ use crate::core::player::rife::{
     install_rife_runtime, interpolate_video_with_rife, unique_rife_output_path,
 };
 use crate::core::player::rife_live::{
-    LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeLiveWatchdog, WatchdogVerdict, build_vf_add_spec,
-    detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
+    LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeLiveWatchdog, WatchdogSample, WatchdogVerdict,
+    build_vf_add_spec, detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
 };
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
 use crate::ui::components::{ConfirmDialog, StatusBanner, Tone};
@@ -876,13 +876,7 @@ impl EngineRuntime {
             return;
         }
 
-        let source_fps = self
-            .mpv
-            .get_property_string("container-fps")
-            .and_then(|s| s.parse::<f64>().ok())
-            .filter(|&v| v.is_finite() && v > 1.0)
-            .unwrap_or(24.0);
-        self.rife_live_watchdog = Some(RifeLiveWatchdog::new(source_fps, Instant::now()));
+        self.rife_live_watchdog = Some(RifeLiveWatchdog::new(Instant::now()));
         self.state.smooth = SmoothMode::RifeLive;
         let label = if self.state.rife_live_720p {
             format!("{} (720p)", txt.rife_live_active)
@@ -902,24 +896,44 @@ impl EngineRuntime {
             return;
         }
         let vf_prop = self.mpv.get_property_string("vf");
-        let est_fps = self
+        let time_pos = self
             .mpv
-            .get_property_string("estimated-vf-fps")
+            .get_property_string("time-pos")
+            .and_then(|v| v.parse::<f64>().ok());
+        let duration = self
+            .mpv
+            .get_property_string("duration")
+            .and_then(|v| v.parse::<f64>().ok());
+        let speed = self
+            .mpv
+            .get_property_string("speed")
             .and_then(|v| v.parse::<f64>().ok());
         let drops = self
             .mpv
             .get_property_string("frame-drop-count")
             .and_then(|v| v.parse::<i64>().ok());
+        let seeking = self.mpv.get_property_string("seeking").as_deref() == Some("yes");
+        let buffering = self.mpv.get_property_string("paused-for-cache").as_deref() == Some("yes")
+            || self.mpv.get_property_string("core-idle").as_deref() == Some("yes");
+        let eof_reached = self.mpv.get_property_string("eof-reached").as_deref() == Some("yes");
+
         let verdict = self
             .rife_live_watchdog
             .as_mut()
             .map_or(WatchdogVerdict::Healthy, |wd| {
                 wd.evaluate(
                     Instant::now(),
-                    self.state.paused,
-                    vf_prop.as_deref(),
-                    est_fps,
-                    drops,
+                    WatchdogSample {
+                        paused: self.state.paused,
+                        seeking,
+                        buffering,
+                        eof_reached,
+                        vf_prop: vf_prop.as_deref(),
+                        time_pos,
+                        duration,
+                        speed,
+                        frame_drop_count: drops,
+                    },
                 )
             });
         match verdict {

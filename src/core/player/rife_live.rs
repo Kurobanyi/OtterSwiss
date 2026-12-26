@@ -13,10 +13,11 @@ pub const RIFE_LIVE_VF_LABEL: &str = "@rife";
 
 const RIFE_LIVE_VPY_BODY: &str = include_str!("rife_live.vpy");
 const WATCHDOG_WARMUP: Duration = Duration::from_secs(4);
+const WATCHDOG_SAMPLE_WINDOW: Duration = Duration::from_secs(1);
 const WATCHDOG_SLOW_LIMIT: Duration = Duration::from_secs(5);
-const WATCHDOG_FPS_RATIO: f64 = 0.88;
-const WATCHDOG_DROP_FPS_RATIO: f64 = 0.95;
-const WATCHDOG_DROP_BURST: i64 = 6;
+const WATCHDOG_MIN_PROGRESS_RATIO: f64 = 0.85;
+const WATCHDOG_EOF_MARGIN_SECS: f64 = 0.5;
+const WATCHDOG_BACKWARD_SEEK_SECS: f64 = -0.25;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RifeLiveEnv {
@@ -35,84 +36,125 @@ pub enum WatchdogVerdict {
     TooSlow,
 }
 
-/// Supervisa el rendimiento y la salud del filtro `@rife` durante la reproducción en vivo (`UI-33`).
+/// Muestra instantánea leída de `mpv` para supervisar el filtro `@rife` sin usar `estimated-vf-fps` (`ERR-32`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WatchdogSample<'a> {
+    pub paused: bool,
+    pub seeking: bool,
+    pub buffering: bool,
+    pub eof_reached: bool,
+    pub vf_prop: Option<&'a str>,
+    pub time_pos: Option<f64>,
+    pub duration: Option<f64>,
+    pub speed: Option<f64>,
+    pub frame_drop_count: Option<i64>,
+}
+
+/// Supervisa el rendimiento real y la salud del filtro `@rife` durante la reproducción en vivo (`UI-33`, `ERR-32`).
 #[derive(Debug, Clone)]
 pub struct RifeLiveWatchdog {
     started_at: Instant,
-    target_fps: f64,
     slow_since: Option<Instant>,
+    last_check: Option<Instant>,
+    last_time_pos: Option<f64>,
     last_drops: Option<i64>,
-    last_drop_check: Instant,
 }
 
 impl RifeLiveWatchdog {
-    pub fn new(source_fps: f64, now: Instant) -> Self {
-        let base_fps = if source_fps.is_finite() && source_fps > 1.0 {
-            source_fps
-        } else {
-            24.0
-        };
+    pub fn new(now: Instant) -> Self {
         Self {
             started_at: now,
-            target_fps: base_fps * 2.0,
             slow_since: None,
+            last_check: None,
+            last_time_pos: None,
             last_drops: None,
-            last_drop_check: now,
         }
     }
 
     pub fn reset_warmup(&mut self, now: Instant) {
         self.started_at = now;
         self.slow_since = None;
+        self.last_check = None;
+        self.last_time_pos = None;
         self.last_drops = None;
-        self.last_drop_check = now;
     }
 
-    pub fn evaluate(
-        &mut self,
-        now: Instant,
-        paused: bool,
-        vf_prop: Option<&str>,
-        estimated_vf_fps: Option<f64>,
-        frame_drop_count: Option<i64>,
-    ) -> WatchdogVerdict {
-        if paused || now.duration_since(self.started_at) < WATCHDOG_WARMUP {
+    pub fn evaluate(&mut self, now: Instant, sample: WatchdogSample<'_>) -> WatchdogVerdict {
+        let near_eof = sample.eof_reached
+            || sample
+                .time_pos
+                .zip(sample.duration)
+                .is_some_and(|(pos, dur)| {
+                    pos.is_finite()
+                        && dur.is_finite()
+                        && dur > WATCHDOG_EOF_MARGIN_SECS
+                        && pos >= dur - WATCHDOG_EOF_MARGIN_SECS
+                });
+
+        if sample.paused
+            || sample.seeking
+            || sample.buffering
+            || near_eof
+            || now.duration_since(self.started_at) < WATCHDOG_WARMUP
+        {
             self.slow_since = None;
-            if let Some(drops) = frame_drop_count {
-                self.last_drops = Some(drops);
-                self.last_drop_check = now;
-            }
+            self.last_check = None;
+            self.last_time_pos = None;
+            self.last_drops = None;
             return WatchdogVerdict::Healthy;
         }
 
-        if let Some(vf) = vf_prop
+        if let Some(vf) = sample.vf_prop
             && !vf.to_ascii_lowercase().contains("vapoursynth")
         {
             return WatchdogVerdict::FilterFailed;
         }
 
-        let fps_too_low = estimated_vf_fps.is_some_and(|fps| {
-            fps.is_finite() && fps > 0.1 && fps < self.target_fps * WATCHDOG_FPS_RATIO
-        });
+        let cur_pos = sample.time_pos.filter(|v| v.is_finite());
+        let Some(prev_check) = self.last_check else {
+            self.last_check = Some(now);
+            self.last_time_pos = cur_pos;
+            self.last_drops = sample.frame_drop_count;
+            return WatchdogVerdict::Healthy;
+        };
 
-        let mut drop_burst = false;
-        if let Some(drops) = frame_drop_count
-            && now.duration_since(self.last_drop_check) >= Duration::from_millis(800)
-        {
-            if let Some(prev) = self.last_drops
-                && drops.saturating_sub(prev) >= WATCHDOG_DROP_BURST
-                && estimated_vf_fps.is_none_or(|fps| {
-                    !fps.is_finite() || fps < self.target_fps * WATCHDOG_DROP_FPS_RATIO
-                })
-            {
-                drop_burst = true;
-            }
-            self.last_drops = Some(drops);
-            self.last_drop_check = now;
+        let dt = now.duration_since(prev_check);
+        if dt < WATCHDOG_SAMPLE_WINDOW {
+            return WatchdogVerdict::Healthy;
         }
 
-        if fps_too_low || drop_burst {
-            let since = *self.slow_since.get_or_insert(now);
+        let speed = sample
+            .speed
+            .filter(|s| s.is_finite() && *s > 0.05)
+            .unwrap_or(1.0);
+        let expected_advance = dt.as_secs_f64() * speed;
+
+        let mut progress_too_slow = false;
+        if let (Some(prev_pos), Some(pos)) = (self.last_time_pos, cur_pos) {
+            let delta_pos = pos - prev_pos;
+            // Salto discontinuo (seek sin bandera `seeking` observada en este tick): reanclar sin penalizar.
+            if delta_pos < WATCHDOG_BACKWARD_SEEK_SECS || delta_pos > expected_advance * 2.5 + 1.0 {
+                self.slow_since = None;
+                self.last_check = Some(now);
+                self.last_time_pos = Some(pos);
+                self.last_drops = sample.frame_drop_count;
+                return WatchdogVerdict::Healthy;
+            }
+            progress_too_slow = delta_pos < expected_advance * WATCHDOG_MIN_PROGRESS_RATIO;
+        }
+
+        let min_drops = dt.as_secs().max(1) as i64;
+        let drops_growing = self
+            .last_drops
+            .zip(sample.frame_drop_count)
+            .is_some_and(|(prev, cur)| cur.saturating_sub(prev) >= min_drops);
+
+        self.last_check = Some(now);
+        self.last_time_pos = cur_pos;
+        self.last_drops = sample.frame_drop_count;
+
+        if progress_too_slow || drops_growing {
+            let since = *self.slow_since.get_or_insert(prev_check);
             if now.duration_since(since) >= WATCHDOG_SLOW_LIMIT {
                 return WatchdogVerdict::TooSlow;
             }
@@ -363,20 +405,25 @@ mod tests {
         assert!(is_hdr_video(None, None, Some("dolbyvision"), None));
     }
 
-    #[test]
-    fn watchdog_respeta_calentamiento_y_dispara_por_lentitud_o_fallo() {
-        let t0 = Instant::now();
-        let mut wd = RifeLiveWatchdog::new(24.0, t0);
+    fn sample_ok(pos: f64, drops: i64) -> WatchdogSample<'static> {
+        WatchdogSample {
+            vf_prop: Some("@rife:vapoursynth"),
+            time_pos: Some(pos),
+            duration: Some(600.0),
+            speed: Some(1.0),
+            frame_drop_count: Some(drops),
+            ..WatchdogSample::default()
+        }
+    }
 
-        // Durante el calentamiento no dispara aunque el FPS aún sea bajo.
+    #[test]
+    fn watchdog_respeta_calentamiento_y_detecta_fallo_de_filtro() {
+        let t0 = Instant::now();
+        let mut wd = RifeLiveWatchdog::new(t0);
+
+        // Durante el calentamiento no dispara aunque time-pos esté quieto.
         assert_eq!(
-            wd.evaluate(
-                t0 + Duration::from_secs(2),
-                false,
-                Some("@rife:vapoursynth"),
-                Some(12.0),
-                Some(0)
-            ),
+            wd.evaluate(t0 + Duration::from_secs(2), sample_ok(0.0, 0)),
             WatchdogVerdict::Healthy
         );
 
@@ -384,59 +431,223 @@ mod tests {
         assert_eq!(
             wd.evaluate(
                 t0 + Duration::from_secs(5),
-                false,
-                Some(""),
-                Some(48.0),
-                Some(0)
+                WatchdogSample {
+                    vf_prop: Some(""),
+                    ..sample_ok(5.0, 0)
+                }
             ),
             WatchdogVerdict::FilterFailed
         );
+    }
 
-        // Ritmo insuficiente sostenido durante 5 s dispara TooSlow.
-        let mut wd2 = RifeLiveWatchdog::new(24.0, t0);
+    #[test]
+    fn watchdog_dispara_si_time_pos_avanza_menos_del_85_por_ciento_con_speed() {
+        let t0 = Instant::now();
+
+        // Velocidad 1.0x: avanza 0.70 s/s (< 0.85) durante 5 s consecutivos -> TooSlow.
+        let mut wd = RifeLiveWatchdog::new(t0);
         assert_eq!(
-            wd2.evaluate(
-                t0 + Duration::from_secs(5),
-                false,
-                Some("@rife:vapoursynth"),
-                Some(32.0),
-                Some(0)
-            ),
+            wd.evaluate(t0 + Duration::from_secs(4), sample_ok(4.0, 0)),
             WatchdogVerdict::Healthy
         );
+        for step in 1..=4 {
+            assert_eq!(
+                wd.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    sample_ok(4.0 + (step as f64) * 0.70, 0)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
         assert_eq!(
-            wd2.evaluate(
-                t0 + Duration::from_secs(9),
-                false,
-                Some("@rife:vapoursynth"),
-                Some(31.0),
-                Some(2)
-            ),
-            WatchdogVerdict::Healthy
-        );
-        assert_eq!(
-            wd2.evaluate(
-                t0 + Duration::from_secs(10),
-                false,
-                Some("@rife:vapoursynth"),
-                Some(30.0),
-                Some(4)
-            ),
+            wd.evaluate(t0 + Duration::from_secs(9), sample_ok(4.0 + 5.0 * 0.70, 0)),
             WatchdogVerdict::TooSlow
         );
 
-        // En pausa no cuenta como lento.
-        let mut wd3 = RifeLiveWatchdog::new(24.0, t0);
+        // Velocidad 1.5x: objetivo 1.275 s/s (85% de 1.5). Si solo avanza 1.10 s/s durante 5 s -> TooSlow.
+        let mut wd_fast = RifeLiveWatchdog::new(t0);
+        let at_speed = |pos: f64| WatchdogSample {
+            speed: Some(1.5),
+            ..sample_ok(pos, 0)
+        };
         assert_eq!(
-            wd3.evaluate(
-                t0 + Duration::from_secs(5),
-                true,
-                Some("@rife:vapoursynth"),
-                Some(0.0),
-                Some(0)
+            wd_fast.evaluate(t0 + Duration::from_secs(4), at_speed(6.0)),
+            WatchdogVerdict::Healthy
+        );
+        for step in 1..=4 {
+            assert_eq!(
+                wd_fast.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    at_speed(6.0 + (step as f64) * 1.10)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+        assert_eq!(
+            wd_fast.evaluate(t0 + Duration::from_secs(9), at_speed(6.0 + 5.0 * 1.10)),
+            WatchdogVerdict::TooSlow
+        );
+
+        // Avance >= 85% (0.92 s/s a 1.0x) nunca dispara aunque dure más de 5 s.
+        let mut wd_healthy = RifeLiveWatchdog::new(t0);
+        for step in 0..=8 {
+            assert_eq!(
+                wd_healthy.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    sample_ok(4.0 + (step as f64) * 0.92, 0)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+    }
+
+    #[test]
+    fn watchdog_dispara_por_drops_sostenidos_sin_condicion_de_fps() {
+        let t0 = Instant::now();
+        let mut wd = RifeLiveWatchdog::new(t0);
+
+        // Aunque time-pos avance al 100%, si frame-drop-count crece cada segundo durante 5 s -> TooSlow.
+        assert_eq!(
+            wd.evaluate(t0 + Duration::from_secs(4), sample_ok(4.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+        for step in 1..=4 {
+            assert_eq!(
+                wd.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    sample_ok(4.0 + step as f64, step as i64)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+        assert_eq!(
+            wd.evaluate(t0 + Duration::from_secs(9), sample_ok(9.0, 5)),
+            WatchdogVerdict::TooSlow
+        );
+
+        // Un drop aislado que no se sostiene se recupera sin disparar.
+        let mut wd_isolated = RifeLiveWatchdog::new(t0);
+        assert_eq!(
+            wd_isolated.evaluate(t0 + Duration::from_secs(4), sample_ok(4.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+        assert_eq!(
+            wd_isolated.evaluate(t0 + Duration::from_secs(5), sample_ok(5.0, 2)),
+            WatchdogVerdict::Healthy
+        );
+        for step in 2..=7 {
+            assert_eq!(
+                wd_isolated.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    sample_ok(4.0 + step as f64, 2)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+    }
+
+    #[test]
+    fn watchdog_ignora_pausa_saltos_buffering_y_fin_de_archivo() {
+        let t0 = Instant::now();
+
+        // Pausa prolongada (time-pos quieto 10 s): nunca dispara.
+        let mut wd_pause = RifeLiveWatchdog::new(t0);
+        assert_eq!(
+            wd_pause.evaluate(t0 + Duration::from_secs(4), sample_ok(4.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+        for step in 1..=8 {
+            assert_eq!(
+                wd_pause.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    WatchdogSample {
+                        paused: true,
+                        ..sample_ok(4.0, step as i64)
+                    }
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+
+        // Saltos (bandera seeking y salto discontinuo en time-pos): reinician referencia y no disparan.
+        let mut wd_seek = RifeLiveWatchdog::new(t0);
+        assert_eq!(
+            wd_seek.evaluate(t0 + Duration::from_secs(4), sample_ok(10.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+        for step in 1..=4 {
+            assert_eq!(
+                wd_seek.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    sample_ok(10.0 + (step as f64) * 0.5, 0)
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+        // Un seek con bandera `seeking` corta la racha lenta antes de los 5 s.
+        assert_eq!(
+            wd_seek.evaluate(
+                t0 + Duration::from_secs(9),
+                WatchdogSample {
+                    seeking: true,
+                    ..sample_ok(12.0, 0)
+                }
             ),
             WatchdogVerdict::Healthy
         );
+        // Un salto hacia atrás sin bandera también reancla sin disparar.
+        assert_eq!(
+            wd_seek.evaluate(t0 + Duration::from_secs(10), sample_ok(40.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+        assert_eq!(
+            wd_seek.evaluate(t0 + Duration::from_secs(11), sample_ok(15.0, 0)),
+            WatchdogVerdict::Healthy
+        );
+
+        // Buffering (`paused-for-cache` / `core-idle`) durante más de 5 s: no cuenta.
+        let mut wd_buf = RifeLiveWatchdog::new(t0);
+        for step in 0..=8 {
+            assert_eq!(
+                wd_buf.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    WatchdogSample {
+                        buffering: true,
+                        ..sample_ok(20.0, step as i64)
+                    }
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+
+        // Fin de archivo (`eof_reached` y proximidad a `duration`): no cuenta.
+        let mut wd_eof = RifeLiveWatchdog::new(t0);
+        for step in 0..=8 {
+            assert_eq!(
+                wd_eof.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    WatchdogSample {
+                        eof_reached: true,
+                        ..sample_ok(600.0, step as i64)
+                    }
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
+        let mut wd_near_eof = RifeLiveWatchdog::new(t0);
+        for step in 0..=8 {
+            assert_eq!(
+                wd_near_eof.evaluate(
+                    t0 + Duration::from_secs(4 + step),
+                    WatchdogSample {
+                        time_pos: Some(599.7),
+                        duration: Some(600.0),
+                        ..sample_ok(599.7, step as i64)
+                    }
+                ),
+                WatchdogVerdict::Healthy
+            );
+        }
     }
 
     #[test]

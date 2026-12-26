@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
 PASO 1 (Prototipo): prueba RIFE en vivo dentro de libmpv-2.dll + VapourSynth R82 en Windows
-(p. ej. RX 5600 XT) a 1080p y 720p, midiendo `estimated-vf-fps`, `frame-drop-count` y
-`vo-delayed-frame-count` sin escribir fotogramas ni vídeos en disco.
+(p. ej. RX 5600 XT) a 1080p y 720p, midiendo el avance real de `time-pos` frente a tiempo real × `speed`,
+`frame-drop-count` y `vo-delayed-frame-count` sin escribir fotogramas ni vídeos en disco.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File scripts\test-rife-live.ps1 -VideoPath "C:\Videos\muestra_1080p.mkv" -Seconds 20
@@ -43,7 +43,6 @@ foreach ($f in @($mpvDll, $vsscriptDll, $miscDll, $rifeDll, $vpyPath)) {
 
 $csharp = @"
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -180,49 +179,106 @@ public static class RifeLiveBench {
 
             double srcFps = 0.0;
             double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "container-fps"), NumberStyles.Float, CultureInfo.InvariantCulture, out srcFps);
-            var samples = new List<double>();
-            long startDrops = 0;
-            long.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "frame-drop-count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out startDrops);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool hasBaseline = false;
+            double prevWall = 0.0;
+            double prevPos = 0.0;
+            long prevDrops = 0;
+
+            double expectedMediaSecs = 0.0;
+            double actualMediaSecs = 0.0;
+            double slowStreakSecs = 0.0;
+            double maxSlowStreakSecs = 0.0;
+            long activeDrops = 0;
 
             for (int i = 0; i < durationSecs; i++) {
                 Thread.Sleep(1000);
-                double vfFps = 0.0;
-                if (double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "estimated-vf-fps"), NumberStyles.Float, CultureInfo.InvariantCulture, out vfFps) && vfFps > 0.1) {
-                    samples.Add(vfFps);
+                double nowWall = sw.Elapsed.TotalSeconds;
+
+                bool paused = GetProp(mpvGetProp, mpvFree, ctx, "pause") == "yes";
+                bool seeking = GetProp(mpvGetProp, mpvFree, ctx, "seeking") == "yes";
+                bool buffering = GetProp(mpvGetProp, mpvFree, ctx, "paused-for-cache") == "yes"
+                    || GetProp(mpvGetProp, mpvFree, ctx, "core-idle") == "yes";
+                bool eofReached = GetProp(mpvGetProp, mpvFree, ctx, "eof-reached") == "yes";
+
+                double pos = 0.0;
+                bool hasPos = double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "time-pos"), NumberStyles.Float, CultureInfo.InvariantCulture, out pos);
+                double dur = 0.0;
+                bool hasDur = double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out dur);
+                double speed = 1.0;
+                if (!double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "speed"), NumberStyles.Float, CultureInfo.InvariantCulture, out speed) || speed <= 0.05) {
+                    speed = 1.0;
+                }
+                long drops = 0;
+                long.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "frame-drop-count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out drops);
+
+                bool nearEof = eofReached || (hasPos && hasDur && dur > 0.5 && pos >= dur - 0.5);
+                if (paused || seeking || buffering || nearEof || !hasPos) {
+                    hasBaseline = false;
+                    slowStreakSecs = 0.0;
+                    continue;
+                }
+
+                if (!hasBaseline) {
+                    hasBaseline = true;
+                    prevWall = nowWall;
+                    prevPos = pos;
+                    prevDrops = drops;
+                    continue;
+                }
+
+                double dt = nowWall - prevWall;
+                double dPos = pos - prevPos;
+                long dDrops = Math.Max(0, drops - prevDrops);
+                double expected = dt * speed;
+
+                prevWall = nowWall;
+                prevPos = pos;
+                prevDrops = drops;
+
+                // Salto discontinuo en time-pos: reanclar sin penalizar.
+                if (dPos < -0.25 || dPos > expected * 2.5 + 1.0) {
+                    slowStreakSecs = 0.0;
+                    continue;
+                }
+
+                expectedMediaSecs += expected;
+                actualMediaSecs += dPos;
+                activeDrops += dDrops;
+
+                bool progressTooSlow = dPos < expected * 0.85;
+                bool dropsGrowing = dDrops >= Math.Max(1, (long)Math.Floor(dt));
+                if (progressTooSlow || dropsGrowing) {
+                    slowStreakSecs += dt;
+                    if (slowStreakSecs > maxSlowStreakSecs) {
+                        maxSlowStreakSecs = slowStreakSecs;
+                    }
+                } else {
+                    slowStreakSecs = 0.0;
                 }
             }
 
-            long endDrops = 0;
-            long.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "frame-drop-count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out endDrops);
             long delayed = 0;
             long.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "vo-delayed-frame-count"), NumberStyles.Integer, CultureInfo.InvariantCulture, out delayed);
             string vfActive = GetProp(mpvGetProp, mpvFree, ctx, "vf");
 
-            double avgFps = 0.0;
-            double minFps = 0.0;
-            if (samples.Count > 0) {
-                minFps = samples[0];
-                foreach (var v in samples) {
-                    avgFps += v;
-                    if (v < minFps) minFps = v;
-                }
-                avgFps /= samples.Count;
-            }
-            double targetFps = srcFps > 1.0 ? srcFps * 2.0 : 48.0;
-            long deltaDrops = Math.Max(0, endDrops - startDrops);
+            double progressRatio = expectedMediaSecs > 0.1 ? (actualMediaSecs / expectedMediaSecs) : 0.0;
             bool ok = vfActive.IndexOf("vapoursynth", StringComparison.OrdinalIgnoreCase) >= 0
-                && avgFps >= targetFps * 0.92
-                && deltaDrops <= Math.Max(3, durationSecs / 5);
+                && expectedMediaSecs >= 5.0
+                && progressRatio >= 0.85
+                && maxSlowStreakSecs < 5.0;
 
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "estado={0} | src_fps={1:F3} | objetivo_2x={2:F3} | avg_vf_fps={3:F2} | min_vf_fps={4:F2} | drops={5} | vo_delayed={6} | vf={7}",
+                "estado={0} | src_fps={1:F3} | avance={2:F1}% ({3:F2}s/{4:F2}s) | max_racha_lenta={5:F1}s | drops={6} | vo_delayed={7} | vf={8}",
                 ok ? "OK" : "INSUFICIENTE",
                 srcFps,
-                targetFps,
-                avgFps,
-                minFps,
-                deltaDrops,
+                progressRatio * 100.0,
+                actualMediaSecs,
+                expectedMediaSecs,
+                maxSlowStreakSecs,
+                activeDrops,
                 delayed,
                 vfActive
             );
