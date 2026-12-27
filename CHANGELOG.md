@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [7.9.0] — 2026-12-26
 
 ### Novedades y mejoras
 - **Pistas de audio/subtítulos, subtítulos externos y reanudación en `OtterSwiss Player` (`src/core/player/session.rs`, `src/ui/views/player_shell.rs`, `src/ui/i18n/multimedia.rs`):**
