@@ -27,8 +27,13 @@ use crate::core::player::rife::{
     install_rife_runtime, interpolate_video_with_rife, unique_rife_output_path,
 };
 use crate::core::player::rife_live::{
-    LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeLiveWatchdog, WatchdogSample, WatchdogVerdict,
-    build_vf_add_spec, detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
+    AutoTestAction, LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeAutoTest, RifeLiveWatchdog,
+    RifeRecommendation, WatchdogSample, WatchdogVerdict, build_vf_add_spec,
+    detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
+};
+use crate::core::player::session::{
+    MediaTrack, is_supported_subtitle_path, lookup_saved_position, parse_mpv_tracks,
+    save_video_position,
 };
 use crate::core::player::shaders::{ShaderPreset, resolve_shader_paths};
 use crate::ui::components::{ConfirmDialog, StatusBanner, Tone};
@@ -179,8 +184,14 @@ struct PlayerSnapshot {
     muted: bool,
     smooth: SmoothMode,
     rife_live_720p: bool,
+    auto_test_active: bool,
     upscale: UpscaleMode,
     shader: ShaderPreset,
+    audio_tracks: Vec<MediaTrack>,
+    sub_tracks: Vec<MediaTrack>,
+    current_aid: String,
+    current_sid: String,
+    resume_offer_secs: Option<f64>,
     toast: String,
     is_fullscreen: bool,
     wake_seq: u64,
@@ -200,8 +211,14 @@ impl Default for PlayerSnapshot {
             muted: false,
             smooth: SmoothMode::GpuOversample,
             rife_live_720p: false,
+            auto_test_active: false,
             upscale: UpscaleMode::Balanced,
             shader: ShaderPreset::None,
+            audio_tracks: Vec::new(),
+            sub_tracks: Vec::new(),
+            current_aid: "auto".to_string(),
+            current_sid: "no".to_string(),
+            resume_offer_secs: None,
             toast: String::new(),
             is_fullscreen: false,
             wake_seq: 0,
@@ -221,6 +238,7 @@ enum PlayerAction {
     ToggleMute,
     SetSmooth(SmoothMode),
     ToggleRifeLive720p,
+    StartRifeAutoTest,
     ConfirmRifeNcnn(RifeModel),
     CancelRife,
     CycleSmooth,
@@ -228,6 +246,11 @@ enum PlayerAction {
     CycleUpscale,
     SetShader(ShaderPreset),
     CycleShader,
+    SetAudioTrack(String),
+    SetSubTrack(String),
+    LoadExternalSub(PathBuf),
+    ResumeSavedPos,
+    DismissResumeOffer,
     OpenEq,
     OpenExtract,
     ToggleFullscreen,
@@ -272,6 +295,7 @@ struct EngineRuntime {
     rife_done_rx: Receiver<Result<PathBuf, String>>,
     vsscript_lib: Option<LoadedVsRuntime>,
     rife_live_watchdog: Option<RifeLiveWatchdog>,
+    rife_auto_test: Option<RifeAutoTest>,
     eq_child: Option<Child>,
     extract_child: Option<Child>,
     is_en: bool,
@@ -286,6 +310,11 @@ impl Drop for EngineRuntime {
             volume: self.state.volume,
             muted: self.state.muted,
         });
+        save_video_position(
+            &self.video_path,
+            self.state.position_secs,
+            self.state.duration_secs,
+        );
         let _ = self.mpv.command(&["vf", "remove", RIFE_LIVE_VF_LABEL]);
         self.extract_cancel.store(true, Ordering::Release);
         self.rife_cancel.store(true, Ordering::Release);
@@ -321,6 +350,7 @@ impl EngineRuntime {
 
         let lib = MpvLibrary::load_from_app_dir()?;
         let prefs = load_player_prefs();
+        let saved_resume = lookup_saved_position(&video_path);
         let wid_str = (wid as u32).to_string();
         let vol_str = format!("{:.0}", prefs.volume);
         let mute_str = if prefs.muted { "yes" } else { "no" };
@@ -378,6 +408,7 @@ impl EngineRuntime {
             muted: prefs.muted,
             smooth: SmoothMode::GpuOversample,
             shader: ShaderPreset::None,
+            resume_offer_secs: saved_resume,
             ..PlayerSnapshot::default()
         };
 
@@ -401,6 +432,7 @@ impl EngineRuntime {
             rife_done_rx,
             vsscript_lib: None,
             rife_live_watchdog: None,
+            rife_auto_test: None,
             eq_child: None,
             extract_child: None,
             is_en,
@@ -431,6 +463,7 @@ impl EngineRuntime {
                     if let Some(wd) = self.rife_live_watchdog.as_mut() {
                         wd.reset_warmup(Instant::now());
                     }
+                    self.refresh_tracks();
                     self.refresh_mpv_metrics();
                 }
                 _ => self.refresh_mpv_metrics(),
@@ -443,10 +476,16 @@ impl EngineRuntime {
             match act {
                 PlayerAction::TogglePause => {
                     let _ = self.mpv.command(&["cycle", "pause"]);
+                    save_video_position(
+                        &self.video_path,
+                        self.state.position_secs,
+                        self.state.duration_secs,
+                    );
                 }
                 PlayerAction::SeekAbsolute(secs) => {
                     let s = format!("{secs:.2}");
                     let _ = self.mpv.command(&["seek", &s, "absolute"]);
+                    self.state.resume_offer_secs = None;
                     if let Some(wd) = self.rife_live_watchdog.as_mut() {
                         wd.reset_warmup(Instant::now());
                     }
@@ -460,8 +499,14 @@ impl EngineRuntime {
                 }
                 PlayerAction::SetVolume(vol) => self.apply_volume(vol),
                 PlayerAction::ToggleMute => self.toggle_mute(),
-                PlayerAction::SetSmooth(mode) => self.request_smooth(mode),
+                PlayerAction::SetSmooth(mode) => {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
+                    self.request_smooth(mode);
+                }
                 PlayerAction::ToggleRifeLive720p => {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
                     self.state.rife_live_720p = !self.state.rife_live_720p;
                     if self.state.smooth == SmoothMode::RifeLive {
                         self.activate_rife_live();
@@ -469,6 +514,7 @@ impl EngineRuntime {
                         self.publish_snapshot();
                     }
                 }
+                PlayerAction::StartRifeAutoTest => self.start_rife_auto_test(),
                 PlayerAction::ConfirmRifeNcnn(model) => self.activate_rife_ncnn(model),
                 PlayerAction::CancelRife => {
                     self.rife_cancel.store(true, Ordering::Release);
@@ -484,11 +530,42 @@ impl EngineRuntime {
                         .and_then(|mut slot| slot.take());
                     cleanup_incomplete_rife_artifacts(incomplete.as_deref());
                 }
-                PlayerAction::CycleSmooth => self.request_smooth(self.state.smooth.next()),
+                PlayerAction::CycleSmooth => {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
+                    self.request_smooth(self.state.smooth.next());
+                }
                 PlayerAction::SetUpscale(mode) => self.set_upscale(mode),
                 PlayerAction::CycleUpscale => self.set_upscale(self.state.upscale.next()),
                 PlayerAction::SetShader(preset) => self.set_shader(preset),
                 PlayerAction::CycleShader => self.set_shader(self.state.shader.next()),
+                PlayerAction::SetAudioTrack(aid) => {
+                    let _ = self.mpv.set_property_string("aid", &aid);
+                    self.state.current_aid = aid;
+                    self.refresh_tracks();
+                    self.publish_snapshot();
+                }
+                PlayerAction::SetSubTrack(sid) => {
+                    let _ = self.mpv.set_property_string("sid", &sid);
+                    self.state.current_sid = sid;
+                    self.refresh_tracks();
+                    self.publish_snapshot();
+                }
+                PlayerAction::LoadExternalSub(path) => self.load_external_subtitle(&path),
+                PlayerAction::ResumeSavedPos => {
+                    if let Some(sec) = self.state.resume_offer_secs.take() {
+                        let s = format!("{sec:.2}");
+                        let _ = self.mpv.command(&["seek", &s, "absolute"]);
+                        if let Some(wd) = self.rife_live_watchdog.as_mut() {
+                            wd.reset_warmup(Instant::now());
+                        }
+                        self.publish_snapshot();
+                    }
+                }
+                PlayerAction::DismissResumeOffer => {
+                    self.state.resume_offer_secs = None;
+                    self.publish_snapshot();
+                }
                 PlayerAction::OpenEq => self.open_eq_panel(),
                 PlayerAction::OpenExtract => self.open_extract_panel(),
                 PlayerAction::ToggleFullscreen => self.toggle_fullscreen(),
@@ -886,12 +963,59 @@ impl EngineRuntime {
         self.show_toast(&label);
     }
 
+    fn refresh_tracks(&mut self) {
+        if let Some(json) = self.mpv.get_property_string("track-list") {
+            let catalog = parse_mpv_tracks(&json);
+            self.state.audio_tracks = catalog.audio;
+            self.state.sub_tracks = catalog.subs;
+            self.state.current_aid = catalog.current_aid;
+            self.state.current_sid = catalog.current_sid;
+        }
+    }
+
+    fn load_external_subtitle(&mut self, path: &std::path::Path) {
+        let txt = strings(self.is_en).multimedia;
+        if !path.is_file() || !is_supported_subtitle_path(path) {
+            self.show_toast(txt.sub_invalid_toast);
+            return;
+        }
+        let path_str = path.to_string_lossy().into_owned();
+        if self.mpv.command(&["sub-add", &path_str, "select"]).is_ok() {
+            self.refresh_tracks();
+            self.show_toast(txt.sub_loaded_toast);
+        } else {
+            self.show_toast(txt.sub_invalid_toast);
+        }
+    }
+
+    fn start_rife_auto_test(&mut self) {
+        let txt = strings(self.is_en).multimedia;
+        if self.current_video_is_hdr() {
+            self.rife_auto_test = None;
+            self.state.auto_test_active = false;
+            self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
+            return;
+        }
+        self.state.rife_live_720p = false;
+        self.activate_rife_live();
+        if self.state.smooth == SmoothMode::RifeLive {
+            self.rife_auto_test = Some(RifeAutoTest::start(Instant::now()));
+            self.state.auto_test_active = true;
+            self.show_toast(txt.rife_autotest_1080p);
+        } else {
+            self.rife_auto_test = None;
+            self.state.auto_test_active = false;
+        }
+    }
+
     fn poll_rife_live_watchdog(&mut self) {
         if self.state.smooth != SmoothMode::RifeLive {
             return;
         }
         let txt = strings(self.is_en).multimedia;
         if self.current_video_is_hdr() {
+            self.rife_auto_test = None;
+            self.state.auto_test_active = false;
             self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
             return;
         }
@@ -917,12 +1041,13 @@ impl EngineRuntime {
             || self.mpv.get_property_string("core-idle").as_deref() == Some("yes");
         let eof_reached = self.mpv.get_property_string("eof-reached").as_deref() == Some("yes");
 
+        let now = Instant::now();
         let verdict = self
             .rife_live_watchdog
             .as_mut()
             .map_or(WatchdogVerdict::Healthy, |wd| {
                 wd.evaluate(
-                    Instant::now(),
+                    now,
                     WatchdogSample {
                         paused: self.state.paused,
                         seeking,
@@ -936,6 +1061,44 @@ impl EngineRuntime {
                     },
                 )
             });
+
+        if let Some(auto) = self.rife_auto_test.as_mut() {
+            if self.state.paused || seeking || buffering || eof_reached {
+                return;
+            }
+            match auto.step(now, verdict) {
+                AutoTestAction::Continue => return,
+                AutoTestAction::SwitchTo720p => {
+                    self.state.rife_live_720p = true;
+                    self.activate_rife_live();
+                    if self.state.smooth == SmoothMode::RifeLive {
+                        self.show_toast(txt.rife_autotest_720p);
+                    } else {
+                        self.rife_auto_test = None;
+                        self.state.auto_test_active = false;
+                        self.show_toast(txt.rife_autotest_rec_oversample);
+                    }
+                    return;
+                }
+                AutoTestAction::Finished(rec) => {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
+                    match rec {
+                        RifeRecommendation::FullRes1080p => {
+                            self.show_toast(txt.rife_autotest_rec_1080p);
+                        }
+                        RifeRecommendation::Cap720p => {
+                            self.show_toast(txt.rife_autotest_rec_720p);
+                        }
+                        RifeRecommendation::OversampleOnly => {
+                            self.fallback_rife_live_to_oversample(txt.rife_autotest_rec_oversample);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+
         match verdict {
             WatchdogVerdict::Healthy => {}
             WatchdogVerdict::FilterFailed => {
@@ -1351,6 +1514,8 @@ pub fn PlayerShellView() -> Element {
     let sa_play = send_action.clone();
     let sa_rife_confirm = send_action.clone();
     let sa_rife_cancel = send_action.clone();
+    let sa_resume = send_action.clone();
+    let sa_dismiss_resume = send_action.clone();
     let sa_back = send_action.clone();
     let sa_fwd = send_action.clone();
     let sa_seek = send_action.clone();
@@ -1358,8 +1523,12 @@ pub fn PlayerShellView() -> Element {
     let sa_vol = send_action.clone();
     let sa_smooth = send_action.clone();
     let sa_rife_720p = send_action.clone();
+    let sa_rife_autotest = send_action.clone();
     let sa_upscale = send_action.clone();
     let sa_shader = send_action.clone();
+    let sa_aid = send_action.clone();
+    let sa_sid = send_action.clone();
+    let sa_load_sub = send_action.clone();
     let sa_eq = send_action.clone();
     let sa_flac = send_action.clone();
     let sa_fs = send_action;
@@ -1493,6 +1662,19 @@ pub fn PlayerShellView() -> Element {
                     onmousedown: move |_| { win_drag_strip.drag(); },
                 }
                 div { class: "top-controls",
+                    if let Some(resume_sec) = snap.resume_offer_secs {
+                        button {
+                            class: "btn btn-sm btn-primary player-btn",
+                            onclick: move |_| sa_resume(PlayerAction::ResumeSavedPos),
+                            "{txt.resume_btn} {format_mmss(resume_sec)}"
+                        }
+                        button {
+                            class: "theme-toggle-btn",
+                            title: strings(is_en).close,
+                            onclick: move |_| sa_dismiss_resume(PlayerAction::DismissResumeOffer),
+                            "\u{E711}"
+                        }
+                    }
                     if snap.rife_active {
                         span { class: "player-toast mono", "RIFE {snap.rife_progress}%" }
                         button {
@@ -1625,6 +1807,78 @@ pub fn PlayerShellView() -> Element {
                             "aria-pressed": if snap.rife_live_720p { "true" } else { "false" },
                             onclick: move |_| sa_rife_720p(PlayerAction::ToggleRifeLive720p),
                             "720p"
+                        }
+                        button {
+                            class: if snap.auto_test_active {
+                                "btn btn-sm btn-primary player-btn"
+                            } else {
+                                "btn btn-sm player-btn"
+                            },
+                            title: "{txt.rife_autotest_tip}",
+                            disabled: snap.auto_test_active,
+                            onclick: move |_| sa_rife_autotest(PlayerAction::StartRifeAutoTest),
+                            "{txt.rife_autotest_btn}"
+                        }
+                        if snap.audio_tracks.len() > 1 {
+                            select {
+                                class: "player-select",
+                                title: "{txt.audio_track_tip}",
+                                "aria-label": "{txt.audio_track_tip}",
+                                value: "{snap.current_aid}",
+                                onchange: move |ev| sa_aid(PlayerAction::SetAudioTrack(ev.value())),
+                                for tr in snap.audio_tracks.iter() {
+                                    option {
+                                        key: "aid-{tr.id}",
+                                        value: "{tr.id}",
+                                        selected: snap.current_aid == tr.id.to_string(),
+                                        "{tr.label}"
+                                    }
+                                }
+                            }
+                        }
+                        if !snap.sub_tracks.is_empty() {
+                            select {
+                                class: "player-select",
+                                title: "{txt.sub_track_tip}",
+                                "aria-label": "{txt.sub_track_tip}",
+                                value: "{snap.current_sid}",
+                                onchange: move |ev| sa_sid(PlayerAction::SetSubTrack(ev.value())),
+                                option {
+                                    key: "sid-no",
+                                    value: "no",
+                                    selected: snap.current_sid == "no",
+                                    "{txt.sub_off}"
+                                }
+                                for tr in snap.sub_tracks.iter() {
+                                    option {
+                                        key: "sid-{tr.id}",
+                                        value: "{tr.id}",
+                                        selected: snap.current_sid == tr.id.to_string(),
+                                        "{tr.label}"
+                                    }
+                                }
+                            }
+                        }
+                        button {
+                            class: "btn btn-sm player-btn",
+                            title: "{txt.sub_track_tip}",
+                            onclick: move |_| {
+                                let send_sub = sa_load_sub.clone();
+                                spawn(async move {
+                                    let picked = tokio::task::spawn_blocking(|| {
+                                        rfd::FileDialog::new()
+                                            .add_filter("Subtitles", &["srt", "ass", "ssa", "vtt", "sub"])
+                                            .pick_file()
+                                    })
+                                    .await
+                                    .ok()
+                                    .flatten();
+                                    if let Some(path) = picked {
+                                        send_sub(PlayerAction::LoadExternalSub(path));
+                                    }
+                                });
+                            },
+                            "{txt.add_sub_btn}"
                         }
                         select {
                             class: "player-select",

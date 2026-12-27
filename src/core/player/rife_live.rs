@@ -166,6 +166,77 @@ impl RifeLiveWatchdog {
     }
 }
 
+const AUTO_TEST_STAGE_DURATION: Duration = Duration::from_secs(9);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RifeRecommendation {
+    FullRes1080p,
+    Cap720p,
+    OversampleOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoTestAction {
+    Continue,
+    SwitchTo720p,
+    Finished(RifeRecommendation),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AutoTestStage {
+    Native1080p,
+    Cap720p,
+}
+
+/// Auto-prueba guiada de «RIFE en vivo»: prueba primero resolución nativa (1080p) y, si la GPU no
+/// sostiene el ritmo según `RifeLiveWatchdog` (sin `estimated-vf-fps`), baja a 720p antes de
+/// recomendar `GPU Oversample`.
+#[derive(Debug, Clone)]
+pub struct RifeAutoTest {
+    stage: AutoTestStage,
+    stage_started_at: Instant,
+}
+
+impl RifeAutoTest {
+    #[must_use]
+    pub fn start(now: Instant) -> Self {
+        Self {
+            stage: AutoTestStage::Native1080p,
+            stage_started_at: now,
+        }
+    }
+
+    pub fn step(&mut self, now: Instant, verdict: WatchdogVerdict) -> AutoTestAction {
+        match (self.stage, verdict) {
+            (
+                AutoTestStage::Native1080p,
+                WatchdogVerdict::TooSlow | WatchdogVerdict::FilterFailed,
+            ) => {
+                self.stage = AutoTestStage::Cap720p;
+                self.stage_started_at = now;
+                AutoTestAction::SwitchTo720p
+            }
+            (AutoTestStage::Native1080p, WatchdogVerdict::Healthy) => {
+                if now.duration_since(self.stage_started_at) >= AUTO_TEST_STAGE_DURATION {
+                    AutoTestAction::Finished(RifeRecommendation::FullRes1080p)
+                } else {
+                    AutoTestAction::Continue
+                }
+            }
+            (AutoTestStage::Cap720p, WatchdogVerdict::TooSlow | WatchdogVerdict::FilterFailed) => {
+                AutoTestAction::Finished(RifeRecommendation::OversampleOnly)
+            }
+            (AutoTestStage::Cap720p, WatchdogVerdict::Healthy) => {
+                if now.duration_since(self.stage_started_at) >= AUTO_TEST_STAGE_DURATION {
+                    AutoTestAction::Finished(RifeRecommendation::Cap720p)
+                } else {
+                    AutoTestAction::Continue
+                }
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct RifeLiveUserData<'a> {
     model_path: &'a str,
@@ -674,5 +745,47 @@ mod tests {
         let found = detect_rife_live_in(&base).expect("entorno detectado");
         assert_eq!(found.vpy_path, base.join("rife_live.vpy"));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn autotest_rife_recomienda_1080p_720p_u_oversample() {
+        let t0 = Instant::now();
+
+        // Caso 1: sostiene 1080p durante toda la ventana.
+        let mut t1080 = RifeAutoTest::start(t0);
+        assert_eq!(
+            t1080.step(t0 + Duration::from_secs(5), WatchdogVerdict::Healthy),
+            AutoTestAction::Continue
+        );
+        assert_eq!(
+            t1080.step(t0 + Duration::from_secs(9), WatchdogVerdict::Healthy),
+            AutoTestAction::Finished(RifeRecommendation::FullRes1080p)
+        );
+
+        // Caso 2: 1080p lento -> baja a 720p -> sostiene 720p.
+        let mut t720 = RifeAutoTest::start(t0);
+        assert_eq!(
+            t720.step(t0 + Duration::from_secs(6), WatchdogVerdict::TooSlow),
+            AutoTestAction::SwitchTo720p
+        );
+        assert_eq!(
+            t720.step(t0 + Duration::from_secs(12), WatchdogVerdict::Healthy),
+            AutoTestAction::Continue
+        );
+        assert_eq!(
+            t720.step(t0 + Duration::from_secs(15), WatchdogVerdict::Healthy),
+            AutoTestAction::Finished(RifeRecommendation::Cap720p)
+        );
+
+        // Caso 3: lento en 1080p y lento en 720p -> recomienda GPU Oversample.
+        let mut tover = RifeAutoTest::start(t0);
+        assert_eq!(
+            tover.step(t0 + Duration::from_secs(6), WatchdogVerdict::TooSlow),
+            AutoTestAction::SwitchTo720p
+        );
+        assert_eq!(
+            tover.step(t0 + Duration::from_secs(12), WatchdogVerdict::TooSlow),
+            AutoTestAction::Finished(RifeRecommendation::OversampleOnly)
+        );
     }
 }

@@ -80,6 +80,58 @@ pub fn SettingsView() -> Element {
         Err(e) => backup_status.set(Some((Msg::from(e), Tone::Danger))),
     };
 
+    let on_export_suite_prefs = move |_| {
+        let cur_lang = lang.read().html_code();
+        let cur_theme = theme.read().key();
+        match prefs_backup::export_suite_prefs(cur_lang, cur_theme) {
+            Ok(path) => {
+                let display_path = path.display().to_string();
+                backup_status.set(Some((
+                    Msg::new(move |is_en| (strings(is_en).settings.prefs_exported)(&display_path)),
+                    Tone::Success,
+                )));
+            }
+            Err(e) => backup_status.set(Some((Msg::from(e), Tone::Danger))),
+        }
+    };
+
+    let on_import_suite_prefs = move |_| match prefs_backup::import_suite_prefs() {
+        Ok(Some(imported)) => {
+            if let (Some(next_lang), Some(next_theme)) = (
+                Lang::from_code(&imported.lang),
+                Theme::from_key(&imported.theme),
+            ) {
+                next_lang.set_active();
+                lang.set(next_lang);
+                next_lang.save_persisted();
+                theme.set(next_theme);
+                next_theme.save_persisted();
+                backup_status.set(Some((
+                    Msg::new(|is_en| strings(is_en).settings.prefs_imported.to_string()),
+                    Tone::Success,
+                )));
+            } else {
+                backup_status.set(Some((
+                    Msg::from(CoreError::Validation(format!(
+                        "Idioma o tema no soportado ({}, {})",
+                        imported.lang, imported.theme
+                    ))),
+                    Tone::Danger,
+                )));
+            }
+        }
+        Ok(None) => {
+            let expected = prefs_backup::suite_prefs_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| prefs_backup::SUITE_PREFS_FILE.to_string());
+            backup_status.set(Some((
+                Msg::new(move |is_en| (strings(is_en).settings.prefs_not_found)(&expected)),
+                Tone::Warning,
+            )));
+        }
+        Err(e) => backup_status.set(Some((Msg::from(e), Tone::Danger))),
+    };
+
     rsx! {
         div { class: "content-body",
             if is_store {
@@ -225,6 +277,25 @@ pub fn SettingsView() -> Element {
                 }
                 if let Some((msg, tone)) = backup_status.read().clone() {
                     StatusBanner { tone, text: msg.text(en) }
+                }
+            }
+
+            section { class: "set-section",
+                div { class: "set-head",
+                    h2 { class: "section-title", "{txt.suite_prefs_title}" }
+                    p { class: "text-muted", "{txt.suite_prefs_hint}" }
+                }
+                div { class: "row-start",
+                    button {
+                        class: "btn btn-sm btn-primary",
+                        onclick: on_export_suite_prefs,
+                        "{txt.suite_prefs_save_btn}"
+                    }
+                    button {
+                        class: "btn btn-sm",
+                        onclick: on_import_suite_prefs,
+                        "{txt.suite_prefs_load_btn}"
+                    }
                 }
             }
 

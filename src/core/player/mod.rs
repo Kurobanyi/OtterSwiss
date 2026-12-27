@@ -6,5 +6,6 @@ pub mod ipc;
 pub mod mpv_ffi;
 pub mod rife;
 pub mod rife_live;
+pub mod session;
 pub mod shaders;
 pub mod shell;

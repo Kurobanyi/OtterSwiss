@@ -33,6 +33,10 @@ pub struct SettingsStrings {
     pub prefs_exported: fn(&str) -> String,
     pub prefs_imported: &'static str,
     pub prefs_not_found: fn(&str) -> String,
+    pub suite_prefs_title: &'static str,
+    pub suite_prefs_hint: &'static str,
+    pub suite_prefs_save_btn: &'static str,
+    pub suite_prefs_load_btn: &'static str,
 }
 
 pub static ES: SettingsStrings = SettingsStrings {
@@ -68,6 +72,10 @@ pub static ES: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Configuración exportada en: {path}"),
     prefs_imported: "Configuración importada y aplicada.",
     prefs_not_found: |path| format!("No se encontró el archivo de configuración: {path}"),
+    suite_prefs_title: "Perfil compartido de la suite Otter (opcional)",
+    suite_prefs_hint: "Guarda o aplica idioma y tema en %LOCALAPPDATA%\\OtterSuite\\prefs.json (100 % local, sin nube).",
+    suite_prefs_save_btn: "Guardar en perfil de la suite",
+    suite_prefs_load_btn: "Cargar perfil de la suite",
 };
 
 pub static EN: SettingsStrings = SettingsStrings {
@@ -103,6 +111,10 @@ pub static EN: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Settings exported to: {path}"),
     prefs_imported: "Settings imported and applied.",
     prefs_not_found: |path| format!("Settings file not found: {path}"),
+    suite_prefs_title: "Shared Otter Suite profile (optional)",
+    suite_prefs_hint: "Save or apply language and theme in %LOCALAPPDATA%\\OtterSuite\\prefs.json (100% local, no cloud).",
+    suite_prefs_save_btn: "Save to suite profile",
+    suite_prefs_load_btn: "Load suite profile",
 };
 
 pub static PT: SettingsStrings = SettingsStrings {
@@ -138,6 +150,10 @@ pub static PT: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Configurações exportadas em: {path}"),
     prefs_imported: "Configurações importadas e aplicadas.",
     prefs_not_found: |path| format!("Arquivo de configurações não encontrado: {path}"),
+    suite_prefs_title: "Perfil compartilhado da suíte Otter (opcional)",
+    suite_prefs_hint: "Salve ou aplique idioma e tema em %LOCALAPPDATA%\\OtterSuite\\prefs.json (100% local, sem nuvem).",
+    suite_prefs_save_btn: "Salvar no perfil da suíte",
+    suite_prefs_load_btn: "Carregar perfil da suíte",
 };
 
 pub static FR: SettingsStrings = SettingsStrings {
@@ -173,6 +189,10 @@ pub static FR: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Paramètres exportés vers : {path}"),
     prefs_imported: "Paramètres importés et appliqués.",
     prefs_not_found: |path| format!("Fichier de paramètres introuvable : {path}"),
+    suite_prefs_title: "Profil partagé de la suite Otter (optionnel)",
+    suite_prefs_hint: "Enregistrez ou appliquez la langue et le thème dans %LOCALAPPDATA%\\OtterSuite\\prefs.json (100 % local).",
+    suite_prefs_save_btn: "Enregistrer dans le profil de la suite",
+    suite_prefs_load_btn: "Charger le profil de la suite",
 };
 
 pub static DE: SettingsStrings = SettingsStrings {
@@ -208,6 +228,10 @@ pub static DE: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Einstellungen exportiert nach: {path}"),
     prefs_imported: "Einstellungen importiert und angewendet.",
     prefs_not_found: |path| format!("Einstellungsdatei nicht gefunden: {path}"),
+    suite_prefs_title: "Gemeinsames Otter-Suite-Profil (optional)",
+    suite_prefs_hint: "Speichern oder laden Sie Sprache und Design in %LOCALAPPDATA%\\OtterSuite\\prefs.json (100 % lokal).",
+    suite_prefs_save_btn: "Im Suite-Profil speichern",
+    suite_prefs_load_btn: "Suite-Profil laden",
 };
 
 pub static IT: SettingsStrings = SettingsStrings {
@@ -243,6 +267,10 @@ pub static IT: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Impostazioni esportate in: {path}"),
     prefs_imported: "Impostazioni importate e applicate.",
     prefs_not_found: |path| format!("File di impostazioni non trovato: {path}"),
+    suite_prefs_title: "Profilo condiviso della suite Otter (opzionale)",
+    suite_prefs_hint: "Salva o applica lingua e tema in %LOCALAPPDATA%\\OtterSuite\\prefs.json (100% locale, senza cloud).",
+    suite_prefs_save_btn: "Salva nel profilo suite",
+    suite_prefs_load_btn: "Carica profilo suite",
 };
 
 pub static JA: SettingsStrings = SettingsStrings {
@@ -278,6 +306,10 @@ pub static JA: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("設定をエクスポートしました: {path}"),
     prefs_imported: "設定をインポートして適用しました。",
     prefs_not_found: |path| format!("設定ファイルが見つかりません: {path}"),
+    suite_prefs_title: "Otter スイート共有プロファイル（任意）",
+    suite_prefs_hint: "言語とテーマを %LOCALAPPDATA%\\OtterSuite\\prefs.json に保存・適用します（完全ローカル）。",
+    suite_prefs_save_btn: "スイートプロファイルに保存",
+    suite_prefs_load_btn: "スイートプロファイルを読み込む",
 };
 
 pub static ZH: SettingsStrings = SettingsStrings {
@@ -313,6 +345,10 @@ pub static ZH: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("配置已导出至：{path}"),
     prefs_imported: "配置已导入并应用。",
     prefs_not_found: |path| format!("未找到配置文件：{path}"),
+    suite_prefs_title: "Otter 套件共享配置（可选）",
+    suite_prefs_hint: "在 %LOCALAPPDATA%\\OtterSuite\\prefs.json 中保存或应用语言与主题（100% 本地，无云端）。",
+    suite_prefs_save_btn: "保存到套件配置",
+    suite_prefs_load_btn: "加载套件配置",
 };
 
 pub static LT: SettingsStrings = SettingsStrings {
@@ -348,6 +384,10 @@ pub static LT: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("Nustatymai eksportuoti į: {path}"),
     prefs_imported: "Nustatymai importuoti ir pritaikyti.",
     prefs_not_found: |path| format!("Nustatymų failas nerastas: {path}"),
+    suite_prefs_title: "Bendras „Otter“ rinkinio profilis (nebūtina)",
+    suite_prefs_hint: "Išsaugokite arba pritaikykite kalbą ir temą faile %LOCALAPPDATA%\\OtterSuite\\prefs.json (100 % vietoje).",
+    suite_prefs_save_btn: "Išsaugoti rinkinio profilyje",
+    suite_prefs_load_btn: "Įkelti rinkinio profilį",
 };
 
 pub static HI: SettingsStrings = SettingsStrings {
@@ -383,6 +423,10 @@ pub static HI: SettingsStrings = SettingsStrings {
     prefs_exported: |path| format!("सेटिंग्स यहाँ एक्सपोर्ट की गईं: {path}"),
     prefs_imported: "सेटिंग्स इम्पोर्ट और लागू की गईं।",
     prefs_not_found: |path| format!("सेटिंग्स फ़ाइल नहीं मिली: {path}"),
+    suite_prefs_title: "साझा Otter सूट प्रोफ़ाइल (वैकल्पिक)",
+    suite_prefs_hint: "%LOCALAPPDATA%\\OtterSuite\\prefs.json में भाषा और थीम सहेजें या लागू करें (100% स्थानीय)।",
+    suite_prefs_save_btn: "सूट प्रोफ़ाइल में सहेजें",
+    suite_prefs_load_btn: "सूट प्रोफ़ाइल लोड करें",
 };
 
 #[cfg(test)]
@@ -424,6 +468,10 @@ mod tests {
                 s.prefs_export_btn,
                 s.prefs_import_btn,
                 s.prefs_imported,
+                s.suite_prefs_title,
+                s.suite_prefs_hint,
+                s.suite_prefs_save_btn,
+                s.suite_prefs_load_btn,
             ] {
                 assert!(!f.trim().is_empty());
             }

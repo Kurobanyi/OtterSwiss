@@ -1,5 +1,18 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **Pistas de audio/subtítulos, subtítulos externos y reanudación en `OtterSwiss Player` (`src/core/player/session.rs`, `src/ui/views/player_shell.rs`, `src/ui/i18n/multimedia.rs`):**
+  - Añadido selector de pistas de audio (`aid`) y subtítulos (`sid`, incluyendo `Off`) a partir de `track-list` de `mpv`, más botón `+ Sub` para cargar `.srt`/`.ass`/`.ssa`/`.vtt`/`.sub` con `sub-add`.
+  - Añadido historial local de reanudación (`%LOCALAPPDATA%\OtterSwiss\player_history.json`, máx. 100 entradas, ignora `<10 s` o `>=95 %`) con botón rápido **Reanudar MM:SS** al reabrir un vídeo.
+- **Auto-prueba de «RIFE en vivo» dentro del reproductor (`src/core/player/rife_live.rs`, `src/ui/views/player_shell.rs`, `src/ui/i18n/multimedia.rs`):**
+  - Añadida la máquina de estados `RifeAutoTest` y el botón **Test RIFE** en el dock: evalúa primero `1080p` y, si `RifeLiveWatchdog` detecta lentitud real (sin `estimated-vf-fps`), cambia automáticamente a `720p` antes de recomendar `1080p`, `720p` o `GPU Oversample`.
+- **Perfil compartido opcional de la suite Otter (`src/core/prefs_backup/mod.rs`, `src/ui/views/settings.rs`, `src/ui/i18n/settings.rs`):**
+  - Añadidas funciones `export_suite_prefs` / `import_suite_prefs` (`%LOCALAPPDATA%\OtterSuite\prefs.json`, 100 % local, validado con `safe_fs`) y botones en **Configuración** en los 10 idiomas.
+- **Documentación y WinGet (`README.{pt,fr,de,it,ja,zh}.md`, `scripts/submit-winget.ps1`):**
+  - Actualizados los 6 README traducidos con «RIFE en vivo» (`vs\`) y añadido script de validación/envío WinGet `scripts/submit-winget.ps1`.
+
 ## [7.8.1] — 2026-12-26
 
 ### Correcciones
