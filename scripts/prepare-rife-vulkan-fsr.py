@@ -161,7 +161,6 @@ static const VSFrame* VS_CC rifeGetFrame""")
         source = source.replace("#version 450\n", "#version 450\n" +
             ("#define NCNN_fp16_storage 1\n#define sfp float16_t\n" if fp16 else
              "#define NCNN_fp16_storage 0\n#define sfp float\n"),1)
-        source = source.replace("void main() {", "layout(local_size_x=8,local_size_y=8,local_size_z=1) in;\nvoid main() {",1)
         (path/(name+".comp")).write_text(source,encoding="utf-8",newline="\n")
     for name, data in {"rife.h":header, "rife.cpp":cpp, "plugin.cpp":plugin,
                        "otter_fsr.inc":(FSR/"vulkan.inc").read_text(encoding="utf-8"),

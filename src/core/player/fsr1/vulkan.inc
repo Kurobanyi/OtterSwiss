@@ -6,12 +6,23 @@ int RIFE::init_fsr()
     if (!fsr_width) return 0;
     std::vector<uint32_t> spirv;
     std::vector<ncnn::vk_specialization_type> specializations;
-    if (ncnn::compile_spirv_module(otter_easu, flownet.opt, spirv) != 0) return -1;
+    // The NCNN reflector relies on named SPIR-V members (ERR-34).
+    // Never submit a pipeline layout that disagrees with the shader.
+    const auto compile_checked = [&](const char* shader) {
+        spirv.clear();
+        if (ncnn::compile_spirv_module(shader, flownet.opt, spirv) != 0 || spirv.size() < 5)
+            return false;
+        ncnn::ShaderInfo info{};
+        return ncnn::resolve_shader_info(spirv.data(),spirv.size()*sizeof(uint32_t),info) == 0
+            && info.push_constant_count == 7 && info.binding_count == 2
+            && info.binding_types[0] == 1 && info.binding_types[1] == 1
+            && info.specialization_count == 0;
+    };
+    if (!compile_checked(otter_easu)) return -1;
     fsr_easu = new ncnn::Pipeline(vkdev);
     fsr_easu->set_optimal_local_size_xyz(8,8,1);
     if (fsr_easu->create(spirv.data(),spirv.size()*sizeof(uint32_t),specializations) != 0) return -1;
-    spirv.clear();
-    if (ncnn::compile_spirv_module(otter_rcas, flownet.opt, spirv) != 0) return -1;
+    if (!compile_checked(otter_rcas)) return -1;
     fsr_rcas = new ncnn::Pipeline(vkdev);
     fsr_rcas->set_optimal_local_size_xyz(8,8,1);
     return fsr_rcas->create(spirv.data(),spirv.size()*sizeof(uint32_t),specializations);

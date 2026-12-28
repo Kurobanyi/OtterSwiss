@@ -2,6 +2,7 @@
 
 ## Experimental Dev — integración Vulkan (sobre Dev 1/2/3)
 
+- Primera prueba real RX 7600: el plugin sin FSR funciona, pero FSR provoca una violación de acceso durante la inicialización. Se corrige el contrato de reflexión SPIR-V de NCNN y se verifica antes de crear el pipeline (ERR-34); pendiente de revalidar.
 - Nueva ruta nativa RIFE v4 + FSR 1.0 en NCNN/Vulkan: EASU consume el búfer de la red y RCAS entrega el cuadro final antes de la única descarga. Elimina el puente D3D11 de la ruta automática; conserva bicúbico ante ausencia/fallo/sobrecarga.
 - Compilación reproducible del complemento a partir del commit upstream fijado, en la misma rama `experimental-dev`. El flujo de CI genera el DLL separado y su SHA-256. Validación GPU y rendimiento de la ruta nativa pendientes.
 

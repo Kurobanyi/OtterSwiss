@@ -45,6 +45,7 @@ parte del instalador estable.
 - Parche aplicado a las tres fuentes originales, verificadas por SHA de Git.
 - Pruebas del filtro antiguo bicúbico: 10/10, incluida preservación de tres
   planos de los originales. Pruebas Rust de RIFE: 9/9.
+- CI compiló correctamente el primer DLL; en la RX 7600 el plugin sin FSR genera cuadros, pero activar FSR produce 0xc0000005 (ERR-34). Se corrige el contrato de reflexión NCNN y se deja abierto hasta revalidar en GPU.
 - La compilación local nativa no pudo descargar el árbol de dependencias
   por un fallo de resolución DNS de GitHub. Pendientes la compilación nativa
   y los benchmarks FSR Vulkan con el video real; no se atribuyen resultados

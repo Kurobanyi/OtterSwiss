@@ -8,7 +8,8 @@
 #define A_GLSL 1
 // @FFX_A@
 
-layout(push_constant) uniform Params {
+// NCNN resolve_shader_info identifies the push constant block by this exact name (ERR-34).
+layout(push_constant) uniform parameter {
     int sw; int sh; int sc;
     int dw; int dh; int dc;
     int row_pitch;
@@ -50,6 +51,7 @@ AF4 FsrRcasLoadF(ASU2 q) {
 void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b) {}
 #endif
 
+layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
 void main() {
     uvec2 q = gl_GlobalInvocationID.xy;
     if (any(greaterThanEqual(q,uvec2(p.dw,p.dh)))) return;
