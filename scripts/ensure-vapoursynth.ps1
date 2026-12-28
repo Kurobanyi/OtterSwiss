@@ -66,6 +66,7 @@ $destVpy = Join-Path $vsDir "rife_live.vpy"
 
 New-Item -ItemType Directory -Force -Path $vsDir, $sitePackages, $pluginsDir, $modelDir | Out-Null
 Copy-Item -Path $srcVpy -Destination $destVpy -Force
+& (Join-Path $PSScriptRoot "build-fsr1.ps1") -TargetDir $TargetDir
 
 if ((Test-Path $vsscriptDll) -and (Test-Path $pythonDll) -and (Test-Path $miscDll) -and (Test-Path $rifeDll) -and (Test-Path $modelParam) -and (Test-Path $modelBin)) {
     Write-Host "Entorno VapourSynth + RIFE en vivo ya existe en $vsDir"

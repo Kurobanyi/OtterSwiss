@@ -1,5 +1,11 @@
 # Changelog — OtterSwiss
 
+## Experimental Dev 3 — FSR 1.0
+
+- Integra EASU y RCAS oficiales de AMD en dos shaders D3D11, únicamente para los fotogramas RIFE generados con resolución reducida. Los originales conservan la ruta YUV420P10 sin FSR.
+- Compila el puente x64 desde código fuente con el SDK de Windows y herramientas C++ de Visual Studio mediante `scripts/ensure-vapoursynth.ps1`. En caso de sobrecarga o fallo, vuelve a bicúbico antes de reducir la resolución de inferencia.
+- Pruebas comparativas en RX 7600: el FSR todavía no cumple 1080p60 en tiempo real a 810p ni 900p. Resultados y metodología en [Experimental Dev 3](docs/experimental-dev-3.md).
+
 ## Experimental Dev 2 - 1080p60
 
 - RIFE en vivo usa el modelo 4.17 Lite con tres hilos Vulkan y ocho cuadros concurrentes. Reconstruir el entorno con `scripts/ensure-vapoursynth.ps1` para incluir los pesos nuevos.

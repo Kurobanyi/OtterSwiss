@@ -70,7 +70,8 @@ The installer (`OtterSwiss-Setup-*.exe`, `OtterSwiss-Store-Setup-*.exe`) and the
 
 ## 7. Built-in GLSL Shaders (CAS / FSR-Style / Anime4K-Style)
 - **AMD FidelityFX CAS (Contrast Adaptive Sharpening):** The adaptive sharpening formula used in `src/core/player/shaders.rs` is inspired by [AMD FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS), distributed under the **MIT License** (Copyright (c) 2019 Advanced Micro Devices, Inc.).
-- The built-in presets labelled **"estilo FSR"** / **"FSR-style"** and **"estilo Anime4K"** / **"Anime4K-style"** are original lightweight GLSL shaders inspired by those techniques; OtterSwiss does not redistribute official third-party AMD FSR or Anime4K shader files. Users may optionally place official `.glsl` files in `<exe_dir>\shaders\` to override them.
+- The built-in presets labelled **"estilo FSR"** / **"FSR-style"** and **"estilo Anime4K"** / **"Anime4K-style"** remain original lightweight GLSL shaders inspired by those techniques. Users may optionally place official `.glsl` files in `<exe_dir>\shaders\` to override them.
+- **AMD FidelityFX Super Resolution 1.0**: official EASU and RCAS shader routines from [GPUOpen-Effects/FidelityFX-FSR](https://github.com/GPUOpen-Effects/FidelityFX-FSR/tree/a21ffb8f6c13233ba336352bdff293894c706575), pinned commit `a21ffb8f6c13233ba336352bdff293894c706575`. The MIT-licensed headers are vendored under `src/core/player/fsr1/` (Copyright 2021 Advanced Micro Devices, Inc.); license in `licenses/FSR1-MIT.txt`. Compiled into the separate `vs/otter-fsr1.dll` bridge for reduced-resolution RIFE-generated frames only.
 
 ---
 

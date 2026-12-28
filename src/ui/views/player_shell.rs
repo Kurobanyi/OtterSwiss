@@ -295,6 +295,7 @@ struct EngineRuntime {
     rife_done_rx: Receiver<Result<PathBuf, String>>,
     vsscript_lib: Option<LoadedVsRuntime>,
     inference_height: Option<u16>,
+    rife_fsr: bool,
     rife_live_watchdog: Option<RifeLiveWatchdog>,
     rife_auto_test: Option<RifeAutoTest>,
     eq_child: Option<Child>,
@@ -433,6 +434,7 @@ impl EngineRuntime {
             rife_done_rx,
             vsscript_lib: None,
             inference_height: None,
+            rife_fsr: false,
             rife_live_watchdog: None,
             rife_auto_test: None,
             eq_child: None,
@@ -886,6 +888,7 @@ impl EngineRuntime {
     }
 
     fn deactivate_rife_live(&mut self) {
+        self.rife_fsr = false;
         let was_active =
             self.rife_live_watchdog.take().is_some() || self.state.smooth == SmoothMode::RifeLive;
         if was_active {
@@ -927,10 +930,10 @@ impl EngineRuntime {
             None,
             self.state.rife_live_720p,
         );
-        self.activate_rife_profile(height);
+        self.activate_rife_profile(height, height.is_some());
     }
 
-    fn activate_rife_profile(&mut self, height: Option<u16>) {
+    fn activate_rife_profile(&mut self, height: Option<u16>, fsr: bool) {
         let txt = strings(self.is_en).multimedia;
         if self.current_video_is_hdr() {
             self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
@@ -940,6 +943,7 @@ impl EngineRuntime {
             self.fallback_rife_live_to_oversample(txt.rife_live_missing);
             return;
         };
+        let fsr = fsr && live.vs_dir.join("otter-fsr1.dll").is_file();
         if self.vsscript_lib.is_none() {
             match load_verified_vsscript(&live) {
                 Ok(lib) => self.vsscript_lib = Some(lib),
@@ -955,6 +959,7 @@ impl EngineRuntime {
             self.state.rife_live_720p,
             height,
             colormatrix.as_deref(),
+            fsr,
         ) {
             Ok(s) => s,
             Err(e) => {
@@ -973,11 +978,16 @@ impl EngineRuntime {
             .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
 
         if let Err(e) = self.mpv.command(&["vf", "add", &spec]) {
+            if fsr {
+                self.activate_rife_profile(height, false);
+                return;
+            }
             self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
             return;
         }
 
         self.inference_height = height;
+        self.rife_fsr = fsr;
         self.rife_live_watchdog = Some(RifeLiveWatchdog::new(Instant::now()));
         self.state.smooth = SmoothMode::RifeLive;
         self.show_rife_profile();
@@ -991,7 +1001,8 @@ impl EngineRuntime {
                 .get_property_string("video-params/h")
                 .map(|v| format!(" → {v}p"))
                 .unwrap_or_default();
-            format!("{} · {h}p{output}", txt.rife_live_active)
+            let scaler = if self.rife_fsr { " · FSR 1.0" } else { "" };
+            format!("{} · {h}p{output}{scaler}", txt.rife_live_active)
         } else if self.state.rife_live_720p {
             format!("{} (720p)", txt.rife_live_active)
         } else {
@@ -1099,6 +1110,19 @@ impl EngineRuntime {
                 )
             });
 
+        // Priorizar el ritmo y la resolución neuronal frente al reescalado FSR.
+        if self.rife_fsr && verdict != WatchdogVerdict::Healthy {
+            self.activate_rife_profile(self.inference_height, false);
+            if self.rife_auto_test.is_some() {
+                if self.state.smooth == SmoothMode::RifeLive {
+                    self.rife_auto_test = Some(RifeAutoTest::start(Instant::now()));
+                } else {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
+                }
+            }
+            return;
+        }
         // Cada perfil tiene su propio calentamiento y ventana de prueba.
         if verdict == WatchdogVerdict::TooSlow {
             let source = self
@@ -1109,7 +1133,7 @@ impl EngineRuntime {
             if let Some(h) =
                 next_inference_height(source, self.inference_height, self.state.rife_live_720p)
             {
-                self.activate_rife_profile(Some(h));
+                self.activate_rife_profile(Some(h), false);
                 if self.rife_auto_test.is_some() {
                     if self.state.smooth == SmoothMode::RifeLive {
                         self.rife_auto_test = Some(RifeAutoTest::start(Instant::now()));

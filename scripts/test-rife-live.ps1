@@ -12,7 +12,8 @@ param(
     [string]$TargetDir = "target\debug",
     [ValidateRange(8, 3600)][int]$Seconds = 30,
     [ValidateRange(0, 86400)][int]$StartAt = 0,
-    [ValidateSet(720,768,810,900,1080)][int]$Height = 810
+    [ValidateSet(720,768,810,900,1080)][int]$Height = 810,
+    [ValidateSet("off","required")][string]$Fsr = "required"
 )
 
 $ErrorActionPreference = "Stop"
@@ -316,11 +317,12 @@ $ud = @{
     rife_dll   = $rifeDll
     cap_720p   = $false
     inference_height = $Height
+    fsr = $Fsr
     matrix     = "bt.709"
     gpu_thread = 3
 } | ConvertTo-Json -Compress
 
-Write-Host "RIFE Lite, inferencia ${Height}p, inicio ${StartAt}s"
+Write-Host "RIFE Lite, inferencia ${Height}p, FSR=$Fsr, inicio ${StartAt}s"
 $res = [RifeLiveBench]::RunCase($mpvDll, $vsDir, $vsscriptDll, $vpyPath, $ud, (Resolve-Path -LiteralPath $VideoPath).Path, $Seconds)
 Write-Host $res
 if (-not $res.StartsWith("estado=OK")) { exit 1 }

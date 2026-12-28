@@ -3,6 +3,8 @@
 
 import json
 import os
+import ctypes
+import threading
 from fractions import Fraction
 import vapoursynth as vs
 
@@ -88,10 +90,71 @@ clip = core.rife.RIFE(
 )
 
 # Regreso a YUV420P10 preservando la matriz de color original.
-clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
+def fsr_upscale(synth, width, height):
+    # El puente recibe RGB48 planar, ejecuta los dos shaders oficiales de AMD
+    # en D3D11 y solo se evalúa en los huecos seleccionados por FrameEval.
+    mode = opts.get("fsr", "auto")
+    if mode == "off":
+        return None
+    synth = core.resize.Point(synth, format=vs.RGB48)
+    portable_dir = os.path.realpath(os.path.dirname(os.path.dirname(model_path)))
+    dll_path = os.path.realpath(os.path.join(portable_dir, "otter-fsr1.dll"))
+    try:
+        if os.path.normcase(os.path.dirname(dll_path)) != os.path.normcase(portable_dir):
+            raise RuntimeError("FSR 1.0: DLL fuera del entorno portable")
+        dll = ctypes.CDLL(dll_path, winmode=0x1100)
+        ptr = ctypes.c_void_p
+        uint = ctypes.c_uint32
+        dll.fsr_create.argtypes = [uint, uint, uint, uint, ctypes.c_float]
+        dll.fsr_create.restype = ptr
+        dll.fsr_run.argtypes = [ptr, ctypes.POINTER(ptr), ctypes.POINTER(uint),
+                                ctypes.POINTER(ptr), ctypes.POINTER(uint)]
+        dll.fsr_run.restype = ctypes.c_int
+        dll.fsr_destroy.argtypes = [ptr]
+        dll.fsr_destroy.restype = None
+
+        class Scaler:
+            def __init__(self):
+                self.handle = dll.fsr_create(synth.width, synth.height, width, height, 1.0)
+                if not self.handle:
+                    raise RuntimeError("FSR 1.0: D3D11 no disponible")
+                self.lock = threading.Lock()
+
+            def __del__(self):
+                if getattr(self, "handle", None):
+                    dll.fsr_destroy(self.handle)
+
+            def frame(self, n, f):
+                template, src = f
+                dst = template.copy()
+                src_ptr = (ptr * 3)(*(src.get_read_ptr(i) for i in range(3)))
+                dst_ptr = (ptr * 3)(*(dst.get_write_ptr(i) for i in range(3)))
+                src_stride = (uint * 3)(*(src.get_stride(i) for i in range(3)))
+                dst_stride = (uint * 3)(*(dst.get_stride(i) for i in range(3)))
+                with self.lock:
+                    if not dll.fsr_run(self.handle, src_ptr, src_stride, dst_ptr, dst_stride):
+                        raise RuntimeError("FSR 1.0: error de procesamiento D3D11")
+                dst.props.update(src.props)
+                return dst
+
+        scaler = Scaler()
+        blank = core.std.BlankClip(synth, width=width, height=height, keep=True)
+        return core.std.ModifyFrame(blank, clips=[blank, synth], selector=scaler.frame)
+    except (OSError, RuntimeError):
+        if mode == "required":
+            raise
+        return None
 
 if clip.height != original.height:
-    clip = core.resize.Bicubic(clip, width=original.width, height=original.height)
+    # FSR 1 trabaja en SDR RGB; si no está disponible, mantener Dev 2.
+    scaled = fsr_upscale(clip, original.width, original.height)
+    if scaled is not None:
+        clip = core.resize.Bicubic(scaled, format=vs.YUV420P10, matrix=matrix)
+    else:
+        clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
+        clip = core.resize.Bicubic(clip, width=original.width, height=original.height)
+else:
+    clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
 
 rgb = original.format is not None and original.format.color_family == vs.RGB
 base = core.resize.Bicubic(original, format=vs.YUV420P10, **({"matrix": matrix} if rgb else {}))

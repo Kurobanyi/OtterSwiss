@@ -244,6 +244,7 @@ struct RifeLiveUserData<'a> {
     rife_dll: &'a str,
     cap_720p: bool,
     inference_height: Option<u16>,
+    fsr: &'a str,
     matrix: &'a str,
     gpu_thread: u8,
 }
@@ -311,6 +312,7 @@ pub fn build_vf_add_spec(
     cap_720p: bool,
     inference_height: Option<u16>,
     colormatrix: Option<&str>,
+    fsr: bool,
 ) -> Result<String, String> {
     let model_str = live.model_dir.to_string_lossy();
     let misc_str = live.misc_dll.to_string_lossy();
@@ -323,6 +325,7 @@ pub fn build_vf_add_spec(
         rife_dll: rife_str.as_ref(),
         cap_720p,
         inference_height,
+        fsr: if fsr { "required" } else { "off" },
         matrix: colormatrix.unwrap_or(""),
         gpu_thread: 3,
     };
@@ -452,14 +455,17 @@ mod tests {
             vpy_path: PathBuf::from(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"),
         };
 
-        let spec = build_vf_add_spec(&live, true, None, Some("bt.709")).expect("spec válida");
+        let spec =
+            build_vf_add_spec(&live, true, None, Some("bt.709"), false).expect("spec válida");
         assert!(spec.starts_with("@rife:vapoursynth=file=%"));
         assert!(spec.contains(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"));
         assert!(spec.contains(":buffered-frames=8:concurrent-frames=8:user-data=%"));
         assert!(spec.contains("\"cap_720p\":true"));
         assert!(spec.contains("\"matrix\":\"bt.709\""));
         assert!(spec.contains("rife-v4.17_lite_ensembleFalse"));
-        let adaptive = build_vf_add_spec(&live, false, Some(810), None).expect("spec");
+        assert!(spec.contains(r#""fsr":"off""#));
+        let adaptive = build_vf_add_spec(&live, false, Some(810), None, true).expect("spec");
+        assert!(adaptive.contains(r#""fsr":"required""#));
         assert!(adaptive.contains(r#""inference_height":810"#));
         assert!(adaptive.contains(r#""cap_720p":false"#));
     }

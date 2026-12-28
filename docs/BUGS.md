@@ -28,13 +28,13 @@ VM de Hyper-V (Windows 11 Enterprise 25H2): 7 de 7, con una app Appx real quitad
 |---|---|---|---|---|---|
 | Seguridad (`SEC-`) | 37 | 0 | 0 | 0 | 37 |
 | Sistema y rollback (`SYS-`) | 28 | 0 | 0 | 0 | 28 |
-| Errores y procesos (`ERR-`) | 32 | 0 | 0 | 0 | 32 |
+| Errores y procesos (`ERR-`) | 33 | 1 | 0 | 0 | 32 |
 | Concurrencia (`CON-`) | 4 | 0 | 0 | 0 | 4 |
 | Arquitectura (`ARQ-`) | 5 | 0 | 0 | 0 | 5 |
 | Interfaz (`UI-`) | 33 | 0 | 0 | 0 | 33 |
 | Diseño y producto (`UX-`) | 4 | 0 | 0 | 0 | 4 |
 | Pruebas (`TST-`) | 3 | 0 | 0 | 0 | 3 |
-| **Total** | **146** | **0** | **0** | **0** | **146** |
+| **Total** | **147** | **1** | **0** | **0** | **146** |
 
 La auditoría del código de v4.2.0 (25/11, al final de `docs/BUGS-detalle.md`) abrió 28; todos están resueltos: `ERR-24` se cerró probando la tienda en la VM y `ERR-25` (Intel) quitando esa fuente.
 
@@ -46,6 +46,7 @@ Las mejoras de arquitectura, código limpio, temas, i18n y herramientas (auditor
 | ID | Título | Afecta | Sev. | Estado |
 |---|---|---|---|---|
 | [`UI-11`](BUGS-detalle.md#ui-11) | Textos de core sin traducir y mezcla de idiomas | Usuario | Media | Resuelto |
+| [`ERR-33`](BUGS-detalle.md#err-33) | FSR 1.0 no sostiene 1080p60 en RX 7600 | Usuario | Media | Parcial |
 | [`UI-26`](BUGS-detalle.md#ui-26) | Controles multimedia del reproductor no reaparecen al mover el mouse en pantalla completa / maximizado | Usuario | Media | Resuelto |
 
 ## Diferidos y pendientes de decisión

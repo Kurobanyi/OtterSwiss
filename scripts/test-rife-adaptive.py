@@ -17,7 +17,7 @@ def check(rate, height=810, cap=False):
                            fpsden=rate.denominator)
     b = core.std.BlankClip(a, color=[288, 512, 512])
     source = core.std.Interleave([a, b]).std.AssumeFPS(src=a)
-    opts = dict(model_path=str(model), inference_height=height, cap_720p=cap)
+    opts = dict(model_path=str(model), inference_height=height, cap_720p=cap, fsr="required")
     exec(script, dict(video_in=source, user_data=json.dumps(opts), container_fps=float(rate)))
     out = vs.get_output().clip
     expected = 2 * rate if rate == 20 else 60
@@ -30,7 +30,8 @@ def check(rate, height=810, cap=False):
     if not cap:
         for i in (0, 1, 2, 3, 4, 5, 8, 120, 239, 400):
             slot = int(Fraction(i * expected, 1) / rate + Fraction(1, 2))
-            assert bytes(out.get_frame(slot)[0]) == bytes(source.get_frame(i)[0])
+            for plane in range(3):
+                assert bytes(out.get_frame(slot)[plane]) == bytes(source.get_frame(i)[plane])
     print(rate, "->", out.fps, size, height, "OK", flush=True)
     vs.clear_output()
 
@@ -39,4 +40,5 @@ for fps in (Fraction(24000, 1001), 24, 25, Fraction(30000, 1001), 30, 20):
     check(fps)
 check(24, 768)
 check(24, 720)
+check(24, 900)
 check(24, None, True)

@@ -41,7 +41,7 @@ jobs:
             target/release/libmpv-2.dll
             target/release/rife
             target/release/vs
-          key: external-bins-${{ runner.os }}-${{ hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1', 'scripts/ensure-vapoursynth.ps1', 'src/core/player/rife_live.vpy') }}
+          key: external-bins-${{ runner.os }}-${{ hashFiles('scripts/ensure-libmpv.ps1', 'scripts/ensure-rife.ps1', 'scripts/ensure-vapoursynth.ps1', 'scripts/build-fsr1.ps1', 'src/core/player/rife_live.vpy', 'src/core/player/fsr1/**') }}
 
       - name: Descargar libmpv-2.dll fijado (LGPL x64 + SHA-256)
         shell: pwsh
