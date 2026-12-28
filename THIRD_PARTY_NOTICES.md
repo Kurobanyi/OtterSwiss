@@ -76,3 +76,11 @@ The installer (`OtterSwiss-Setup-*.exe`, `OtterSwiss-Store-Setup-*.exe`) and the
 
 ## 8. Rust Dependencies
 All open-source Rust crates compiled into OtterSwiss are tracked in `Cargo.lock` and verified by `cargo deny check` (`deny.toml`).
+
+---
+
+## 9. OtterUnrar (`vendor\otter-unrar`) — Included
+- **Source:** First-party pure-Rust port of UnRAR 7.2.4 (`Kurobanyi/unrar-rs`), vendored with zero external crate dependencies (`vendor\otter-unrar\LICENSE`).
+- **License Notice (UnRAR `license.txt`, paragraph 2):** UnRAR source code may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR compression algorithm, which is proprietary.
+- **Compliance Note:** Used exclusively for reading, verifying, and extracting `.rar` archives; no RAR compression code is included.
+

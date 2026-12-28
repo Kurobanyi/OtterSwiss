@@ -162,7 +162,7 @@ pub fn ArchiverView() -> Element {
                         id: "arc-src",
                         r#type: "text",
                         class: "input",
-                        placeholder: if extracting { "D:\\Backups\\files.zip" } else { "D:\\Projects\\Photos" },
+                        placeholder: if extracting { "D:\\Backups\\files.zip (.rar)" } else { "D:\\Projects\\Photos" },
                         "aria-describedby": "arc-src-hint",
                         value: "{src_path.read()}",
                         disabled: busy,

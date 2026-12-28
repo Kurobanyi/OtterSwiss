@@ -48,6 +48,13 @@ const MENU_ENTRIES: &[MenuEntrySpec] = &[
         target: SiblingExe::Main,
     },
     MenuEntrySpec {
+        subkey: r"Software\Classes\SystemFileAssociations\.rar\shell\OtterSwissExtract",
+        label: "Extraer aquí con OtterSwiss",
+        cmd_template: "\"{exe}\" --extract \"%1\"",
+        applies_to: None,
+        target: SiblingExe::Main,
+    },
+    MenuEntrySpec {
         subkey: r"Software\Classes\SystemFileAssociations\.7z\shell\OtterSwissExtract",
         label: "Extraer aquí con OtterSwiss",
         cmd_template: "\"{exe}\" --extract \"%1\"",

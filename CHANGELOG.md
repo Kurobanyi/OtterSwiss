@@ -1,5 +1,15 @@
 # Changelog — OtterSwiss
 
+## [8.0.0] — 2026-12-28
+
+### Novedades y mejoras
+- **Soporte nativo para archivos `.rar` mediante `OtterUnrar` (`vendor/otter-unrar`, `src/core/archive/format_rar.rs`, `src/core/archive/mod.rs`):**
+  - Integrado el motor puro en Rust de **OtterUnrar** (`0.2.0`, 0 dependencias externas) como crate local en `vendor/otter-unrar` para lectura y extracción de archivos RAR 1.4, 1.5–4.x, 5.0/7.0 y SFX (solo extracción, conforme al párrafo 2 de la licencia de UnRAR).
+  - Añadido `format_rar.rs` reutilizando `create_staging_dir`, `sanitize_archive_rel_path`, `create_verified_new_file`, cuotas de bytes, cancelación, telemetría de progreso y propagación de `Zone.Identifier`.
+- **Reutilización de la ventana y flujo de `.zip` para `.rar` (`src/core/context_menu.rs`, `src/ui/views/archiver.rs`, `src/ui/i18n/archiver.rs`):**
+  - Añadida la entrada `SystemFileAssociations\.rar\shell\OtterSwissExtract` en el menú contextual apuntando a `--extract "%1"` para abrir exactamente la misma mini ventana (`MiniArchiveView`) que los archivos `.zip`.
+  - Actualizados los textos ES/EN y el placeholder de `ArchiverView` para indicar compatibilidad con `.rar` al descomprimir.
+
 ## [7.9.0] — 2026-12-26
 
 ### Novedades y mejoras

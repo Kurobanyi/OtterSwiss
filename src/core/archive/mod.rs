@@ -1,12 +1,14 @@
-//! Archivador: extraer y comprimir ZIP, 7z, TAR y TAR.GZ sin salirse del destino ni sobrescribir nada.
+//! Archivador: extraer ZIP, RAR, 7z, TAR y TAR.GZ y comprimir ZIP, 7z y TAR.GZ sin salirse del destino ni sobrescribir nada.
 
 mod format_7z;
+mod format_rar;
 mod format_tar;
 mod format_zip;
 mod paths;
 mod progress;
 mod staging;
 use format_7z::{compress_to_7z, extract_7z};
+use format_rar::extract_rar;
 use format_tar::{compress_to_tar_gz, extract_tar, extract_tar_gz};
 use format_zip::{compress_to_zip, extract_zip};
 
@@ -63,6 +65,8 @@ pub fn extract_archive_with_progress(
 
     if lower.ends_with(".zip") {
         extract_zip(archive_path, dest_dir, max_quota_bytes, cancel, progress)
+    } else if lower.ends_with(".rar") {
+        extract_rar(archive_path, dest_dir, max_quota_bytes, cancel, progress)
     } else if lower.ends_with(".7z") {
         extract_7z(archive_path, dest_dir, max_quota_bytes, cancel, progress)
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
@@ -71,7 +75,7 @@ pub fn extract_archive_with_progress(
         extract_tar(archive_path, dest_dir, max_quota_bytes, cancel, progress)
     } else {
         Err(CoreError::Validation(format!(
-            "Formato no soportado (ZIP, 7Z, TAR/TAR.GZ): '{}'",
+            "Formato no soportado (ZIP, RAR, 7Z, TAR/TAR.GZ): '{}'",
             archive_path.display()
         )))
     }
