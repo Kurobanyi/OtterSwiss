@@ -29,7 +29,7 @@ use crate::core::player::rife::{
 use crate::core::player::rife_live::{
     AutoTestAction, LoadedVsRuntime, RIFE_LIVE_VF_LABEL, RifeAutoTest, RifeLiveWatchdog,
     RifeRecommendation, WatchdogSample, WatchdogVerdict, build_vf_add_spec,
-    detect_rife_live_environment, is_hdr_video, load_verified_vsscript,
+    detect_rife_live_environment, is_hdr_video, load_verified_vsscript, next_inference_height,
 };
 use crate::core::player::session::{
     MediaTrack, is_supported_subtitle_path, lookup_saved_position, parse_mpv_tracks,
@@ -294,6 +294,7 @@ struct EngineRuntime {
     rife_done_tx: Sender<Result<PathBuf, String>>,
     rife_done_rx: Receiver<Result<PathBuf, String>>,
     vsscript_lib: Option<LoadedVsRuntime>,
+    inference_height: Option<u16>,
     rife_live_watchdog: Option<RifeLiveWatchdog>,
     rife_auto_test: Option<RifeAutoTest>,
     eq_child: Option<Child>,
@@ -431,6 +432,7 @@ impl EngineRuntime {
             rife_done_tx,
             rife_done_rx,
             vsscript_lib: None,
+            inference_height: None,
             rife_live_watchdog: None,
             rife_auto_test: None,
             eq_child: None,
@@ -916,6 +918,10 @@ impl EngineRuntime {
     }
 
     fn activate_rife_live(&mut self) {
+        self.activate_rife_profile(None);
+    }
+
+    fn activate_rife_profile(&mut self, height: Option<u16>) {
         let txt = strings(self.is_en).multimedia;
         if self.current_video_is_hdr() {
             self.fallback_rife_live_to_oversample(txt.rife_live_hdr_blocked);
@@ -935,8 +941,12 @@ impl EngineRuntime {
             }
         }
         let colormatrix = self.mpv.get_property_string("video-params/colormatrix");
-        let spec = match build_vf_add_spec(&live, self.state.rife_live_720p, colormatrix.as_deref())
-        {
+        let spec = match build_vf_add_spec(
+            &live,
+            self.state.rife_live_720p,
+            height,
+            colormatrix.as_deref(),
+        ) {
             Ok(s) => s,
             Err(e) => {
                 self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
@@ -953,9 +963,12 @@ impl EngineRuntime {
             return;
         }
 
+        self.inference_height = height;
         self.rife_live_watchdog = Some(RifeLiveWatchdog::new(Instant::now()));
         self.state.smooth = SmoothMode::RifeLive;
-        let label = if self.state.rife_live_720p {
+        let label = if let Some(h) = height {
+            format!("{} (RIFE {h}p)", txt.rife_live_active)
+        } else if self.state.rife_live_720p {
             format!("{} (720p)", txt.rife_live_active)
         } else {
             txt.rife_live_active.to_string()
@@ -1062,6 +1075,29 @@ impl EngineRuntime {
                 )
             });
 
+        // Cada perfil tiene su propio calentamiento y ventana de prueba.
+        if verdict == WatchdogVerdict::TooSlow {
+            let source = self
+                .mpv
+                .get_property_string("video-params/h")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_default();
+            if let Some(h) =
+                next_inference_height(source, self.inference_height, self.state.rife_live_720p)
+            {
+                self.activate_rife_profile(Some(h));
+                if self.rife_auto_test.is_some() {
+                    if self.state.smooth == SmoothMode::RifeLive {
+                        self.rife_auto_test = Some(RifeAutoTest::start(Instant::now()));
+                    } else {
+                        self.rife_auto_test = None;
+                        self.state.auto_test_active = false;
+                    }
+                }
+                return;
+            }
+        }
+
         if let Some(auto) = self.rife_auto_test.as_mut() {
             if self.state.paused || seeking || buffering || eof_reached {
                 return;
@@ -1085,7 +1121,11 @@ impl EngineRuntime {
                     self.state.auto_test_active = false;
                     match rec {
                         RifeRecommendation::FullRes1080p => {
-                            self.show_toast(txt.rife_autotest_rec_1080p);
+                            if let Some(h) = self.inference_height {
+                                self.show_toast(&format!("{} (RIFE {h}p)", txt.rife_live_active));
+                            } else {
+                                self.show_toast(txt.rife_autotest_rec_1080p);
+                            }
                         }
                         RifeRecommendation::Cap720p => {
                             self.show_toast(txt.rife_autotest_rec_720p);

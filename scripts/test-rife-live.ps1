@@ -293,6 +293,8 @@ Add-Type -TypeDefinition $csharp -Language CSharp
 
 foreach ($case in @(
     @{ Name = "1080p (nativo)"; Cap720p = $false },
+    @{ Name = "900p -> 1080p"; Cap720p = $false; Height = 900 },
+    @{ Name = "810p -> 1080p"; Cap720p = $false; Height = 810 },
     @{ Name = "720p (cap_720p)"; Cap720p = $true }
 )) {
     Write-Host ""
@@ -302,6 +304,7 @@ foreach ($case in @(
         misc_dll   = $miscDll
         rife_dll   = $rifeDll
         cap_720p   = $case.Cap720p
+        inference_height = $case.Height
         matrix     = "bt.709"
         gpu_thread = 2
     } | ConvertTo-Json -Compress

@@ -1,5 +1,11 @@
 # Changelog — OtterSwiss
 
+## Experimental Dev 1
+
+- RIFE en vivo conserva los originales y prueba inferencia a 900p y 810p antes de volver a Oversample por lentitud. El modo manual a 720p sigue disponible y la autoprueba puede probarlo al final.
+- Con RIFE 4.6 y RX 7600, una muestra sintética 1080p24 de 12 segundos en libmpv alcanzó 79,3 % de avance nativo, 91,2 % a 900p y 96,0 % a 810p. El umbral de la prueba es 85 %. No se garantiza tiempo real.
+- Pruebas con el entorno portable preparado por `scripts/ensure-vapoursynth.ps1`: `target/debug/vs/python.exe scripts/test-rife-adaptive.py` y `./scripts/test-rife-live.ps1 -VideoPath muestra.mkv`.
+
 ## [8.0.1] — 2026-12-28
 
 ### Correcciones

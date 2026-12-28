@@ -25,6 +25,7 @@ if not hasattr(core, "rife") and rife_dll and os.path.isfile(rife_dll):
     core.std.LoadPlugin(path=rife_dll)
 
 clip = video_in
+inference_height = opts.get("inference_height")
 
 # Mapeo de matriz de color (mpv video-params/colormatrix -> estándar zimg/VapourSynth).
 MATRIX_MAP = {
@@ -55,6 +56,13 @@ if cap_720p and clip.height > 720:
     target_w = max(2, int(round(clip.width * (720.0 / float(clip.height)) / 2.0)) * 2)
     clip = core.resize.Bicubic(clip, width=target_w, height=target_h)
 
+# En modo adaptativo solo los cuadros sintetizados pasan por el escalado.
+original = None
+if not cap_720p and inference_height in (900, 810) and clip.height > inference_height:
+    original = clip
+    target_w = max(2, round(clip.width * inference_height / clip.height / 2) * 2)
+    clip = core.resize.Bicubic(clip, width=target_w, height=inference_height)
+
 # misc.SCDetect requiere formato YUV o Gray.
 if clip.format is None or clip.format.color_family == vs.RGB:
     clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
@@ -77,5 +85,13 @@ clip = core.rife.RIFE(
 
 # Regreso a YUV420P10 preservando la matriz de color original.
 clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
+
+if original is not None:
+    # SelectEvery e Interleave ajustan las duraciones de forma inversa.
+    mid = core.std.SelectEvery(clip, cycle=2, offsets=[1])
+    mid = core.resize.Spline36(mid, width=original.width, height=original.height)
+    rgb = original.format is not None and original.format.color_family == vs.RGB
+    base = core.resize.Bicubic(original, format=vs.YUV420P10, **({"matrix": matrix} if rgb else {}))
+    clip = core.std.Interleave([base, mid])
 
 clip.set_output()

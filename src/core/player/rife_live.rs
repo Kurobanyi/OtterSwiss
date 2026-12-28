@@ -243,6 +243,7 @@ struct RifeLiveUserData<'a> {
     misc_dll: &'a str,
     rife_dll: &'a str,
     cap_720p: bool,
+    inference_height: Option<u16>,
     matrix: &'a str,
     gpu_thread: u8,
 }
@@ -292,10 +293,21 @@ pub fn load_verified_vsscript(live: &RifeLiveEnv) -> Result<LoadedVsRuntime, Str
     })
 }
 
+/// Solo reduce el trabajo de los cuadros intermedios. El modo manual mantiene su propio limite.
+#[must_use]
+pub fn next_inference_height(source: u32, current: Option<u16>, manual_720: bool) -> Option<u16> {
+    if manual_720 {
+        return None;
+    }
+    let limit = source.min(current.map_or(source, u32::from));
+    [900u16, 810].into_iter().find(|&h| u32::from(h) < limit)
+}
+
 /// Construye el argumento para `vf add @rife:vapoursynth=...` con escape por longitud `%len%` de `mpv`.
 pub fn build_vf_add_spec(
     live: &RifeLiveEnv,
     cap_720p: bool,
+    inference_height: Option<u16>,
     colormatrix: Option<&str>,
 ) -> Result<String, String> {
     let model_str = live.model_dir.to_string_lossy();
@@ -308,6 +320,7 @@ pub fn build_vf_add_spec(
         misc_dll: misc_str.as_ref(),
         rife_dll: rife_str.as_ref(),
         cap_720p,
+        inference_height,
         matrix: colormatrix.unwrap_or(""),
         gpu_thread: 2,
     };
@@ -437,13 +450,26 @@ mod tests {
             vpy_path: PathBuf::from(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"),
         };
 
-        let spec = build_vf_add_spec(&live, true, Some("bt.709")).expect("spec válida");
+        let spec = build_vf_add_spec(&live, true, None, Some("bt.709")).expect("spec válida");
         assert!(spec.starts_with("@rife:vapoursynth=file=%"));
         assert!(spec.contains(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"));
         assert!(spec.contains(":buffered-frames=4:concurrent-frames=4:user-data=%"));
         assert!(spec.contains("\"cap_720p\":true"));
         assert!(spec.contains("\"matrix\":\"bt.709\""));
         assert!(spec.contains("rife-v4.6_ensembleFalse"));
+        let adaptive = build_vf_add_spec(&live, false, Some(900), None).expect("spec");
+        assert!(adaptive.contains(r#""inference_height":900"#));
+        assert!(adaptive.contains(r#""cap_720p":false"#));
+    }
+
+    #[test]
+    fn reduce_solo_inferencia_sin_repetir_ni_ampliar() {
+        assert_eq!(next_inference_height(1080, None, false), Some(900));
+        assert_eq!(next_inference_height(1080, Some(900), false), Some(810));
+        assert_eq!(next_inference_height(1080, Some(810), false), None);
+        assert_eq!(next_inference_height(900, None, false), Some(810));
+        assert_eq!(next_inference_height(720, None, false), None);
+        assert_eq!(next_inference_height(1080, None, true), None);
     }
 
     #[test]
