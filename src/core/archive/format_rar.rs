@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use otter_unrar::RarArchive;
+use otter_unrar::{RarArchive, RarEvent};
 
 use super::paths::sanitize_archive_rel_path;
 use super::progress::{ArchiveProgress, TelemetryCtx};
@@ -41,54 +41,56 @@ pub(super) fn extract_rar(
     let mut files_done = 0usize;
 
     let res = archive.extract_all(
-        |entry, _idx, _total| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(CoreError::Cancelled);
-            }
-            if entry.is_link {
+        |event| match event {
+            RarEvent::Begin { entry, .. } => {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(CoreError::Cancelled);
+                }
+                if entry.is_link {
+                    files_done += 1;
+                    return Ok(false);
+                }
+                let rel_path = sanitize_archive_rel_path(&entry.name)?;
+                let rel_display = rel_path.to_string_lossy().into_owned();
+                let out_path = tmp_dir.join(&rel_path);
                 files_done += 1;
-                return Ok(false);
-            }
-            let rel_path = sanitize_archive_rel_path(&entry.name)?;
-            let rel_display = rel_path.to_string_lossy().into_owned();
-            let out_path = tmp_dir.join(&rel_path);
-            files_done += 1;
 
-            if entry.is_dir {
-                std::fs::create_dir_all(&out_path)?;
-                tel.tick(Some(&rel_display), written, files_done, false);
-                return Ok(false);
-            }
+                if entry.is_dir {
+                    std::fs::create_dir_all(&out_path)?;
+                    tel.tick(Some(&rel_display), written, files_done, false);
+                    return Ok(false);
+                }
 
-            if let Some(p) = out_path.parent() {
-                std::fs::create_dir_all(p)?;
+                if let Some(p) = out_path.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                let (out_file, _) = create_verified_new_file(&out_path, true)?;
+                active_file = Some((out_file, rel_display));
+                Ok(true)
             }
-            let (out_file, _) = create_verified_new_file(&out_path, true)?;
-            active_file = Some((out_file, rel_display));
-            Ok(true)
-        },
-        |_entry, chunk| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(CoreError::Cancelled);
+            RarEvent::Chunk { data, .. } => {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(CoreError::Cancelled);
+                }
+                written = written.saturating_add(data.len() as u64);
+                if written > max_quota_bytes {
+                    return Err(CoreError::archive_msg(format!(
+                        "Límite de cuota ({max_quota_bytes} bytes) excedido"
+                    )));
+                }
+                if let Some((ref mut out_file, ref rel_display)) = active_file {
+                    out_file.write_all(data)?;
+                    tel.tick(Some(rel_display), written, files_done, false);
+                }
+                Ok(true)
             }
-            written = written.saturating_add(chunk.len() as u64);
-            if written > max_quota_bytes {
-                return Err(CoreError::archive_msg(format!(
-                    "Límite de cuota ({max_quota_bytes} bytes) excedido"
-                )));
+            RarEvent::End { .. } => {
+                if let Some((out_file, rel_display)) = active_file.take() {
+                    out_file.sync_all()?;
+                    tel.tick(Some(&rel_display), written, files_done, false);
+                }
+                Ok(true)
             }
-            if let Some((ref mut out_file, ref rel_display)) = active_file {
-                out_file.write_all(chunk)?;
-                tel.tick(Some(rel_display), written, files_done, false);
-            }
-            Ok(())
-        },
-        |_entry, _entry_bytes| {
-            if let Some((out_file, rel_display)) = active_file.take() {
-                out_file.sync_all()?;
-                tel.tick(Some(&rel_display), written, files_done, false);
-            }
-            Ok(())
         },
         |msg| CoreError::Archive {
             message: format!("Error extrayendo RAR: {msg}"),

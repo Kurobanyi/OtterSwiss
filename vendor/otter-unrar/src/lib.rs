@@ -114,6 +114,26 @@ pub struct RarEntryMeta {
     pub copy_of: Option<String>,
 }
 
+/// Evento emitido durante la extracción de un archivo RAR.
+pub enum RarEvent<'a> {
+    /// Inicio de una entrada. Devolver `Ok(false)` omite escribir sus bytes (en sólidos sigue decodificando).
+    Begin {
+        entry: &'a RarEntryMeta,
+        index: usize,
+        total: usize,
+    },
+    /// Bloque descomprimido perteneciente a la entrada actual.
+    Chunk {
+        entry: &'a RarEntryMeta,
+        data: &'a [u8],
+    },
+    /// Fin de entrada tras verificar tamaño, CRC32 y BLAKE2sp.
+    End {
+        entry: &'a RarEntryMeta,
+        written: u64,
+    },
+}
+
 enum RarKind {
     V5(Vec<Entry<StreamEntry>>),
     Old(Vec<Entry<OldFileEntry>>),
@@ -182,18 +202,10 @@ impl RarArchive {
             .fold(0u64, u64::saturating_add)
     }
 
-    /// Extrae secuencialmente todas las entradas del archivo, verificando CRC32/BLAKE2sp.
-    ///
-    /// - `on_begin(entry, index, total)`: se llama antes de cada entrada. Devuelve `Ok(false)` para omitir
-    ///   (por ejemplo si es un enlace o directorio ya gestionado); los chunks se seguirán decodificando en
-    ///   archivos sólidos sin fallar.
-    /// - `on_chunk(entry, bytes)`: recibe cada bloque descomprimido.
-    /// - `on_end(entry, written)`: se llama tras verificar tamaño, CRC32 y BLAKE2sp de la entrada.
+    /// Extrae secuencialmente todas las entradas del archivo emitiendo `RarEvent` a un único closure.
     pub fn extract_all<E>(
         &self,
-        mut on_begin: impl FnMut(&RarEntryMeta, usize, usize) -> Result<bool, E>,
-        mut on_chunk: impl FnMut(&RarEntryMeta, &[u8]) -> Result<(), E>,
-        mut on_end: impl FnMut(&RarEntryMeta, u64) -> Result<(), E>,
+        mut on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
         map_err: impl Fn(String) -> E,
     ) -> Result<u64, E> {
         let mut stream_buf = vec![0u8; STREAM_BUF_SIZE];
@@ -208,9 +220,16 @@ impl RarArchive {
                 let mut u30 = None;
                 for (idx, e) in entries.iter().enumerate() {
                     let meta = &self.meta[idx];
-                    let emit = on_begin(meta, idx, total)?;
+                    let emit = on_event(RarEvent::Begin {
+                        entry: meta,
+                        index: idx,
+                        total,
+                    })?;
                     if e.is_dir {
-                        on_end(meta, 0)?;
+                        on_event(RarEvent::End {
+                            entry: meta,
+                            written: 0,
+                        })?;
                         continue;
                     }
                     let mut chunk_err: Option<E> = None;
@@ -223,7 +242,10 @@ impl RarArchive {
                         &mut stream_buf,
                         |chunk| {
                             if emit && chunk_err.is_none() {
-                                if let Err(err) = on_chunk(meta, chunk) {
+                                if let Err(err) = on_event(RarEvent::Chunk {
+                                    entry: meta,
+                                    data: chunk,
+                                }) {
                                     chunk_err = Some(err);
                                 }
                             }
@@ -234,37 +256,59 @@ impl RarArchive {
                     }
                     let (written, actual_crc) = res.map_err(&map_err)?;
                     if written != e.unpacked_size || actual_crc != e.crc32 {
-                        return Err(map_err(format!(
-                            "CRC o tamaño inválido en '{}'",
-                            e.name
-                        )));
+                        return Err(map_err(format!("CRC o tamaño inválido en '{}'", e.name)));
                     }
                     total_written = total_written.saturating_add(written);
-                    on_end(meta, written)?;
+                    on_event(RarEvent::End {
+                        entry: meta,
+                        written,
+                    })?;
                 }
             }
             RarKind::V5(entries) => {
                 let mut unpacker = None;
                 for (idx, e) in entries.iter().enumerate() {
                     let meta = &self.meta[idx];
-                    let emit = on_begin(meta, idx, total)?;
+                    let emit = on_event(RarEvent::Begin {
+                        entry: meta,
+                        index: idx,
+                        total,
+                    })?;
                     if e.is_dir {
-                        on_end(meta, 0)?;
+                        on_event(RarEvent::End {
+                            entry: meta,
+                            written: 0,
+                        })?;
                         continue;
                     }
                     if let Some(ref target) = e.copy_of {
                         let mut replay = None;
-                        let source =
-                            copy_source(&entries[..idx], target, e.unpacked_size, pwd, &mut stream_buf, &mut replay)
-                                .map_err(&map_err)?;
+                        let source = copy_source(
+                            &entries[..idx],
+                            target,
+                            e.unpacked_size,
+                            pwd,
+                            &mut stream_buf,
+                            &mut replay,
+                        )
+                        .map_err(&map_err)?;
                         let mut chunk_err: Option<E> = None;
-                        let res = process_rar5_entry(source, pwd, &mut replay, &mut stream_buf, |chunk| {
-                            if emit && chunk_err.is_none() {
-                                if let Err(err) = on_chunk(meta, chunk) {
-                                    chunk_err = Some(err);
+                        let res = process_rar5_entry(
+                            source,
+                            pwd,
+                            &mut replay,
+                            &mut stream_buf,
+                            |chunk| {
+                                if emit && chunk_err.is_none() {
+                                    if let Err(err) = on_event(RarEvent::Chunk {
+                                        entry: meta,
+                                        data: chunk,
+                                    }) {
+                                        chunk_err = Some(err);
+                                    }
                                 }
-                            }
-                        });
+                            },
+                        );
                         if let Some(err) = chunk_err {
                             return Err(err);
                         }
@@ -282,17 +326,24 @@ impl RarArchive {
                             )));
                         }
                         total_written = total_written.saturating_add(written);
-                        on_end(meta, written)?;
+                        on_event(RarEvent::End {
+                            entry: meta,
+                            written,
+                        })?;
                         continue;
                     }
                     let mut chunk_err: Option<E> = None;
-                    let res = process_rar5_entry(e, pwd, &mut unpacker, &mut stream_buf, |chunk| {
-                        if emit && chunk_err.is_none() {
-                            if let Err(err) = on_chunk(meta, chunk) {
-                                chunk_err = Some(err);
+                    let res =
+                        process_rar5_entry(e, pwd, &mut unpacker, &mut stream_buf, |chunk| {
+                            if emit && chunk_err.is_none() {
+                                if let Err(err) = on_event(RarEvent::Chunk {
+                                    entry: meta,
+                                    data: chunk,
+                                }) {
+                                    chunk_err = Some(err);
+                                }
                             }
-                        }
-                    });
+                        });
                     if let Some(err) = chunk_err {
                         return Err(err);
                     }
@@ -310,7 +361,10 @@ impl RarArchive {
                         )));
                     }
                     total_written = total_written.saturating_add(written);
-                    on_end(meta, written)?;
+                    on_event(RarEvent::End {
+                        entry: meta,
+                        written,
+                    })?;
                 }
             }
         }

@@ -26,6 +26,9 @@ allow = [
 ]
 confidence-threshold = 0.8
 
+[licenses.private]
+ignore = true
+
 [bans]
 # AR-18: hoy hay tres versiones de `windows`; se avisa sin fallar hasta alinearlas.
 multiple-versions = "warn"
