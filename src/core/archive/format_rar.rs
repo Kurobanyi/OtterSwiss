@@ -24,10 +24,8 @@ pub(super) fn extract_rar(
     progress: Option<&Arc<Mutex<ArchiveProgress>>>,
 ) -> CoreResult<u64> {
     let zone = read_zone_identifier(archive_path);
-    let archive = RarArchive::open(archive_path, None).map_err(|e| CoreError::Archive {
-        message: format!("Error abriendo archivo RAR: {e}"),
-        source: None,
-    })?;
+    let archive = RarArchive::open(archive_path, None)
+        .map_err(|e| CoreError::archive_msg(format!("Error abriendo archivo RAR: {e}")))?;
 
     let total_files = archive.entries().len();
     let total_uncompressed = archive.total_uncompressed_bytes();
@@ -42,20 +40,20 @@ pub(super) fn extract_rar(
 
     let res = archive.extract_all(
         |event| match event {
-            RarEvent::Begin { entry, .. } => {
+            RarEvent::Begin { entry: item, .. } => {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(CoreError::Cancelled);
                 }
-                if entry.is_link {
+                if item.is_link {
                     files_done += 1;
                     return Ok(false);
                 }
-                let rel_path = sanitize_archive_rel_path(&entry.name)?;
+                let rel_path = sanitize_archive_rel_path(&item.name)?;
                 let rel_display = rel_path.to_string_lossy().into_owned();
                 let out_path = tmp_dir.join(&rel_path);
                 files_done += 1;
 
-                if entry.is_dir {
+                if item.is_dir {
                     std::fs::create_dir_all(&out_path)?;
                     tel.tick(Some(&rel_display), written, files_done, false);
                     return Ok(false);
@@ -92,10 +90,7 @@ pub(super) fn extract_rar(
                 Ok(true)
             }
         },
-        |msg| CoreError::Archive {
-            message: format!("Error extrayendo RAR: {msg}"),
-            source: None,
-        },
+        |msg| CoreError::archive_msg(format!("Error extrayendo RAR: {msg}")),
     );
 
     drop(active_file);
