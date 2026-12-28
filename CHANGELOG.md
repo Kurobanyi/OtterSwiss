@@ -1,5 +1,13 @@
 # Changelog — OtterSwiss
 
+## [8.0.1] — 2026-12-28
+
+### Correcciones
+- **Menú contextual para archivos `.rar` y demás formatos comprimidos (`installer/otterswiss.iss`, `src/core/context_menu.rs`, `src/ui/i18n/tools.rs`):**
+  - Añadida la tarea `archivemenu` (activa por defecto) en el instalador Inno Setup para registrar en `HKCU` las entradas `.zip`, `.rar`, `.7z`, `.tar`, `.gz` (`*.tar.gz`) y `.tgz` apuntando a `--extract "%1"`.
+  - Corregido `is_installed_in_hive` para comprobar todas las entradas `SiblingExe::Main` (no solo `MENU_ENTRIES[0]`), detectando menús desactualizados al migrar desde `v7.x`; añadido test de regresión `el_menu_incluye_extraccion_zip_y_rar`.
+  - Actualizado `right_click_compress_zip_extract` en ES/EN a `(.zip, .rar, .7z, .tar)`.
+
 ## [8.0.0] — 2026-12-28
 
 ### Novedades y mejoras
