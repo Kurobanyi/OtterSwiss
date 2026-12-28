@@ -2,9 +2,9 @@
 
 ## Experimental Dev — integración Vulkan (sobre Dev 1/2/3)
 
-- Primera prueba real RX 7600: el plugin sin FSR funciona, pero FSR provoca una violación de acceso durante la inicialización. Se corrige el contrato de reflexión SPIR-V de NCNN y se verifica antes de crear el pipeline (ERR-34); pendiente de revalidar.
+- Primera prueba real RX 7600: el plugin sin FSR funciona, pero FSR provoca una violación de acceso durante la inicialización. Corregido el contrato de reflexión SPIR-V de NCNN (ERR-34), revalidado 10/10 en RX 7600. A 810p el filtro Vulkan cumple 1080p60 con 100,1 % de avance y 0 descartes durante 20 s; a 900p no cumple (90,0 %, 873 descartes).
 - Nueva ruta nativa RIFE v4 + FSR 1.0 en NCNN/Vulkan: EASU consume el búfer de la red y RCAS entrega el cuadro final antes de la única descarga. Elimina el puente D3D11 de la ruta automática; conserva bicúbico ante ausencia/fallo/sobrecarga.
-- Compilación reproducible del complemento a partir del commit upstream fijado, en la misma rama `experimental-dev`. El flujo de CI genera el DLL separado y su SHA-256. Validación GPU y rendimiento de la ruta nativa pendientes.
+- Compilación reproducible del complemento a partir del commit upstream fijado, en la misma rama `experimental-dev`. El flujo de CI genera el DLL separado y su SHA-256. Resultados reales y PSNR documentados en [RIFE Vulkan + FSR](docs/rife-vulkan-fsr.md).
 
 ## Experimental Dev 3 — FSR 1.0
 

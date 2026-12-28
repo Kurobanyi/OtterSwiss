@@ -1427,16 +1427,16 @@ corrección, buenas prácticas), sin ejecutar las acciones de sistema. Lo que do
 
 <a id="err-34"></a>
 ### ERR-34 - Cierre al inicializar FSR Vulkan en RX 7600
-- **Estado**: Parcial. El 28/12/2026 el DLL de CI inicia RIFE nativo sin FSR correctamente; con FSR termina por violación de acceso (0xc0000005), tanto en prueba sintética como en test.mp4 a 810p.
+- **Estado**: Resuelto. El 28/12/2026 el primer DLL de CI inicia RIFE nativo sin FSR correctamente; con FSR termina por violación de acceso (0xc0000005), tanto en prueba sintética como en test.mp4 a 810p.
 - **Causa candidata verificada en el código NCNN fijado**: su reflector SPIR-V busca un bloque llamado `parameter` para contar las constantes push. El shader usaba `Params`; por tanto el layout no declaraba las siete constantes requeridas por EASU/RCAS.
-- **Prevención**: nombrar el bloque según el contrato NCNN, declarar el tamaño de grupo en ambas variantes y verificar el layout reflejado antes de crear el pipeline. Repetir prueba adaptativa y reproducción real antes de cerrar.
+- **Prevención**: nombrar el bloque según el contrato NCNN, declarar el tamaño de grupo en ambas variantes y verificar el layout reflejado antes de crear el pipeline. **Cierre (28/12/2026)**: DLL de CI del commit 431e104 verificado por SHA-256, 10/10 pruebas adaptativas con FSR; test.mp4 a 810p, 100,1 % de avance, 0 descartes, 20/20 muestras 1080p60. A 900p ya no hay cierre pero persiste sobrecarga (ERR-33).
 
 <a id="err-33"></a>
 ### ERR-33 — FSR 1.0 no sostiene todavía 1080p60 en RX 7600
 - **Estado**: Parcial; 28/12/2026, Experimental Dev 3. El puente D3D11 recibe y devuelve cuadros por memoria de CPU porque el complemento RIFE Vulkan no expone sus texturas. Reducir RGBS a RGB48 mejora el avance, pero todavía hay descartes con FSR.
 - **Mitigación**: el reproductor intenta FSR únicamente en el perfil reducido SDR y vuelve a bicúbico a la misma resolución de inferencia si falla o el watchdog detecta sobrecarga, antes de bajar la inferencia.
 - **Evidencia y reproducción**: `docs/experimental-dev-3.md`, `scripts/test-rife-live.ps1` y `scripts/test-fsr-quality.py`. No se declara cerrado ni se garantiza tiempo real con FSR.
-- **Seguimiento**: integración EASU/RCAS en los VkMat nativos de NCNN/RIFE, sin segunda transferencia CPU/GPU. Pendiente de compilar y medir en RX 7600; ver `docs/rife-vulkan-fsr.md`.
+- **Seguimiento**: integración EASU/RCAS en los VkMat nativos de NCNN/RIFE, sin segunda transferencia CPU/GPU. Medido en RX 7600: 810p cumple la prueba de 20 s, 900p sigue por debajo de tiempo real; ver `docs/rife-vulkan-fsr.md`. Se mantiene parcial por 900p y falta de pruebas prolongadas.
 
 <a id="tst-03"></a>
 ### TST-03 - Falso positivo cuando mpv omite el filtro
