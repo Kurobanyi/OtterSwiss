@@ -1,5 +1,11 @@
 # Changelog — OtterSwiss
 
+## [8.1.0] - 2026-12-28
+
+- RIFE en vivo: nueva opción **FSR Vulkan** (FSR 1.0 EASU + RCAS) junto a 720p, desactivada por defecto para mantener compatibilidad. Solo reescala los cuadros generados; conserva originales y resolución de salida. Ante fallo o sobrecarga, vuelve a bicúbico.
+- RIFE 4.17 Lite con inferencia adaptativa inicial 810p y salida 60 FPS para fuentes CFR compatibles. Prueba RX 7600: 810p + FSR, 100,1 % de avance y 0 descartes en 20 s; 900p no sostiene tiempo real. FSR es experimental y no mejora PSNR en esta muestra.
+- Incluye el complemento Vulkan nativo y sus avisos de licencia en los instaladores x64 y el paquete Store.
+
 ## Experimental Dev — integración Vulkan (sobre Dev 1/2/3)
 
 - Primera prueba real RX 7600: el plugin sin FSR funciona, pero FSR provoca una violación de acceso durante la inicialización. Corregido el contrato de reflexión SPIR-V de NCNN (ERR-34), revalidado 10/10 en RX 7600. A 810p el filtro Vulkan cumple 1080p60 con 100,1 % de avance y 0 descartes durante 20 s; a 900p no cumple (90,0 %, 873 descartes).

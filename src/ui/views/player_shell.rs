@@ -184,6 +184,7 @@ struct PlayerSnapshot {
     muted: bool,
     smooth: SmoothMode,
     rife_live_720p: bool,
+    rife_fsr_requested: bool,
     auto_test_active: bool,
     upscale: UpscaleMode,
     shader: ShaderPreset,
@@ -211,6 +212,7 @@ impl Default for PlayerSnapshot {
             muted: false,
             smooth: SmoothMode::GpuOversample,
             rife_live_720p: false,
+            rife_fsr_requested: false,
             auto_test_active: false,
             upscale: UpscaleMode::Balanced,
             shader: ShaderPreset::None,
@@ -238,6 +240,7 @@ enum PlayerAction {
     ToggleMute,
     SetSmooth(SmoothMode),
     ToggleRifeLive720p,
+    ToggleRifeFsr,
     StartRifeAutoTest,
     ConfirmRifeNcnn(RifeModel),
     CancelRife,
@@ -512,6 +515,16 @@ impl EngineRuntime {
                     self.rife_auto_test = None;
                     self.state.auto_test_active = false;
                     self.state.rife_live_720p = !self.state.rife_live_720p;
+                    if self.state.smooth == SmoothMode::RifeLive {
+                        self.activate_rife_live();
+                    } else {
+                        self.publish_snapshot();
+                    }
+                }
+                PlayerAction::ToggleRifeFsr => {
+                    self.rife_auto_test = None;
+                    self.state.auto_test_active = false;
+                    self.state.rife_fsr_requested = !self.state.rife_fsr_requested;
                     if self.state.smooth == SmoothMode::RifeLive {
                         self.activate_rife_live();
                     } else {
@@ -930,7 +943,7 @@ impl EngineRuntime {
             None,
             self.state.rife_live_720p,
         );
-        self.activate_rife_profile(height, height.is_some());
+        self.activate_rife_profile(height, height.is_some() && self.state.rife_fsr_requested);
     }
 
     fn activate_rife_profile(&mut self, height: Option<u16>, fsr: bool) {
@@ -943,7 +956,12 @@ impl EngineRuntime {
             self.fallback_rife_live_to_oversample(txt.rife_live_missing);
             return;
         };
-        let fsr = fsr && live.vs_dir.join("otter-rife-vulkan.dll").is_file();
+        let fsr_available = live.vs_dir.join("otter-rife-vulkan.dll").is_file();
+        let missing_fsr = fsr && !fsr_available;
+        if missing_fsr {
+            self.state.rife_fsr_requested = false;
+        }
+        let fsr = fsr && fsr_available;
         if self.vsscript_lib.is_none() {
             match load_verified_vsscript(&live) {
                 Ok(lib) => self.vsscript_lib = Some(lib),
@@ -979,6 +997,7 @@ impl EngineRuntime {
 
         if let Err(e) = self.mpv.command(&["vf", "add", &spec]) {
             if fsr {
+                self.state.rife_fsr_requested = false;
                 self.activate_rife_profile(height, false);
                 return;
             }
@@ -990,7 +1009,11 @@ impl EngineRuntime {
         self.rife_fsr = fsr;
         self.rife_live_watchdog = Some(RifeLiveWatchdog::new(Instant::now()));
         self.state.smooth = SmoothMode::RifeLive;
-        self.show_rife_profile();
+        if missing_fsr {
+            self.show_toast(txt.rife_fsr_fallback);
+        } else {
+            self.show_rife_profile();
+        }
     }
 
     fn show_rife_profile(&mut self) {
@@ -1112,6 +1135,7 @@ impl EngineRuntime {
 
         // Priorizar el ritmo y la resolución neuronal frente al reescalado FSR.
         if self.rife_fsr && verdict != WatchdogVerdict::Healthy {
+            self.state.rife_fsr_requested = false;
             self.activate_rife_profile(self.inference_height, false);
             if self.rife_auto_test.is_some() {
                 if self.state.smooth == SmoothMode::RifeLive {
@@ -1611,6 +1635,7 @@ pub fn PlayerShellView() -> Element {
     let sa_vol = send_action.clone();
     let sa_smooth = send_action.clone();
     let sa_rife_720p = send_action.clone();
+    let sa_rife_fsr = send_action.clone();
     let sa_rife_autotest = send_action.clone();
     let sa_upscale = send_action.clone();
     let sa_shader = send_action.clone();
@@ -1897,6 +1922,19 @@ pub fn PlayerShellView() -> Element {
                             "720p"
                         }
                         button {
+                            class: if snap.rife_fsr_requested && !snap.rife_live_720p {
+                                "btn btn-sm btn-primary player-btn"
+                            } else {
+                                "btn btn-sm player-btn"
+                            },
+                            title: "{txt.rife_fsr_tip}",
+                            "aria-label": "{txt.rife_fsr_tip}",
+                            "aria-pressed": if snap.rife_fsr_requested && !snap.rife_live_720p { "true" } else { "false" },
+                            disabled: snap.rife_live_720p,
+                            onclick: move |_| sa_rife_fsr(PlayerAction::ToggleRifeFsr),
+                            "FSR Vulkan"
+                        }
+                        button {
                             class: if snap.auto_test_active {
                                 "btn btn-sm btn-primary player-btn"
                             } else {
@@ -2141,6 +2179,7 @@ mod tests {
         assert_eq!(SmoothMode::from_key("gpu_fluid"), SmoothMode::GpuMitchell);
         assert_eq!(PlayerSnapshot::default().smooth, SmoothMode::GpuOversample);
         assert!(!PlayerSnapshot::default().rife_live_720p);
+        assert!(!PlayerSnapshot::default().rife_fsr_requested);
         assert_eq!(PlayerSnapshot::default().shader, ShaderPreset::None);
     }
 }

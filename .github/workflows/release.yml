@@ -2,6 +2,8 @@ name: release
 
 on:
   push:
+    branches: [main]
+    paths: [Cargo.toml]
     tags:
       - 'v*.*.*'
 
@@ -20,14 +22,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Comprobar que el tag coincide con Cargo.toml
+      - name: Resolver versión de Cargo.toml y comprobar tag
+        id: version
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}".TrimStart('v')
           $cargo = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
-          if ($tag -ne $cargo) {
-            throw "El tag ($tag) no coincide con Cargo.toml ($cargo)"
+          $tag = "v$cargo"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw "El tag ($env:GITHUB_REF_NAME) no coincide con Cargo.toml ($cargo)"
           }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=$tag"
 
       - run: cargo test --locked
       - run: cargo test --locked --features ms-store
@@ -56,10 +60,21 @@ jobs:
           New-Item -ItemType Directory -Force -Path "target-store\release\rife" | Out-Null
           Copy-Item "target\release\rife\*" "target-store\release\rife" -Recurse -Force
 
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Descargar VapourSynth portable y RIFE en vivo (SHA-256 fijado)
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\ensure-vapoursynth.ps1 -TargetDir "target\release"
+          ./scripts/build-rife-vulkan-fsr.ps1 -TargetDir "target/release"
+          if (!(Test-Path "target/release/vs/otter-rife-vulkan.dll")) {
+            throw "Falta el complemento FSR Vulkan"
+          }
           New-Item -ItemType Directory -Force -Path "target-store\release\vs" | Out-Null
           Copy-Item "target\release\vs\*" "target-store\release\vs" -Recurse -Force
 
@@ -96,7 +111,7 @@ jobs:
           Copy-Item "THIRD_PARTY_NOTICES.md" $stage
           Copy-Item "licenses" (Join-Path $stage "licenses") -Recurse -Force
           Copy-Item "docs\STORE.md" $stage
-          $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"
+          $storeZip = "dist\OtterSwiss-Store-${{ steps.version.outputs.tag }}-x64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $storeZip -Force
 
       - name: Publicar la release
@@ -104,9 +119,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $setup = "dist\OtterSwiss-Setup-${{ github.ref_name }}.exe"
-          $storeSetup = "dist\OtterSwiss-Store-Setup-${{ github.ref_name }}.exe"
-          $storeZip = "dist\OtterSwiss-Store-${{ github.ref_name }}-x64.zip"
+          $setup = "dist\OtterSwiss-Setup-${{ steps.version.outputs.tag }}.exe"
+          $storeSetup = "dist\OtterSwiss-Store-Setup-${{ steps.version.outputs.tag }}.exe"
+          $storeZip = "dist\OtterSwiss-Store-${{ steps.version.outputs.tag }}-x64.zip"
           if (-not (Test-Path $setup)) {
             Get-ChildItem dist
             throw "No se encontró $setup"
@@ -119,14 +134,14 @@ jobs:
             Get-ChildItem dist
             throw "No se encontró $storeZip"
           }
-          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $ver = "${{ steps.version.outputs.tag }}".TrimStart('v')
           $changelog = Get-Content -Raw "CHANGELOG.md"
-          $pattern = "(?ms)^## \[" + [regex]::Escape($ver) + "\].*?(?=^## \[|\z)"
+          $pattern = "(?ms)^## \[" + [regex]::Escape($ver) + "\].*?(?=^## |\z)"
           $match = [regex]::Match($changelog, $pattern)
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
           if ($match.Success) {
             Set-Content -Path $notesFile -Value $match.Value.Trim() -Encoding UTF8
           } else {
-            Set-Content -Path $notesFile -Value "OtterSwiss ${{ github.ref_name }}" -Encoding UTF8
+            Set-Content -Path $notesFile -Value "OtterSwiss ${{ steps.version.outputs.tag }}" -Encoding UTF8
           }
-          gh release create "${{ github.ref_name }}" $setup $storeSetup $storeZip --title "OtterSwiss ${{ github.ref_name }}" --notes-file $notesFile
+          gh release create "${{ steps.version.outputs.tag }}" $setup $storeSetup $storeZip --target "${{ github.sha }}" --title "OtterSwiss ${{ steps.version.outputs.tag }}" --notes-file $notesFile

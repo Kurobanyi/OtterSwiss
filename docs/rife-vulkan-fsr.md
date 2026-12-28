@@ -16,7 +16,7 @@ interpolado a una segunda API. Los originales de 1080p se seleccionan
 fuera del filtro, como en Dev 2. En los cortes y repeticiones no se ejecuta
 la red: se rellena el formato de salida por interpolación bilineal.
 
-El reproductor solo intenta FSR Vulkan si está presente el DLL nativo.
+Desde v8.1.0, selecciona RIFE Live y activa el botón FSR Vulkan (desactivado por defecto). El reproductor solo intenta FSR Vulkan si está presente el DLL nativo.
 Si falta o el filtro no sostiene el ritmo, se mantiene/reintenta bicúbico
 a la misma altura de inferencia. El puente anterior D3D11 sigue disponible
 para comparar mediante `-Fsr required`, pero ya no es el modo automático.
@@ -37,8 +37,7 @@ target/debug/vs/python.exe scripts/test-fsr-quality.py ruta/ffmpeg.exe "$HOME/Do
 
 El workflow **Experimental RIFE Vulkan FSR** se ejecuta en la misma rama y
 publica un artefacto `otter-rife-vulkan-x64` con el DLL y su SHA-256. Una vez
-validado el hash, colocar el DLL en `target/debug/vs/`. El binario no forma
-parte del instalador estable.
+validado el hash, colocar el DLL en `target/debug/vs/`. A partir de v8.1.0 el flujo de release también construye y empaqueta el DLL nativo y sus licencias.
 
 ## Estado de verificación
 

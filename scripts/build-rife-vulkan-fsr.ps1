@@ -38,4 +38,8 @@ $dll = Join-Path $vs "otter-rife-vulkan.dll"
 Copy-Item -LiteralPath (Join-Path $build "otter-rife-vulkan.dll") -Destination $dll -Force
 $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$dll.sha256" -Value $hash -Encoding ascii
+$notices = Join-Path $vs "third-party"
+New-Item -ItemType Directory -Force -Path $notices | Out-Null
+Copy-Item -LiteralPath (Join-Path $source "subprojects/ncnn/LICENSE.txt") -Destination (Join-Path $notices "NCNN-LICENSE.txt") -Force
+Copy-Item -LiteralPath (Join-Path $source "subprojects/ncnn/glslang/LICENSE.txt") -Destination (Join-Path $notices "GLSLANG-LICENSE.txt") -Force
 Write-Host "Native RIFE + FSR: $dll ($hash)"
