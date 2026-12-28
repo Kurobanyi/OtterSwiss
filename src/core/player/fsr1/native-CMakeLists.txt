@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.21)
+project(OtterRifeVulkan LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(NCNN_VULKAN ON CACHE BOOL "" FORCE)
+set(NCNN_SIMPLEVK ON CACHE BOOL "" FORCE)
+set(NCNN_VULKAN_ONLINE_SPIRV ON CACHE BOOL "" FORCE)
+set(NCNN_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
+set(NCNN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(NCNN_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(NCNN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(NCNN_INSTALL_SDK OFF CACHE BOOL "" FORCE)
+set(NCNN_INT8 OFF CACHE BOOL "" FORCE)
+set(NCNN_AVX512 OFF CACHE BOOL "" FORCE)
+set(NCNN_AVX512VNNI OFF CACHE BOOL "" FORCE)
+set(NCNN_XOP OFF CACHE BOOL "" FORCE)
+set(NCNN_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(NCNN_DISABLE_EXCEPTION OFF CACHE BOOL "" FORCE)
+set(NCNN_DISABLE_RTTI OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_BINARIES ON CACHE BOOL "" FORCE)
+# Follow the exact upstream layer selection instead of building every NCNN layer.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/meson.build" layer_options REGEX "WITH_LAYER_")
+foreach(line IN LISTS layer_options)
+  if(line MATCHES "(WITH_LAYER_[A-Za-z0-9_]+)'.*: (true|false)")
+    set(${CMAKE_MATCH_1} ${CMAKE_MATCH_2} CACHE BOOL "" FORCE)
+  endif()
+endforeach()
+add_subdirectory(subprojects/ncnn)
+add_library(otter-rife-vulkan MODULE RIFE/plugin.cpp RIFE/rife.cpp RIFE/warp.cpp)
+target_link_libraries(otter-rife-vulkan PRIVATE ncnn)
+target_compile_definitions(otter-rife-vulkan PRIVATE NOMINMAX)
+set_target_properties(otter-rife-vulkan PROPERTIES PREFIX "")
+add_custom_target(check-fsr-shaders
+  COMMAND $<TARGET_FILE:glslang-standalone> -V -S comp "${CMAKE_CURRENT_SOURCE_DIR}/RIFE/easu-fp16.comp" -o easu-fp16.spv
+  COMMAND $<TARGET_FILE:glslang-standalone> -V -S comp "${CMAKE_CURRENT_SOURCE_DIR}/RIFE/easu-fp32.comp" -o easu-fp32.spv
+  COMMAND $<TARGET_FILE:glslang-standalone> -V -S comp "${CMAKE_CURRENT_SOURCE_DIR}/RIFE/rcas-fp32.comp" -o rcas-fp32.spv
+  DEPENDS glslang-standalone
+  VERBATIM)

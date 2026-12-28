@@ -76,6 +76,8 @@ The installer (`OtterSwiss-Setup-*.exe`, `OtterSwiss-Store-Setup-*.exe`) and the
 ---
 
 ## 8. Rust Dependencies
+The optional experimental Vulkan RIFE + FSR extension uses the same pinned upstream RIFE source and linked NCNN submodule; the AMD MIT headers are used unchanged. The binary is built by the experimental workflow, separate from the stable installer.
+
 All open-source Rust crates compiled into OtterSwiss are tracked in `Cargo.lock` and verified by `cargo deny check` (`deny.toml`).
 
 ---

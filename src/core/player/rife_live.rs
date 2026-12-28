@@ -325,7 +325,7 @@ pub fn build_vf_add_spec(
         rife_dll: rife_str.as_ref(),
         cap_720p,
         inference_height,
-        fsr: if fsr { "required" } else { "off" },
+        fsr: if fsr { "vulkan" } else { "off" },
         matrix: colormatrix.unwrap_or(""),
         gpu_thread: 3,
     };
@@ -465,7 +465,7 @@ mod tests {
         assert!(spec.contains("rife-v4.17_lite_ensembleFalse"));
         assert!(spec.contains(r#""fsr":"off""#));
         let adaptive = build_vf_add_spec(&live, false, Some(810), None, true).expect("spec");
-        assert!(adaptive.contains(r#""fsr":"required""#));
+        assert!(adaptive.contains(r#""fsr":"vulkan""#));
         assert!(adaptive.contains(r#""inference_height":810"#));
         assert!(adaptive.contains(r#""cap_720p":false"#));
     }

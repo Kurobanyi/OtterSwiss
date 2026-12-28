@@ -943,7 +943,7 @@ impl EngineRuntime {
             self.fallback_rife_live_to_oversample(txt.rife_live_missing);
             return;
         };
-        let fsr = fsr && live.vs_dir.join("otter-fsr1.dll").is_file();
+        let fsr = fsr && live.vs_dir.join("otter-rife-vulkan.dll").is_file();
         if self.vsscript_lib.is_none() {
             match load_verified_vsscript(&live) {
                 Ok(lib) => self.vsscript_lib = Some(lib),
@@ -1001,7 +1001,7 @@ impl EngineRuntime {
                 .get_property_string("video-params/h")
                 .map(|v| format!(" → {v}p"))
                 .unwrap_or_default();
-            let scaler = if self.rife_fsr { " · FSR 1.0" } else { "" };
+            let scaler = if self.rife_fsr { " · FSR Vulkan" } else { "" };
             format!("{} · {h}p{output}{scaler}", txt.rife_live_active)
         } else if self.state.rife_live_720p {
             format!("{} (720p)", txt.rife_live_active)

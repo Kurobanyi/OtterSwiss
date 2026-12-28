@@ -1,0 +1,69 @@
+// FSR 1.0 on NCNN's planar VkMat. The build script inserts the pinned AMD
+// headers at the two markers. No host-memory round-trip between passes.
+#version 450
+#if NCNN_fp16_storage
+#extension GL_EXT_shader_16bit_storage : require
+#endif
+#define A_GPU 1
+#define A_GLSL 1
+// @FFX_A@
+
+layout(push_constant) uniform Params {
+    int sw; int sh; int sc;
+    int dw; int dh; int dc;
+    int row_pitch;
+} p;
+#ifdef OTTER_EASU
+layout(binding=0) readonly buffer Input { sfp src[]; };
+#else
+layout(binding=0) readonly buffer Input { float src[]; };
+#endif
+layout(binding=1) writeonly buffer Output { float dst[]; };
+
+float samplePlane(ivec2 q, int channel) {
+    q = clamp(q, ivec2(0), ivec2(p.sw-1,p.sh-1));
+    return clamp(float(src[channel*p.sc + q.y*p.row_pitch + q.x]), 0.0, 1.0);
+}
+#ifdef OTTER_EASU
+#define FSR_EASU_F 1
+#else
+#define FSR_RCAS_F 1
+#define FSR_RCAS_DENOISE 1
+#endif
+// @FFX_FSR1@
+#ifdef OTTER_EASU
+// Emulate textureGather in the exact GLSL component order for planar buffers.
+vec4 gatherPlane(vec2 uv, int channel) {
+    ivec2 q = ivec2(floor(uv*vec2(p.sw,p.sh)-0.5));
+    return vec4(samplePlane(q+ivec2(0,1),channel),
+                samplePlane(q+ivec2(1,1),channel),
+                samplePlane(q+ivec2(1,0),channel),
+                samplePlane(q,channel));
+}
+AF4 FsrEasuRF(AF2 uv) { return gatherPlane(uv,0); }
+AF4 FsrEasuGF(AF2 uv) { return gatherPlane(uv,1); }
+AF4 FsrEasuBF(AF2 uv) { return gatherPlane(uv,2); }
+#else
+AF4 FsrRcasLoadF(ASU2 q) {
+    return vec4(samplePlane(q,0),samplePlane(q,1),samplePlane(q,2),1.0);
+}
+void FsrRcasInputF(inout AF1 r,inout AF1 g,inout AF1 b) {}
+#endif
+
+void main() {
+    uvec2 q = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(q,uvec2(p.dw,p.dh)))) return;
+    vec3 rgb;
+#ifdef OTTER_EASU
+    uvec4 c0,c1,c2,c3;
+    FsrEasuCon(c0,c1,c2,c3,float(p.sw),float(p.sh),float(p.sw),float(p.sh),float(p.dw),float(p.dh));
+    FsrEasuF(rgb,q,c0,c1,c2,c3);
+#else
+    uvec4 c;
+    FsrRcasCon(c,1.0);
+    FsrRcasF(rgb.r,rgb.g,rgb.b,q,c);
+#endif
+    rgb = clamp(rgb,0.0,1.0);
+    int i = int(q.y)*p.dw+int(q.x);
+    dst[i]=rgb.r; dst[p.dc+i]=rgb.g; dst[2*p.dc+i]=rgb.b;
+}

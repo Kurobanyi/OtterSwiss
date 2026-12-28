@@ -79,15 +79,34 @@ clip = core.misc.SCDetect(clip=clip, threshold=0.15)
 # Conversión a RGBS respetando la matriz de color de entrada.
 clip = core.resize.Bicubic(clip, format=vs.RGBS, matrix_in=matrix)
 
+fsr_mode = opts.get("fsr", "off")
+reduced = (clip.width, clip.height) != (original.width, original.height)
+native = fsr_mode == "vulkan" and reduced
+if native:
+    portable_dir = os.path.realpath(os.path.dirname(os.path.dirname(model_path)))
+    plugin_path = os.path.realpath(os.path.join(portable_dir, "otter-rife-vulkan.dll"))
+    if os.path.normcase(os.path.dirname(plugin_path)) != os.path.normcase(portable_dir):
+        raise RuntimeError("FSR Vulkan: DLL fuera del entorno portable")
+    if not hasattr(core, "otterrife"):
+        core.std.LoadPlugin(path=plugin_path)
+    rife_filter = core.otterrife.RIFE
+    native_dims = dict(fsr_width=original.width, fsr_height=original.height)
+else:
+    rife_filter = core.rife.RIFE
+    native_dims = {}
+
 # Interpolación en GPU Vulkan con el modelo fijado.
-clip = core.rife.RIFE(
+clip = rife_filter(
     clip,
     model_path=model_path,
     factor_num=ratio.numerator,
     factor_den=ratio.denominator,
     gpu_thread=max(1, min(gpu_thread, 4)),
     sc=True,
+    **native_dims,
 )
+if native and (clip.width, clip.height) != (original.width, original.height):
+    raise RuntimeError("FSR Vulkan: dimensiones de salida incorrectas")
 
 # Regreso a YUV420P10 preservando la matriz de color original.
 def fsr_upscale(synth, width, height):

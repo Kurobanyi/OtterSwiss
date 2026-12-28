@@ -13,7 +13,7 @@ param(
     [ValidateRange(8, 3600)][int]$Seconds = 30,
     [ValidateRange(0, 86400)][int]$StartAt = 0,
     [ValidateSet(720,768,810,900,1080)][int]$Height = 810,
-    [ValidateSet("off","required")][string]$Fsr = "required"
+    [ValidateSet("off","required","vulkan")][string]$Fsr = "vulkan"
 )
 
 $ErrorActionPreference = "Stop"

@@ -14,6 +14,8 @@ import vapoursynth as vs
 
 ffmpeg, video = sys.argv[1:3]
 start = sys.argv[3] if len(sys.argv) > 3 else "420"
+fsr_mode = sys.argv[4] if len(sys.argv) > 4 else "vulkan"
+assert fsr_mode in ("required", "vulkan")
 root = Path(__file__).resolve().parents[1]
 script = (root / "src/core/player/rife_live.vpy").read_text(encoding="utf8")
 model = Path(sys.executable).parent / "models/rife-v4.17_lite_ensembleFalse"
@@ -47,7 +49,7 @@ def luminance(clip):
     return core.resize.Point(core.std.ShufflePlanes(clip, 0, vs.GRAY), format=vs.GRAYS)
 
 for height in (810, 900):
-    for mode in ("off", "required"):
+    for mode in ("off", fsr_mode):
         opts = dict(model_path=str(model), inference_height=height, fsr=mode, matrix="bt.709")
         exec(script, dict(video_in=source, user_data=json.dumps(opts), container_fps=float(source.fps)))
         predicted = core.std.SelectEvery(vs.get_output().clip, cycle=2, offsets=[1])

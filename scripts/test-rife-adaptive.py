@@ -9,6 +9,8 @@ root = Path(__file__).resolve().parents[1]
 script = (root / "src/core/player/rife_live.vpy").read_text(encoding="utf8")
 model = Path(sys.executable).parent / "models/rife-v4.17_lite_ensembleFalse"
 core = vs.core
+mode = sys.argv[1] if len(sys.argv) > 1 else "vulkan"
+assert mode in ("off", "required", "vulkan")
 
 
 def check(rate, height=810, cap=False):
@@ -17,7 +19,7 @@ def check(rate, height=810, cap=False):
                            fpsden=rate.denominator)
     b = core.std.BlankClip(a, color=[288, 512, 512])
     source = core.std.Interleave([a, b]).std.AssumeFPS(src=a)
-    opts = dict(model_path=str(model), inference_height=height, cap_720p=cap, fsr="required")
+    opts = dict(model_path=str(model), inference_height=height, cap_720p=cap, fsr=mode)
     exec(script, dict(video_in=source, user_data=json.dumps(opts), container_fps=float(rate)))
     out = vs.get_output().clip
     expected = 2 * rate if rate == 20 else 60

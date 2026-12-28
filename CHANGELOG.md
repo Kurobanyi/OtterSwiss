@@ -1,5 +1,10 @@
 # Changelog — OtterSwiss
 
+## Experimental Dev — integración Vulkan (sobre Dev 1/2/3)
+
+- Nueva ruta nativa RIFE v4 + FSR 1.0 en NCNN/Vulkan: EASU consume el búfer de la red y RCAS entrega el cuadro final antes de la única descarga. Elimina el puente D3D11 de la ruta automática; conserva bicúbico ante ausencia/fallo/sobrecarga.
+- Compilación reproducible del complemento a partir del commit upstream fijado, en la misma rama `experimental-dev`. El flujo de CI genera el DLL separado y su SHA-256. Validación GPU y rendimiento de la ruta nativa pendientes.
+
 ## Experimental Dev 3 — FSR 1.0
 
 - Integra EASU y RCAS oficiales de AMD en dos shaders D3D11, únicamente para los fotogramas RIFE generados con resolución reducida. Los originales conservan la ruta YUV420P10 sin FSR.

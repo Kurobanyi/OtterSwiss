@@ -1430,6 +1430,7 @@ corrección, buenas prácticas), sin ejecutar las acciones de sistema. Lo que do
 - **Estado**: Parcial; 28/12/2026, Experimental Dev 3. El puente D3D11 recibe y devuelve cuadros por memoria de CPU porque el complemento RIFE Vulkan no expone sus texturas. Reducir RGBS a RGB48 mejora el avance, pero todavía hay descartes con FSR.
 - **Mitigación**: el reproductor intenta FSR únicamente en el perfil reducido SDR y vuelve a bicúbico a la misma resolución de inferencia si falla o el watchdog detecta sobrecarga, antes de bajar la inferencia.
 - **Evidencia y reproducción**: `docs/experimental-dev-3.md`, `scripts/test-rife-live.ps1` y `scripts/test-fsr-quality.py`. No se declara cerrado ni se garantiza tiempo real con FSR.
+- **Seguimiento**: integración EASU/RCAS en los VkMat nativos de NCNN/RIFE, sin segunda transferencia CPU/GPU. Pendiente de compilar y medir en RX 7600; ver `docs/rife-vulkan-fsr.md`.
 
 <a id="tst-03"></a>
 ### TST-03 - Falso positivo cuando mpv omite el filtro
