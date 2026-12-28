@@ -86,12 +86,17 @@ spanish.TaskMesh3DMenu=Integrar 'Abrir con OtterSwiss (Visor 3D)' en archivos 3D
 english.TaskMesh3DMenu=Add 'Open with OtterSwiss (3D Viewer)' to 3D files (.stl, .obj, .glb, .gltf)
 spanish.MenuOpen3D=Abrir con OtterSwiss (Visor 3D)
 english.MenuOpen3D=Open with OtterSwiss (3D Viewer)
+spanish.TaskArchiveMenu=Integrar 'Extraer aquí con OtterSwiss' en archivos comprimidos (.zip, .rar, .7z, .tar, .tar.gz, .tgz)
+english.TaskArchiveMenu=Add 'Extract here with OtterSwiss' to archives (.zip, .rar, .7z, .tar, .tar.gz, .tgz)
+spanish.MenuExtractArchive=Extraer aquí con OtterSwiss
+english.MenuExtractArchive=Extract here with OtterSwiss
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "videomenu"; Description: "{cm:TaskVideoMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "audiomenu"; Description: "{cm:TaskAudioMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "mesh3dmenu"; Description: "{cm:TaskMesh3DMenu}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "archivemenu"; Description: "{cm:TaskArchiveMenu}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#SourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -183,6 +188,27 @@ Root: HKCU; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.glb\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\.gltf\OpenWithProgids"; ValueType: string; ValueName: "OtterSwiss.Mesh3D"; ValueData: ""; Tasks: mesh3dmenu; Flags: uninsdeletevalue
+
+; Menú de extracción para archivos comprimidos (.zip, .rar, .7z, .tar, .tar.gz, .tgz)
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.zip\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.rar\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.rar\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.rar\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.7z\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.7z\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.7z\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tar\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tar\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tar\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gz\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gz\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gz\shell\OtterSwissExtract"; ValueType: string; ValueName: "AppliesTo"; ValueData: "System.FileName:""*.tar.gz"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.gz\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tgz\shell\OtterSwissExtract"; ValueType: string; ValueData: "{cm:MenuExtractArchive}"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tgz\shell\OtterSwissExtract"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#MyAppExeName},0"; Tasks: archivemenu; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.tgz\shell\OtterSwissExtract\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --extract ""%1"""; Tasks: archivemenu; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

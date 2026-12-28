@@ -183,22 +183,30 @@ fn detect_install_hive(exe_canon: &Path) -> Option<MenuHive> {
 }
 
 fn is_installed_in_hive(root: &RegKey, current_exe: &str) -> CoreResult<bool> {
-    let primary = MENU_ENTRIES[0].subkey;
-    let cmd_key_path = format!(r"{}\command", primary);
-
-    match root.open_subkey_with_flags(&cmd_key_path, KEY_READ | KEY_WOW64_64KEY) {
-        Ok(key) => {
-            let cmd: String = key.get_value("").unwrap_or_default();
-            // CL-16: `"exe"` contiene a `exe`, así que basta con buscar la ruta.
-            Ok(cmd.contains(current_exe))
+    for entry in MENU_ENTRIES {
+        if !matches!(entry.target, SiblingExe::Main) {
+            continue;
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(CoreError::Registry {
-            path: cmd_key_path,
-            message: format!("Error verificando menú contextual: {}", e),
-            source: Some(Box::new(e)),
-        }),
+        let cmd_key_path = format!(r"{}\command", entry.subkey);
+        match root.open_subkey_with_flags(&cmd_key_path, KEY_READ | KEY_WOW64_64KEY) {
+            Ok(key) => {
+                let cmd: String = key.get_value("").unwrap_or_default();
+                // CL-16: `"exe"` contiene a `exe`, así que basta con buscar la ruta.
+                if !cmd.contains(current_exe) {
+                    return Ok(false);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => {
+                return Err(CoreError::Registry {
+                    path: cmd_key_path,
+                    message: format!("Error verificando menú contextual: {}", e),
+                    source: Some(Box::new(e)),
+                });
+            }
+        }
     }
+    Ok(true)
 }
 
 pub fn is_installed() -> CoreResult<bool> {
@@ -456,6 +464,20 @@ mod tests {
             assert!(
                 MENU_ENTRIES.iter().any(|e| e.subkey.contains(&expected)),
                 "Falta {expected} en MENU_ENTRIES"
+            );
+        }
+    }
+
+    /// Regresión (v8.0): los archivos .zip y .rar deben compartir la acción `--extract`.
+    #[test]
+    fn el_menu_incluye_extraccion_zip_y_rar() {
+        for ext in [".zip", ".rar", ".7z", ".tar", ".tgz"] {
+            let expected = format!(r"{}\shell\OtterSwissExtract", ext);
+            assert!(
+                MENU_ENTRIES
+                    .iter()
+                    .any(|e| e.subkey.contains(&expected) && e.cmd_template.contains("--extract")),
+                "Falta {expected} con --extract en MENU_ENTRIES"
             );
         }
     }
