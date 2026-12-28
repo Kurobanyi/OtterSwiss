@@ -3,6 +3,7 @@
 
 import json
 import os
+from fractions import Fraction
 import vapoursynth as vs
 
 core = vs.core
@@ -17,7 +18,7 @@ misc_dll = opts.get("misc_dll", "")
 rife_dll = opts.get("rife_dll", "")
 cap_720p = bool(opts.get("cap_720p", False))
 matrix_hint = str(opts.get("matrix", "")).strip().lower()
-gpu_thread = int(opts.get("gpu_thread", 2))
+gpu_thread = int(opts.get("gpu_thread", 3))
 
 if not hasattr(core, "misc") and misc_dll and os.path.isfile(misc_dll):
     core.std.LoadPlugin(path=misc_dll)
@@ -50,18 +51,21 @@ if matrix_hint in MATRIX_MAP:
 else:
     matrix = 1 if (clip.width >= 1280 or clip.height >= 720) else 6
 
-# Opción de interpolar a 720p manteniendo relación de aspecto y dimensiones pares.
-if cap_720p and clip.height > 720:
-    target_h = 720
-    target_w = max(2, int(round(clip.width * (720.0 / float(clip.height)) / 2.0)) * 2)
-    clip = core.resize.Bicubic(clip, width=target_w, height=target_h)
+# mpv puede entregar video_in sin FPS. Usar las tasas CFR habituales sin
+# redondear 24000/1001 a 24. Para tiempos desconocidos se mantiene el 2x.
+fps = globals().get("container_fps") or float(clip.fps)
+rates = (Fraction(24000, 1001), 24, 25, Fraction(30000, 1001), 30)
+source_rate = next((rate for rate in rates if abs(fps - rate) < 0.002), None)
+ratio = Fraction(60, 1) / source_rate if source_rate else Fraction(2, 1)
 
-# En modo adaptativo solo los cuadros sintetizados pasan por el escalado.
-original = None
-if not cap_720p and inference_height in (900, 810) and clip.height > inference_height:
-    original = clip
-    target_w = max(2, round(clip.width * inference_height / clip.height / 2) * 2)
-    clip = core.resize.Bicubic(clip, width=target_w, height=inference_height)
+if cap_720p and clip.height > 720:
+    width = max(2, round(clip.width * 360 / clip.height) * 2)
+    clip = core.resize.Bicubic(clip, width=width, height=720)
+
+original = clip
+if not cap_720p and inference_height in (900, 810, 768, 720) and clip.height > inference_height:
+    width = max(2, round(clip.width * inference_height / clip.height / 2) * 2)
+    clip = core.resize.Bicubic(clip, width=width, height=inference_height)
 
 # misc.SCDetect requiere formato YUV o Gray.
 if clip.format is None or clip.format.color_family == vs.RGB:
@@ -73,12 +77,12 @@ clip = core.misc.SCDetect(clip=clip, threshold=0.15)
 # Conversión a RGBS respetando la matriz de color de entrada.
 clip = core.resize.Bicubic(clip, format=vs.RGBS, matrix_in=matrix)
 
-# Interpolación 2x en GPU Vulkan con el modelo fijado.
+# Interpolación en GPU Vulkan con el modelo fijado.
 clip = core.rife.RIFE(
     clip,
     model_path=model_path,
-    factor_num=2,
-    factor_den=1,
+    factor_num=ratio.numerator,
+    factor_den=ratio.denominator,
     gpu_thread=max(1, min(gpu_thread, 4)),
     sc=True,
 )
@@ -86,12 +90,29 @@ clip = core.rife.RIFE(
 # Regreso a YUV420P10 preservando la matriz de color original.
 clip = core.resize.Bicubic(clip, format=vs.YUV420P10, matrix=matrix)
 
-if original is not None:
-    # SelectEvery e Interleave ajustan las duraciones de forma inversa.
+if clip.height != original.height:
+    clip = core.resize.Bicubic(clip, width=original.width, height=original.height)
+
+rgb = original.format is not None and original.format.color_family == vs.RGB
+base = core.resize.Bicubic(original, format=vs.YUV420P10, **({"matrix": matrix} if rgb else {}))
+if source_rate:
+    # Reservar la ranura de 60 Hz más cercana a cada original. FrameEval
+    # pide a Vulkan solo los huecos restantes (unos 36/s en cine de 24 fps).
+    synth = clip
+
+    def pick_frame(n):
+        num, den = ratio.numerator, ratio.denominator
+        index = (n * den + num // 2) // num
+        slot = (index * num + den // 2) // den
+        if slot == n and index < base.num_frames:
+            return base[index]
+        return synth
+
+    clip = core.std.FrameEval(synth, eval=pick_frame, clip_src=[base, synth])
+    clip = core.std.AssumeFPS(clip, fpsnum=60, fpsden=1)
+else:
+    # Conservar las duraciones variables del origen.
     mid = core.std.SelectEvery(clip, cycle=2, offsets=[1])
-    mid = core.resize.Spline36(mid, width=original.width, height=original.height)
-    rgb = original.format is not None and original.format.color_family == vs.RGB
-    base = core.resize.Bicubic(original, format=vs.YUV420P10, **({"matrix": matrix} if rgb else {}))
     clip = core.std.Interleave([base, mid])
 
 clip.set_output()

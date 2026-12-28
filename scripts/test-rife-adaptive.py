@@ -1,30 +1,42 @@
 """Run with target/debug/vs/python.exe scripts/test-rife-adaptive.py."""
 import json
 import sys
+from fractions import Fraction
 from pathlib import Path
-from time import perf_counter
 import vapoursynth as vs
 
 root = Path(__file__).resolve().parents[1]
 script = (root / "src/core/player/rife_live.vpy").read_text(encoding="utf8")
-model = Path(sys.executable).parent / "models/rife-v4.6_ensembleFalse"
+model = Path(sys.executable).parent / "models/rife-v4.17_lite_ensembleFalse"
 core = vs.core
-a = core.std.BlankClip(width=1920, height=1080, format=vs.YUV420P10,
-                       color=[256, 512, 512], length=60, fpsnum=24)
-b = core.std.BlankClip(a, color=[288, 512, 512])
-source = core.std.Interleave([a, b]).std.AssumeFPS(fpsnum=24)
-for height in (None, 900, 810):
-    opts = dict(model_path=str(model), inference_height=height)
-    exec(script, dict(video_in=source, user_data=json.dumps(opts)))
+
+
+def check(rate, height=810, cap=False):
+    a = core.std.BlankClip(width=1920, height=1080, format=vs.YUV420P10,
+                           color=[256, 512, 512], length=240, fpsnum=rate.numerator,
+                           fpsden=rate.denominator)
+    b = core.std.BlankClip(a, color=[288, 512, 512])
+    source = core.std.Interleave([a, b]).std.AssumeFPS(src=a)
+    opts = dict(model_path=str(model), inference_height=height, cap_720p=cap)
+    exec(script, dict(video_in=source, user_data=json.dumps(opts), container_fps=float(rate)))
     out = vs.get_output().clip
-    assert (out.width, out.height, out.fps, out.num_frames) == (1920, 1080, 48, 240)
-    for i in range(4):
-        f = out.get_frame(i)
-        assert f.props['_DurationNum'] * 48 == f.props['_DurationDen'], f.props
-        if height and i % 2 == 0:
-            assert bytes(f[0]) == bytes(source.get_frame(i // 2)[0])
-    start = perf_counter()
-    for frame in out[4:124].frames(prefetch=4):
-        pass
-    print(height, round(120 / (perf_counter() - start), 2), "fps", flush=True)
+    expected = 2 * rate if rate == 20 else 60
+    size = (1280, 720) if cap else (1920, 1080)
+    assert (out.width, out.height) == size
+    assert out.fps == expected and out.num_frames == source.num_frames * expected // rate
+    for n in (0, 1, 2, 3, 4, 5, 10, 17, 70, 201, 399, 400):
+        f = out.get_frame(n)
+        assert f.props["_DurationNum"] * expected == f.props["_DurationDen"]
+    if not cap:
+        for i in (0, 1, 2, 3, 4, 5, 8, 120, 239, 400):
+            slot = int(Fraction(i * expected, 1) / rate + Fraction(1, 2))
+            assert bytes(out.get_frame(slot)[0]) == bytes(source.get_frame(i)[0])
+    print(rate, "->", out.fps, size, height, "OK", flush=True)
     vs.clear_output()
+
+
+for fps in (Fraction(24000, 1001), 24, 25, Fraction(30000, 1001), 30, 20):
+    check(fps)
+check(24, 768)
+check(24, 720)
+check(24, None, True)

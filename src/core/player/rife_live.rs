@@ -188,7 +188,7 @@ enum AutoTestStage {
     Cap720p,
 }
 
-/// Auto-prueba guiada de «RIFE en vivo»: prueba primero resolución nativa (1080p) y, si la GPU no
+/// Auto-prueba guiada de «RIFE en vivo»: prueba primero la salida original adaptativa y, si la GPU no
 /// sostiene el ritmo según `RifeLiveWatchdog` (sin `estimated-vf-fps`), baja a 720p antes de
 /// recomendar `GPU Oversample`.
 #[derive(Debug, Clone)]
@@ -293,14 +293,16 @@ pub fn load_verified_vsscript(live: &RifeLiveEnv) -> Result<LoadedVsRuntime, Str
     })
 }
 
-/// Solo reduce el trabajo de los cuadros intermedios. El modo manual mantiene su propio limite.
+/// Solo reduce el trabajo de los cuadros intermedios. El modo manual mantiene su propio límite.
 #[must_use]
 pub fn next_inference_height(source: u32, current: Option<u16>, manual_720: bool) -> Option<u16> {
     if manual_720 {
         return None;
     }
     let limit = source.min(current.map_or(source, u32::from));
-    [900u16, 810].into_iter().find(|&h| u32::from(h) < limit)
+    [810u16, 768, 720]
+        .into_iter()
+        .find(|&h| u32::from(h) < limit)
 }
 
 /// Construye el argumento para `vf add @rife:vapoursynth=...` con escape por longitud `%len%` de `mpv`.
@@ -322,13 +324,13 @@ pub fn build_vf_add_spec(
         cap_720p,
         inference_height,
         matrix: colormatrix.unwrap_or(""),
-        gpu_thread: 2,
+        gpu_thread: 3,
     };
     let ud_json = serde_json::to_string(&payload)
         .map_err(|e| format!("Error serializando user-data: {e}"))?;
 
     Ok(format!(
-        "{RIFE_LIVE_VF_LABEL}:vapoursynth=file={}:buffered-frames=4:concurrent-frames=4:user-data={}",
+        "{RIFE_LIVE_VF_LABEL}:vapoursynth=file={}:buffered-frames=8:concurrent-frames=8:user-data={}",
         mpv_len_quote(vpy_str.as_ref()),
         mpv_len_quote(&ud_json),
     ))
@@ -381,7 +383,7 @@ fn detect_rife_live_in(vs_dir: &Path) -> Option<RifeLiveEnv> {
     let plugins_dir = vs_pkg.join("plugins");
     let misc_dll = plugins_dir.join("MiscFilters.dll");
     let rife_dll = plugins_dir.join("librife_windows_x86-64.dll");
-    let model_dir = vs_dir.join("models").join("rife-v4.6_ensembleFalse");
+    let model_dir = vs_dir.join("models").join("rife-v4.17_lite_ensembleFalse");
 
     if !vsscript_dll.is_file()
         || !misc_dll.is_file()
@@ -445,7 +447,7 @@ mod tests {
                 r"C:\Program Files\OtterSwiss\vs\Lib\site-packages\vapoursynth\plugins\librife_windows_x86-64.dll",
             ),
             model_dir: PathBuf::from(
-                r"C:\Program Files\OtterSwiss\vs\models\rife-v4.6_ensembleFalse",
+                r"C:\Program Files\OtterSwiss\vs\models\rife-v4.17_lite_ensembleFalse",
             ),
             vpy_path: PathBuf::from(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"),
         };
@@ -453,20 +455,21 @@ mod tests {
         let spec = build_vf_add_spec(&live, true, None, Some("bt.709")).expect("spec válida");
         assert!(spec.starts_with("@rife:vapoursynth=file=%"));
         assert!(spec.contains(r"C:\Program Files\OtterSwiss\vs\rife_live.vpy"));
-        assert!(spec.contains(":buffered-frames=4:concurrent-frames=4:user-data=%"));
+        assert!(spec.contains(":buffered-frames=8:concurrent-frames=8:user-data=%"));
         assert!(spec.contains("\"cap_720p\":true"));
         assert!(spec.contains("\"matrix\":\"bt.709\""));
-        assert!(spec.contains("rife-v4.6_ensembleFalse"));
-        let adaptive = build_vf_add_spec(&live, false, Some(900), None).expect("spec");
-        assert!(adaptive.contains(r#""inference_height":900"#));
+        assert!(spec.contains("rife-v4.17_lite_ensembleFalse"));
+        let adaptive = build_vf_add_spec(&live, false, Some(810), None).expect("spec");
+        assert!(adaptive.contains(r#""inference_height":810"#));
         assert!(adaptive.contains(r#""cap_720p":false"#));
     }
 
     #[test]
     fn reduce_solo_inferencia_sin_repetir_ni_ampliar() {
-        assert_eq!(next_inference_height(1080, None, false), Some(900));
-        assert_eq!(next_inference_height(1080, Some(900), false), Some(810));
-        assert_eq!(next_inference_height(1080, Some(810), false), None);
+        assert_eq!(next_inference_height(1080, None, false), Some(810));
+        assert_eq!(next_inference_height(1080, Some(810), false), Some(768));
+        assert_eq!(next_inference_height(1080, Some(768), false), Some(720));
+        assert_eq!(next_inference_height(1080, Some(720), false), None);
         assert_eq!(next_inference_height(900, None, false), Some(810));
         assert_eq!(next_inference_height(720, None, false), None);
         assert_eq!(next_inference_height(1080, None, true), None);
@@ -756,7 +759,7 @@ mod tests {
 
         let vs_pkg = base.join("Lib").join("site-packages").join("vapoursynth");
         let plugins = vs_pkg.join("plugins");
-        let model = base.join("models").join("rife-v4.6_ensembleFalse");
+        let model = base.join("models").join("rife-v4.17_lite_ensembleFalse");
         fs::create_dir_all(&plugins).expect("plugins");
         fs::create_dir_all(&model).expect("model");
         fs::write(base.join("python3.dll"), b"stub").expect("py3");

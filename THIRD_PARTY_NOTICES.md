@@ -59,9 +59,9 @@ The installer (`OtterSwiss-Setup-*.exe`, `OtterSwiss-Store-Setup-*.exe`) and the
 - **Upstream Project:** [styler00dollar/VapourSynth-RIFE-ncnn-Vulkan](https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/releases/tag/r9_mod_v33) (based on [HomeOfVapourSynthEvolution/VapourSynth-RIFE-ncnn-Vulkan](https://github.com/HomeOfVapourSynthEvolution/VapourSynth-RIFE-ncnn-Vulkan))
 - **Pinned Plugin Binary:** `librife_windows_x86-64.dll` (`r9_mod_v33`)
   - **SHA-256:** `36a25b471be88e6f915320c818022dc8657dd9beac22a8c3158bd7f4260cc410`
-- **Pinned Model (`rife-v4.6_ensembleFalse`, commit `c3ec6aabc07c8fa37a4f58d7fed9e2ad1fc1b13f`):**
-  - `flownet.param` SHA-256: `ae9b08af43fba97e27aa2c40c04c35b1a75f637b2d2b01a941fa94361ab25cbd`
-  - `flownet.bin` SHA-256: `03393cf14fe6d0af015d24d93bae1e5925f2828cb3b6555300a132643c617aa5`
+- **Pinned Model (`rife-v4.17_lite_ensembleFalse`, commit `c3ec6aabc07c8fa37a4f58d7fed9e2ad1fc1b13f`):**
+  - `flownet.param` SHA-256: `9f1018d743a40d774b5b2276bf7fdcf99417df2ef1486563f61723ae15bc149d`
+  - `flownet.bin` SHA-256: `3dfff8bc1bf8b95ea999baa44742d181936edca8b2dfda1231790dd64463c320`
 - **License:** MIT License (`licenses\VAPOURSYNTH-RIFE-MIT.txt`).
 - **Related Upstream Projects:** [Tencent/ncnn](https://github.com/Tencent/ncnn) (BSD 3-Clause), [hzwer/Practical-RIFE](https://github.com/hzwer/Practical-RIFE) (MIT).
 - **Compliance Note:** Runs locally on the user's Vulkan GPU inside `mpv`'s `vapoursynth` filter pipeline without writing temporary video frames to disk.

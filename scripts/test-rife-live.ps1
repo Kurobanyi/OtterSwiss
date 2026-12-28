@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
-PASO 1 (Prototipo): prueba RIFE en vivo dentro de libmpv-2.dll + VapourSynth R82 en Windows
-(p. ej. RX 5600 XT) a 1080p y 720p, midiendo el avance real de `time-pos` frente a tiempo real × `speed`,
-`frame-drop-count` y `vo-delayed-frame-count` sin escribir fotogramas ni vídeos en disco.
+Comprueba la salida 1080p60 de libmpv y el avance real con audio silenciado (TST-03).
+Usar una fuente CFR 1080p de 23,976, 24, 25, 29,97 o 30 FPS.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File scripts\test-rife-live.ps1 -VideoPath "C:\Videos\muestra_1080p.mkv" -Seconds 20
@@ -11,7 +10,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$VideoPath,
     [string]$TargetDir = "target\debug",
-    [int]$Seconds = 20
+    [ValidateRange(8, 3600)][int]$Seconds = 30,
+    [ValidateRange(0, 86400)][int]$StartAt = 0,
+    [ValidateSet(720,768,810,900,1080)][int]$Height = 810
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,7 +33,7 @@ $vsDir = Join-Path $resolvedTarget "vs"
 $vsscriptDll = Join-Path $vsDir "Lib\site-packages\vapoursynth\vsscript.dll"
 $miscDll = Join-Path $vsDir "Lib\site-packages\vapoursynth\plugins\MiscFilters.dll"
 $rifeDll = Join-Path $vsDir "Lib\site-packages\vapoursynth\plugins\librife_windows_x86-64.dll"
-$modelDir = Join-Path $vsDir "models\rife-v4.6_ensembleFalse"
+$modelDir = Join-Path $vsDir "models\rife-v4.17_lite_ensembleFalse"
 $vpyPath = Join-Path $vsDir "rife_live.vpy"
 
 foreach ($f in @($mpvDll, $vsscriptDll, $miscDll, $rifeDll, $vpyPath)) {
@@ -155,9 +156,9 @@ public static class RifeLiveBench {
             mpvSetOpt(ctx, Utf8Z("vo"), Utf8Z("gpu-next,gpu"));
             mpvSetOpt(ctx, Utf8Z("gpu-api"), Utf8Z("d3d11"));
             mpvSetOpt(ctx, Utf8Z("hwdec"), Utf8Z("auto-copy-safe"));
-            mpvSetOpt(ctx, Utf8Z("video-sync"), Utf8Z("display-vdrop"));
-            mpvSetOpt(ctx, Utf8Z("interpolation"), Utf8Z("yes"));
-            mpvSetOpt(ctx, Utf8Z("tscale"), Utf8Z("oversample"));
+            mpvSetOpt(ctx, Utf8Z("video-sync"), Utf8Z("audio"));
+            mpvSetOpt(ctx, Utf8Z("interpolation"), Utf8Z("no"));
+            mpvSetOpt(ctx, Utf8Z("start"), Utf8Z("$StartAt"));
             mpvSetOpt(ctx, Utf8Z("mute"), Utf8Z("yes"));
             mpvSetOpt(ctx, Utf8Z("ytdl"), Utf8Z("no"));
             mpvSetOpt(ctx, Utf8Z("load-scripts"), Utf8Z("no"));
@@ -167,7 +168,7 @@ public static class RifeLiveBench {
             if (rc < 0) throw new Exception("mpv_initialize falló: " + rc);
 
             string vfSpec = "@rife:vapoursynth=file=" + MpvLenQuote(vpyPath)
-                + ":buffered-frames=4:concurrent-frames=4:user-data=" + MpvLenQuote(userDataJson);
+                + ":buffered-frames=8:concurrent-frames=8:user-data=" + MpvLenQuote(userDataJson);
             int vfRc = RunCmd(mpvCmd, ctx, "vf", "add", vfSpec);
             if (vfRc < 0) throw new Exception("vf add @rife falló: " + vfRc);
 
@@ -191,6 +192,10 @@ public static class RifeLiveBench {
             double slowStreakSecs = 0.0;
             double maxSlowStreakSecs = 0.0;
             long activeDrops = 0;
+            int valid = 0;
+            double maxSync = 0, fps = 0;
+            string size = "";
+            long firstDecoderDrops = -1, decoderDrops = 0;
 
             for (int i = 0; i < durationSecs; i++) {
                 Thread.Sleep(1000);
@@ -220,6 +225,18 @@ public static class RifeLiveBench {
                     continue;
                 }
 
+                size = GetProp(mpvGetProp, mpvFree, ctx, "video-out-params/w") + "x" +
+                    GetProp(mpvGetProp, mpvFree, ctx, "video-out-params/h");
+                double sync;
+                bool hasDecoder = long.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "decoder-frame-drop-count"), out decoderDrops);
+                if (hasDecoder && firstDecoderDrops < 0) firstDecoderDrops = decoderDrops;
+                if (hasDecoder && size == "1920x1080"
+                    && double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "estimated-vf-fps"), NumberStyles.Float, CultureInfo.InvariantCulture, out fps)
+                    && Math.Abs(fps - 60) < 0.1
+                    && double.TryParse(GetProp(mpvGetProp, mpvFree, ctx, "avsync"), NumberStyles.Float, CultureInfo.InvariantCulture, out sync)) {
+                    valid++;
+                    maxSync = Math.Max(maxSync, Math.Abs(sync));
+                }
                 if (!hasBaseline) {
                     hasBaseline = true;
                     prevWall = nowWall;
@@ -266,12 +283,14 @@ public static class RifeLiveBench {
             double progressRatio = expectedMediaSecs > 0.1 ? (actualMediaSecs / expectedMediaSecs) : 0.0;
             bool ok = vfActive.IndexOf("vapoursynth", StringComparison.OrdinalIgnoreCase) >= 0
                 && expectedMediaSecs >= 5.0
-                && progressRatio >= 0.85
+                && valid == durationSecs && maxSync < 0.050
+                && activeDrops == 0 && decoderDrops == firstDecoderDrops
+                && Math.Abs(progressRatio - 1) < 0.01
                 && maxSlowStreakSecs < 5.0;
 
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "estado={0} | src_fps={1:F3} | avance={2:F1}% ({3:F2}s/{4:F2}s) | max_racha_lenta={5:F1}s | drops={6} | vo_delayed={7} | vf={8}",
+                "estado={0} | src_fps={1:F3} | avance={2:F1}% ({3:F2}s/{4:F2}s) | max_racha_lenta={5:F1}s | drops={6} | vo_delayed={7} | salida={8}@{9:F3} | max_av_ms={10:F2} | decoder_drops={11} | muestras_60={12}",
                 ok ? "OK" : "INSUFICIENTE",
                 srcFps,
                 progressRatio * 100.0,
@@ -280,7 +299,7 @@ public static class RifeLiveBench {
                 maxSlowStreakSecs,
                 activeDrops,
                 delayed,
-                vfActive
+                size, fps, maxSync * 1000, decoderDrops - firstDecoderDrops, valid
             );
         } finally {
             mpvDestroy(ctx);
@@ -291,24 +310,17 @@ public static class RifeLiveBench {
 
 Add-Type -TypeDefinition $csharp -Language CSharp
 
-foreach ($case in @(
-    @{ Name = "1080p (nativo)"; Cap720p = $false },
-    @{ Name = "900p -> 1080p"; Cap720p = $false; Height = 900 },
-    @{ Name = "810p -> 1080p"; Cap720p = $false; Height = 810 },
-    @{ Name = "720p (cap_720p)"; Cap720p = $true }
-)) {
-    Write-Host ""
-    Write-Host "=== Probando RIFE en vivo: $($case.Name) durante ${Seconds}s ===" -ForegroundColor Cyan
-    $ud = @{
-        model_path = $modelDir
-        misc_dll   = $miscDll
-        rife_dll   = $rifeDll
-        cap_720p   = $case.Cap720p
-        inference_height = $case.Height
-        matrix     = "bt.709"
-        gpu_thread = 2
-    } | ConvertTo-Json -Compress
+$ud = @{
+    model_path = $modelDir
+    misc_dll   = $miscDll
+    rife_dll   = $rifeDll
+    cap_720p   = $false
+    inference_height = $Height
+    matrix     = "bt.709"
+    gpu_thread = 3
+} | ConvertTo-Json -Compress
 
-    $res = [RifeLiveBench]::RunCase($mpvDll, $vsDir, $vsscriptDll, $vpyPath, $ud, (Resolve-Path -LiteralPath $VideoPath).Path, $Seconds)
-    Write-Host $res
-}
+Write-Host "RIFE Lite, inferencia ${Height}p, inicio ${StartAt}s"
+$res = [RifeLiveBench]::RunCase($mpvDll, $vsDir, $vsscriptDll, $vpyPath, $ud, (Resolve-Path -LiteralPath $VideoPath).Path, $Seconds)
+Write-Host $res
+if (-not $res.StartsWith("estado=OK")) { exit 1 }

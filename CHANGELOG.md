@@ -1,5 +1,12 @@
 # Changelog — OtterSwiss
 
+## Experimental Dev 2 - 1080p60
+
+- RIFE en vivo usa el modelo 4.17 Lite con tres hilos Vulkan y ocho cuadros concurrentes. Reconstruir el entorno con `scripts/ensure-vapoursynth.ps1` para incluir los pesos nuevos.
+- Para 23,976/24/25/29,97/30 FPS constantes, cada original ocupa el instante de 60 Hz más cercano (hasta 8,34 ms de diferencia). Solo los huecos requieren inferencia. Se conserva el modo 2× para las demás frecuencias. La salida automática conserva la resolución y la inferencia comienza en 810p, con pasos a 768p y 720p. El selector manual de 720p también reduce la salida.
+- Se sincroniza con el audio sin una segunda interpolación. Los cuadros generados pueden perder detalle fino. El metraje de frecuencia variable con cabecera de frecuencia constante puede presentar desajustes.
+- Prueba local en RX 7600 con MP4 1080p23,976 y audio: 60 muestras a 1080p60, avance 100 %, 0 descartes tras calentamiento. Repetir con `./scripts/test-rife-live.ps1 -VideoPath muestra.mp4 -StartAt 420 -Seconds 60 -Height 810`. Prueba del filtro y los originales: `target/debug/vs/python.exe scripts/test-rife-adaptive.py`.
+
 ## Experimental Dev 1
 
 - RIFE en vivo conserva los originales y prueba inferencia a 900p y 810p antes de volver a Oversample por lentitud. El modo manual a 720p sigue disponible y la autoprueba puede probarlo al final.

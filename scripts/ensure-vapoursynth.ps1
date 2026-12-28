@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Instala y verifica por SHA-256 el entorno portable de VapourSynth + Python 3.12 + MiscFilters +
-VapourSynth-RIFE-ncnn-Vulkan (`r9_mod_v33`, modelo `rife-v4.6_ensembleFalse`) en `<TargetDir>\vs\`.
+VapourSynth-RIFE-ncnn-Vulkan (`r9_mod_v33`, modelo `rife-v4.17_lite_ensembleFalse`) en `<TargetDir>\vs\`.
 #>
 param(
     [string]$TargetDir = "target\debug"
@@ -26,10 +26,10 @@ $RifePluginUrl = "https://github.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan
 $RifePluginSha256 = "36a25b471be88e6f915320c818022dc8657dd9beac22a8c3158bd7f4260cc410"
 
 $RifeCommit = "c3ec6aabc07c8fa37a4f58d7fed9e2ad1fc1b13f"
-$ModelParamUrl = "https://raw.githubusercontent.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/$RifeCommit/models/rife-v4.6_ensembleFalse/flownet.param"
-$ModelParamSha256 = "ae9b08af43fba97e27aa2c40c04c35b1a75f637b2d2b01a941fa94361ab25cbd"
-$ModelBinUrl = "https://raw.githubusercontent.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/$RifeCommit/models/rife-v4.6_ensembleFalse/flownet.bin"
-$ModelBinSha256 = "03393cf14fe6d0af015d24d93bae1e5925f2828cb3b6555300a132643c617aa5"
+$ModelParamUrl = "https://raw.githubusercontent.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/$RifeCommit/models/rife-v4.17_lite_ensembleFalse/flownet.param"
+$ModelParamSha256 = "9f1018d743a40d774b5b2276bf7fdcf99417df2ef1486563f61723ae15bc149d"
+$ModelBinUrl = "https://raw.githubusercontent.com/styler00dollar/VapourSynth-RIFE-ncnn-Vulkan/$RifeCommit/models/rife-v4.17_lite_ensembleFalse/flownet.bin"
+$ModelBinSha256 = "3dfff8bc1bf8b95ea999baa44742d181936edca8b2dfda1231790dd64463c320"
 
 function Assert-Sha256 {
     param(
@@ -54,7 +54,7 @@ $vsDir = Join-Path $TargetDir "vs"
 $sitePackages = Join-Path $vsDir "Lib\site-packages"
 $vsPkgDir = Join-Path $sitePackages "vapoursynth"
 $pluginsDir = Join-Path $vsPkgDir "plugins"
-$modelDir = Join-Path $vsDir "models\rife-v4.6_ensembleFalse"
+$modelDir = Join-Path $vsDir "models\rife-v4.17_lite_ensembleFalse"
 
 $vsscriptDll = Join-Path $vsPkgDir "vsscript.dll"
 $pythonDll = Join-Path $vsDir "python312.dll"
@@ -180,10 +180,10 @@ if (-not (Test-Path $rifeDll)) {
     Remove-Item $tmpDll -Force -ErrorAction SilentlyContinue
 }
 
-# 5. Modelo rife-v4.6_ensembleFalse (commit fijado de r9_mod_v33)
+# 5. Modelo rife-v4.17_lite_ensembleFalse (commit fijado de r9_mod_v33)
 if (-not (Test-Path $modelParam)) {
-    Write-Host "Descargando modelo rife-v4.6_ensembleFalse/flownet.param..."
-    $tmpParam = Join-Path $env:TEMP "otterswiss_rife_v46_flownet.param"
+    Write-Host "Descargando modelo rife-v4.17_lite_ensembleFalse/flownet.param..."
+    $tmpParam = Join-Path $env:TEMP "otterswiss_rife_v417lite_flownet.param"
     Invoke-WebRequest -Uri $ModelParamUrl -OutFile $tmpParam
     Assert-Sha256 -FilePath $tmpParam -Expected $ModelParamSha256 -Label "flownet.param"
     Copy-Item -Path $tmpParam -Destination $modelParam -Force
@@ -191,8 +191,8 @@ if (-not (Test-Path $modelParam)) {
 }
 
 if (-not (Test-Path $modelBin)) {
-    Write-Host "Descargando modelo rife-v4.6_ensembleFalse/flownet.bin..."
-    $tmpBin = Join-Path $env:TEMP "otterswiss_rife_v46_flownet.bin"
+    Write-Host "Descargando modelo rife-v4.17_lite_ensembleFalse/flownet.bin..."
+    $tmpBin = Join-Path $env:TEMP "otterswiss_rife_v417lite_flownet.bin"
     Invoke-WebRequest -Uri $ModelBinUrl -OutFile $tmpBin
     Assert-Sha256 -FilePath $tmpBin -Expected $ModelBinSha256 -Label "flownet.bin"
     Copy-Item -Path $tmpBin -Destination $modelBin -Force

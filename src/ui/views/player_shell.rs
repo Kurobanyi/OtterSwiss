@@ -918,7 +918,16 @@ impl EngineRuntime {
     }
 
     fn activate_rife_live(&mut self) {
-        self.activate_rife_profile(None);
+        // La salida conserva los originales. Solo el paso neuronal usa el tope.
+        let height = next_inference_height(
+            self.mpv
+                .get_property_string("video-params/h")
+                .and_then(|h| h.parse().ok())
+                .unwrap_or(1080),
+            None,
+            self.state.rife_live_720p,
+        );
+        self.activate_rife_profile(height);
     }
 
     fn activate_rife_profile(&mut self, height: Option<u16>) {
@@ -956,7 +965,12 @@ impl EngineRuntime {
 
         let _ = self.mpv.command(&["vf", "remove", RIFE_LIVE_VF_LABEL]);
         let _ = self.mpv.set_property_string("hwdec", MPV_HWDEC_RIFE_LIVE);
-        self.apply_gpu_tscale("oversample", "0.0", "0.0");
+        // RIFE ya entrega la cadencia final. Evitar una segunda interpolación
+        // y usar el reloj de audio durante la reproducción neuronal.
+        let _ = self.mpv.set_property_string("interpolation", "no");
+        let _ = self
+            .mpv
+            .set_property_string("video-sync", MPV_VIDEO_SYNC_OFF);
 
         if let Err(e) = self.mpv.command(&["vf", "add", &spec]) {
             self.fallback_rife_live_to_oversample(&format!("{} {e}", txt.rife_live_failed));
@@ -966,8 +980,18 @@ impl EngineRuntime {
         self.inference_height = height;
         self.rife_live_watchdog = Some(RifeLiveWatchdog::new(Instant::now()));
         self.state.smooth = SmoothMode::RifeLive;
-        let label = if let Some(h) = height {
-            format!("{} (RIFE {h}p)", txt.rife_live_active)
+        self.show_rife_profile();
+    }
+
+    fn show_rife_profile(&mut self) {
+        let txt = strings(self.is_en).multimedia;
+        let label = if let Some(h) = self.inference_height {
+            let output = self
+                .mpv
+                .get_property_string("video-params/h")
+                .map(|v| format!(" → {v}p"))
+                .unwrap_or_default();
+            format!("{} · {h}p{output}", txt.rife_live_active)
         } else if self.state.rife_live_720p {
             format!("{} (720p)", txt.rife_live_active)
         } else {
@@ -1121,8 +1145,8 @@ impl EngineRuntime {
                     self.state.auto_test_active = false;
                     match rec {
                         RifeRecommendation::FullRes1080p => {
-                            if let Some(h) = self.inference_height {
-                                self.show_toast(&format!("{} (RIFE {h}p)", txt.rife_live_active));
+                            if self.inference_height.is_some() {
+                                self.show_rife_profile();
                             } else {
                                 self.show_toast(txt.rife_autotest_rec_1080p);
                             }
