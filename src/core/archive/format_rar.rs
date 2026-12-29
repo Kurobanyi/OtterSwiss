@@ -84,7 +84,7 @@ pub(super) fn extract_rar(
             }
             RarEvent::End { .. } => {
                 if let Some((out_file, rel_display)) = active_file.take() {
-                    out_file.sync_all()?;
+                    drop(out_file);
                     tel.tick(Some(&rel_display), written, files_done, false);
                 }
                 Ok(true)
