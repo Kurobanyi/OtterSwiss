@@ -736,3 +736,445 @@ fn detect_format(file: &mut File) -> Result<u8, String> {
     }
     Err("El archivo no tiene firma RAR 5.0/7.0 ni RAR 1.5-4.x".into())
 }
+
+#[cfg(test)]
+mod api_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "otter_unrar_api_{tag}_{}_{id}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn encode_vint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn rar5_block(head_type: u64, head_flags: u64, body: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut inner = Vec::new();
+        encode_vint(head_type, &mut inner);
+        let flags = head_flags | if data.is_empty() { 0 } else { 0x0002 };
+        encode_vint(flags, &mut inner);
+        if !data.is_empty() {
+            encode_vint(data.len() as u64, &mut inner);
+        }
+        inner.extend_from_slice(body);
+        let mut hdr = Vec::new();
+        encode_vint(inner.len() as u64, &mut hdr);
+        hdr.extend_from_slice(&inner);
+        let crc = !crc32_update(0xFFFF_FFFF, &hdr);
+        let mut out = crc.to_le_bytes().to_vec();
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(data);
+        out
+    }
+
+    fn rar5_file_body(
+        name: &str,
+        unpacked_size: u64,
+        crc32: u32,
+        extra: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let mut body = Vec::new();
+        encode_vint(headers5::FHFL_CRC32, &mut body);
+        encode_vint(unpacked_size, &mut body);
+        encode_vint(0, &mut body);
+        body.extend_from_slice(&crc32.to_le_bytes());
+        encode_vint(0, &mut body);
+        encode_vint(0, &mut body);
+        encode_vint(name.len() as u64, &mut body);
+        body.extend_from_slice(name.as_bytes());
+        if let Some(ex) = extra {
+            body.extend_from_slice(ex);
+        }
+        body
+    }
+
+    fn rar5_file_block(
+        name: &str,
+        head_flags: u64,
+        unpacked_size: u64,
+        crc32: u32,
+        extra: Option<&[u8]>,
+        data: &[u8],
+    ) -> Vec<u8> {
+        let mut inner = Vec::new();
+        encode_vint(headers5::HEAD5_FILE, &mut inner);
+        let mut flags = head_flags;
+        if extra.is_some() {
+            flags |= 0x0001;
+        }
+        if !data.is_empty() {
+            flags |= 0x0002;
+        }
+        encode_vint(flags, &mut inner);
+        if let Some(ex) = extra {
+            encode_vint(ex.len() as u64, &mut inner);
+        }
+        if !data.is_empty() {
+            encode_vint(data.len() as u64, &mut inner);
+        }
+        inner.extend_from_slice(&rar5_file_body(name, unpacked_size, crc32, extra));
+        let mut hdr = Vec::new();
+        encode_vint(inner.len() as u64, &mut hdr);
+        hdr.extend_from_slice(&inner);
+        let crc = !crc32_update(0xFFFF_FFFF, &hdr);
+        let mut out = crc.to_le_bytes().to_vec();
+        out.extend_from_slice(&hdr);
+        out.extend_from_slice(data);
+        out
+    }
+
+    #[cfg(feature = "accelerated")]
+    fn aes256_cbc_encrypt(key: &[u8; 32], iv: &[u8; 16], plain: &[u8]) -> Vec<u8> {
+        use ::aes::cipher::{BlockEncryptMut, KeyIvInit};
+        let mut buf = plain.to_vec();
+        let rem = buf.len() % 16;
+        if rem != 0 {
+            buf.resize(buf.len() + (16 - rem), 0);
+        }
+        let mut enc = ::cbc::Encryptor::<::aes::Aes256>::new(key.into(), iv.into());
+        for chunk in buf.chunks_exact_mut(16) {
+            enc.encrypt_block_mut(chunk.into());
+        }
+        buf
+    }
+
+    #[cfg(feature = "accelerated")]
+    fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], plain: &[u8]) -> Vec<u8> {
+        use ::aes::cipher::{BlockEncryptMut, KeyIvInit};
+        let mut buf = plain.to_vec();
+        let rem = buf.len() % 16;
+        if rem != 0 {
+            buf.resize(buf.len() + (16 - rem), 0);
+        }
+        let mut enc = ::cbc::Encryptor::<::aes::Aes128>::new(key.into(), iv.into());
+        for chunk in buf.chunks_exact_mut(16) {
+            enc.encrypt_block_mut(chunk.into());
+        }
+        buf
+    }
+
+    #[cfg(feature = "accelerated")]
+    #[test]
+    fn rar5_password_correct_wrong_and_missing() {
+        let dir = temp_dir("rar5_pwd");
+        let path = dir.join("secret.rar");
+        let plain = b"Hola OtterSwiss RAR5 cifrado!";
+        let crc = !crc32_update(0xFFFF_FFFF, plain);
+        let salt = [0x11u8; 16];
+        let iv = [0x22u8; 16];
+        let lg2_count = 1u8;
+        let (key, _hash_key, psw_check_val) = pbkdf2_rar5(b"nutria123", &salt, lg2_count);
+        let mut psw_check = [0u8; 8];
+        for (i, &b) in psw_check_val.iter().enumerate() {
+            psw_check[i % 8] ^= b;
+        }
+        let cipher = aes256_cbc_encrypt(&key, &iv, plain);
+
+        let mut rec = Vec::new();
+        encode_vint(headers5::FHEXTRA_CRYPT, &mut rec);
+        encode_vint(0, &mut rec);
+        encode_vint(0x01, &mut rec);
+        rec.push(lg2_count);
+        rec.extend_from_slice(&salt);
+        rec.extend_from_slice(&iv);
+        rec.extend_from_slice(&psw_check);
+        rec.extend_from_slice(&[0u8; 4]);
+        let mut extra = Vec::new();
+        encode_vint(rec.len() as u64, &mut extra);
+        extra.extend_from_slice(&rec);
+
+        let mut rar = RAR5_SIGNATURE.to_vec();
+        rar.extend_from_slice(&rar5_block(headers5::HEAD5_MAIN, 0, &[0], &[]));
+        rar.extend_from_slice(&rar5_file_block(
+            "secreto.txt",
+            0,
+            plain.len() as u64,
+            crc,
+            Some(&extra),
+            &cipher,
+        ));
+        rar.extend_from_slice(&rar5_block(headers5::HEAD5_ENDARC, 0, &[0], &[]));
+        std::fs::write(&path, &rar).unwrap();
+
+        let arch_no_pwd = RarArchive::open(&path, None).unwrap();
+        assert!(arch_no_pwd.entries()[0].is_encrypted);
+        let err_missing = arch_no_pwd.extract_all(|_| Ok(true), |e| e).unwrap_err();
+        assert!(err_missing.contains("se requiere contraseña"));
+
+        let arch_bad = RarArchive::open(&path, Some("mala")).unwrap();
+        let err_bad = arch_bad.extract_all(|_| Ok(true), |e| e).unwrap_err();
+        assert!(err_bad.contains("Contraseña incorrecta"));
+
+        let arch_ok = RarArchive::open(&path, Some("nutria123")).unwrap();
+        let mut out = Vec::new();
+        arch_ok
+            .extract_all(
+                |ev| {
+                    if let RarEvent::Chunk { data, .. } = ev {
+                        out.extend_from_slice(data);
+                    }
+                    Ok::<bool, String>(true)
+                },
+                |e| e,
+            )
+            .unwrap();
+        assert_eq!(out, plain);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "accelerated")]
+    #[test]
+    fn rar5_encrypted_headers_hp_correct_wrong_and_missing() {
+        let dir = temp_dir("rar5_hp");
+        let path = dir.join("secret_hp.rar");
+        let plain = b"Contenido con cabeceras cifradas -hp";
+        let crc = !crc32_update(0xFFFF_FFFF, plain);
+        let salt = [0x33u8; 16];
+        let iv = [0x44u8; 16];
+        let lg2_count = 1u8;
+        let (key, _, psw_check_val) = pbkdf2_rar5(b"clave-hp", &salt, lg2_count);
+        let mut psw_check = [0u8; 8];
+        for (i, &b) in psw_check_val.iter().enumerate() {
+            psw_check[i % 8] ^= b;
+        }
+
+        let mut crypt_body = Vec::new();
+        encode_vint(0, &mut crypt_body);
+        encode_vint(0x01, &mut crypt_body);
+        crypt_body.push(lg2_count);
+        crypt_body.extend_from_slice(&salt);
+        crypt_body.extend_from_slice(&psw_check);
+        crypt_body.extend_from_slice(&[0u8; 4]);
+
+        let encrypt_hdr = |block: &[u8]| -> Vec<u8> {
+            let mut out = iv.to_vec();
+            out.extend_from_slice(&aes256_cbc_encrypt(&key, &iv, block));
+            out
+        };
+
+        let main_hdr = rar5_block(headers5::HEAD5_MAIN, 0, &[0], &[]);
+        let file_block = rar5_file_block("oculto.txt", 0, plain.len() as u64, crc, None, plain);
+        let file_hdr_len = file_block.len() - plain.len();
+        let end_hdr = rar5_block(headers5::HEAD5_ENDARC, 0, &[0], &[]);
+
+        let mut rar = RAR5_SIGNATURE.to_vec();
+        rar.extend_from_slice(&rar5_block(headers5::HEAD5_CRYPT, 0, &crypt_body, &[]));
+        rar.extend_from_slice(&encrypt_hdr(&main_hdr));
+        rar.extend_from_slice(&encrypt_hdr(&file_block[..file_hdr_len]));
+        rar.extend_from_slice(plain);
+        rar.extend_from_slice(&encrypt_hdr(&end_hdr));
+        std::fs::write(&path, &rar).unwrap();
+
+        let err_missing = RarArchive::open(&path, None).err().unwrap();
+        assert!(err_missing.contains("-hp"));
+
+        let err_bad = RarArchive::open(&path, Some("otra")).err().unwrap();
+        assert!(err_bad.contains("contraseña incorrecta"));
+
+        let arch = RarArchive::open(&path, Some("clave-hp")).unwrap();
+        assert_eq!(arch.entries().len(), 1);
+        assert_eq!(arch.entries()[0].name, "oculto.txt");
+        let mut out = Vec::new();
+        arch.extract_all(
+            |ev| {
+                if let RarEvent::Chunk { data, .. } = ev {
+                    out.extend_from_slice(data);
+                }
+                Ok::<bool, String>(true)
+            },
+            |e| e,
+        )
+        .unwrap();
+        assert_eq!(out, plain);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "accelerated")]
+    #[test]
+    fn rar3_encrypted_wrong_password_fails_with_crc() {
+        let dir = temp_dir("rar3_pwd");
+        let path = dir.join("rar3_secret.rar");
+        let plain = b"Texto cifrado en RAR3 AES-128-CBC";
+        let crc = !crc32_update(0xFFFF_FFFF, plain);
+        let salt = [0x55u8; 8];
+        let (key, iv) = crypt_old::rar3_derive_key_iv("rar3clave", &salt);
+        let cipher = aes128_cbc_encrypt(&key, &iv, plain);
+
+        let build_old_hdr = |head_type: u8, flags: u16, extra: &[u8]| -> Vec<u8> {
+            let size = (7 + extra.len()) as u16;
+            let mut hdr = vec![0u8, 0u8, head_type];
+            hdr.extend_from_slice(&flags.to_le_bytes());
+            hdr.extend_from_slice(&size.to_le_bytes());
+            hdr.extend_from_slice(extra);
+            let crc16 = (!crc32_update(0xFFFF_FFFF, &hdr[2..])) as u16;
+            hdr[0..2].copy_from_slice(&crc16.to_le_bytes());
+            hdr
+        };
+
+        let mut rar = RAR4_SIGNATURE.to_vec();
+        rar.extend_from_slice(&build_old_hdr(0x73, 0, &[0u8; 6]));
+
+        let name = b"clave3.txt";
+        let mut fextra = Vec::new();
+        fextra.extend_from_slice(&(cipher.len() as u32).to_le_bytes());
+        fextra.extend_from_slice(&(plain.len() as u32).to_le_bytes());
+        fextra.push(2);
+        fextra.extend_from_slice(&crc.to_le_bytes());
+        fextra.extend_from_slice(&0u32.to_le_bytes());
+        fextra.push(29);
+        fextra.push(0x30);
+        fextra.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        fextra.extend_from_slice(&0u32.to_le_bytes());
+        fextra.extend_from_slice(name);
+        fextra.extend_from_slice(&salt);
+        rar.extend_from_slice(&build_old_hdr(0x74, 0x8000 | 0x0004 | 0x0400, &fextra));
+        rar.extend_from_slice(&cipher);
+        rar.extend_from_slice(&build_old_hdr(0x7b, 0, &[]));
+        std::fs::write(&path, &rar).unwrap();
+
+        let arch_no_pwd = RarArchive::open(&path, None).unwrap();
+        assert!(arch_no_pwd.entries()[0].is_encrypted);
+        assert!(arch_no_pwd.extract_all(|_| Ok(true), |e| e).is_err());
+
+        let arch_bad = RarArchive::open(&path, Some("incorrecta")).unwrap();
+        let err_bad = arch_bad.extract_all(|_| Ok(true), |e| e).unwrap_err();
+        assert!(err_bad.contains("CRC"));
+
+        let arch_ok = RarArchive::open(&path, Some("rar3clave")).unwrap();
+        let mut out = Vec::new();
+        arch_ok
+            .extract_all(
+                |ev| {
+                    if let RarEvent::Chunk { data, .. } = ev {
+                        out.extend_from_slice(data);
+                    }
+                    Ok::<bool, String>(true)
+                },
+                |e| e,
+            )
+            .unwrap();
+        assert_eq!(out, plain);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rar5_multivolume_extracts_split_file() {
+        let dir = temp_dir("rar5_vols");
+        let part1 = dir.join("backup.part1.rar");
+        let part2 = dir.join("backup.part2.rar");
+        let full = b"Primera mitad del volumen + segunda mitad del volumen!";
+        let (p1, p2) = full.split_at(24);
+        let crc_p1 = !crc32_update(0xFFFF_FFFF, p1);
+        let crc = !crc32_update(0xFFFF_FFFF, full);
+
+        let mut v1 = RAR5_SIGNATURE.to_vec();
+        v1.extend_from_slice(&rar5_block(headers5::HEAD5_MAIN, 0, &[0x01], &[]));
+        v1.extend_from_slice(&rar5_file_block(
+            "split.txt",
+            0x0010,
+            full.len() as u64,
+            crc_p1,
+            None,
+            p1,
+        ));
+        v1.extend_from_slice(&rar5_block(headers5::HEAD5_ENDARC, 0, &[0x01], &[]));
+
+        let mut v2 = RAR5_SIGNATURE.to_vec();
+        v2.extend_from_slice(&rar5_block(headers5::HEAD5_MAIN, 0, &[0x03, 0x01], &[]));
+        v2.extend_from_slice(&rar5_file_block(
+            "split.txt",
+            0x0008,
+            full.len() as u64,
+            crc,
+            None,
+            p2,
+        ));
+        v2.extend_from_slice(&rar5_block(headers5::HEAD5_ENDARC, 0, &[0x00], &[]));
+
+        std::fs::write(&part1, &v1).unwrap();
+        std::fs::write(&part2, &v2).unwrap();
+
+        let arch = RarArchive::open(&part1, None).unwrap();
+        assert_eq!(arch.entries().len(), 1);
+        let mut out = Vec::new();
+        arch.extract_all(
+            |ev| {
+                if let RarEvent::Chunk { data, .. } = ev {
+                    out.extend_from_slice(data);
+                }
+                Ok::<bool, String>(true)
+            },
+            |e| e,
+        )
+        .unwrap();
+        assert_eq!(out, full);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rar5_cancellation_and_malicious_path() {
+        let dir = temp_dir("rar5_cancel_path");
+        let path = dir.join("evil_and_cancel.rar");
+        let payload = b"contenido";
+        let crc = !crc32_update(0xFFFF_FFFF, payload);
+
+        let mut rar = RAR5_SIGNATURE.to_vec();
+        rar.extend_from_slice(&rar5_block(headers5::HEAD5_MAIN, 0, &[0], &[]));
+        rar.extend_from_slice(&rar5_file_block(
+            "../escape.txt",
+            0,
+            payload.len() as u64,
+            crc,
+            None,
+            payload,
+        ));
+        rar.extend_from_slice(&rar5_file_block(
+            "ok.txt",
+            0,
+            payload.len() as u64,
+            crc,
+            None,
+            payload,
+        ));
+        rar.extend_from_slice(&rar5_block(headers5::HEAD5_ENDARC, 0, &[0], &[]));
+        std::fs::write(&path, &rar).unwrap();
+
+        let arch = RarArchive::open(&path, None).unwrap();
+
+        let cancelled = arch.extract_all(|_| Err("CANCELLED".to_string()), |e| e);
+        assert_eq!(cancelled.unwrap_err(), "CANCELLED");
+
+        let rejected = arch.extract_all(
+            |ev| match ev {
+                RarEvent::Begin { entry, .. } if entry.name.contains("..") => {
+                    Err("MALICIOUS_PATH".to_string())
+                }
+                _ => Ok(true),
+            },
+            |e| e,
+        );
+        assert_eq!(rejected.unwrap_err(), "MALICIOUS_PATH");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

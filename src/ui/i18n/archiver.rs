@@ -19,6 +19,12 @@ pub struct ArchiverStrings {
     pub format: &'static str,
     pub supported_formats: &'static str,
     pub source_path_does_not_exist: &'static str,
+    pub password_title: &'static str,
+    pub password_hint: &'static str,
+    pub password_label: &'static str,
+    pub password_placeholder: &'static str,
+    pub password_wrong: &'static str,
+    pub password_submit: &'static str,
     pub done_processed: fn(&dyn std::fmt::Display, &dyn std::fmt::Display) -> String,
 }
 
@@ -41,6 +47,12 @@ pub static ES: ArchiverStrings = ArchiverStrings {
     format: "Formato",
     supported_formats: "Al descomprimir: ZIP, RAR (vía OtterUnrar), 7Z, TAR y TAR.GZ. Al comprimir: ZIP, 7Z y TAR.GZ.",
     source_path_does_not_exist: "La ruta de origen no existe.",
+    password_title: "Archivo protegido con contraseña",
+    password_hint: "Introduce la contraseña para descifrar y extraer el archivo. No se guarda ni se registra.",
+    password_label: "Contraseña",
+    password_placeholder: "Escribe la contraseña…",
+    password_wrong: "Contraseña incorrecta. Inténtalo de nuevo.",
+    password_submit: "Descomprimir",
     done_processed: |a0, dest_display| format!("Listo: {a0} procesados. Destino: {dest_display}"),
 };
 
@@ -63,6 +75,12 @@ pub static EN: ArchiverStrings = ArchiverStrings {
     format: "Format",
     supported_formats: "When extracting: ZIP, RAR (via OtterUnrar), 7Z, TAR and TAR.GZ. When compressing: ZIP, 7Z and TAR.GZ.",
     source_path_does_not_exist: "Source path does not exist.",
+    password_title: "Password-protected archive",
+    password_hint: "Enter the password to decrypt and extract this archive. It is never saved or logged.",
+    password_label: "Password",
+    password_placeholder: "Enter password…",
+    password_wrong: "Incorrect password. Please try again.",
+    password_submit: "Extract",
     done_processed: |a0, dest_display| format!("Done: {a0} processed. Destination: {dest_display}"),
 };
 
@@ -93,6 +111,12 @@ mod tests {
                 s.format,
                 s.supported_formats,
                 s.source_path_does_not_exist,
+                s.password_title,
+                s.password_hint,
+                s.password_label,
+                s.password_placeholder,
+                s.password_wrong,
+                s.password_submit,
             ] {
                 assert!(!f.trim().is_empty());
             }

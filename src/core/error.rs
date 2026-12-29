@@ -66,6 +66,12 @@ pub enum CoreError {
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     },
 
+    #[error("Se requiere contraseña para extraer este archivo")]
+    PasswordRequired,
+
+    #[error("Contraseña incorrecta o archivo cifrado dañado")]
+    InvalidPassword,
+
     #[error("Error del desinstalador: {message}")]
     Uninstaller {
         message: String,
@@ -108,6 +114,8 @@ pub enum ErrorKind {
     Trust,
     Backup,
     Archive,
+    PasswordRequired,
+    InvalidPassword,
     Uninstaller,
     SystemTool,
     NoActiveAdapters,
@@ -193,6 +201,8 @@ impl CoreError {
             Self::Trust { .. } => ErrorKind::Trust,
             Self::Backup { .. } => ErrorKind::Backup,
             Self::Archive { .. } => ErrorKind::Archive,
+            Self::PasswordRequired => ErrorKind::PasswordRequired,
+            Self::InvalidPassword => ErrorKind::InvalidPassword,
             Self::Uninstaller { .. } => ErrorKind::Uninstaller,
             Self::SystemTool { .. } => ErrorKind::SystemTool,
             Self::NoActiveAdapters => ErrorKind::NoActiveAdapters,
@@ -218,7 +228,11 @@ impl CoreError {
             | Self::Archive { message, .. }
             | Self::Uninstaller { message, .. }
             | Self::SystemTool { message, .. } => message.clone(),
-            Self::Cancelled | Self::AlreadyRunning | Self::NoActiveAdapters => String::new(),
+            Self::Cancelled
+            | Self::AlreadyRunning
+            | Self::NoActiveAdapters
+            | Self::PasswordRequired
+            | Self::InvalidPassword => String::new(),
         }
     }
 

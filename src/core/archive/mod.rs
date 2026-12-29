@@ -56,6 +56,24 @@ pub fn extract_archive_with_progress(
     cancel: &AtomicBool,
     progress: Option<&Arc<Mutex<ArchiveProgress>>>,
 ) -> CoreResult<u64> {
+    extract_archive_with_password(
+        archive_path,
+        dest_dir,
+        None,
+        max_quota_bytes,
+        cancel,
+        progress,
+    )
+}
+
+pub fn extract_archive_with_password(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: Option<&str>,
+    max_quota_bytes: u64,
+    cancel: &AtomicBool,
+    progress: Option<&Arc<Mutex<ArchiveProgress>>>,
+) -> CoreResult<u64> {
     validate_cli_paths(archive_path, dest_dir)?;
 
     let lower = archive_path
@@ -66,7 +84,14 @@ pub fn extract_archive_with_progress(
     if lower.ends_with(".zip") {
         extract_zip(archive_path, dest_dir, max_quota_bytes, cancel, progress)
     } else if lower.ends_with(".rar") {
-        extract_rar(archive_path, dest_dir, max_quota_bytes, cancel, progress)
+        extract_rar(
+            archive_path,
+            dest_dir,
+            password,
+            max_quota_bytes,
+            cancel,
+            progress,
+        )
     } else if lower.ends_with(".7z") {
         extract_7z(archive_path, dest_dir, max_quota_bytes, cancel, progress)
     } else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
