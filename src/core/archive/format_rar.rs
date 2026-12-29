@@ -19,6 +19,7 @@ use crate::core::platform::safe_fs::create_verified_new_file;
 pub(super) fn extract_rar(
     archive_path: &Path,
     dest_dir: &Path,
+    password: Option<&str>,
     max_quota_bytes: u64,
     cancel: &AtomicBool,
     progress: Option<&Arc<Mutex<ArchiveProgress>>>,
@@ -29,6 +30,7 @@ pub(super) fn extract_rar(
     extract_with_workers(
         archive_path,
         dest_dir,
+        password,
         max_quota_bytes,
         cancel,
         progress,
@@ -39,14 +41,21 @@ pub(super) fn extract_rar(
 fn extract_with_workers(
     archive_path: &Path,
     dest_dir: &Path,
+    password: Option<&str>,
     max_quota_bytes: u64,
     cancel: &AtomicBool,
     progress: Option<&Arc<Mutex<ArchiveProgress>>>,
     workers: usize,
 ) -> CoreResult<u64> {
     let zone = read_zone_identifier(archive_path);
-    let archive = RarArchive::open(archive_path, None)
-        .map_err(|e| CoreError::archive_msg(format!("Error abriendo archivo RAR: {e}")))?;
+    let had_password = password.is_some();
+    let archive = RarArchive::open(archive_path, password)
+        .map_err(|e| classify_open_error(&e, had_password))?;
+
+    let any_encrypted = archive.entries().iter().any(|item| item.is_encrypted);
+    if !had_password && any_encrypted {
+        return Err(CoreError::PasswordRequired);
+    }
 
     let total_files = archive.entries().len();
     let total_uncompressed = archive.total_uncompressed_bytes();
@@ -105,7 +114,7 @@ fn extract_with_workers(
                     }
                     RarEvent::End { .. } => {
                         let name = if let Some((file, name)) = active.take() {
-                            file.sync_all()?;
+                            drop(file);
                             Some(name)
                         } else {
                             None
@@ -119,7 +128,7 @@ fn extract_with_workers(
                 Ok(true)
             }
         },
-        |msg| CoreError::archive_msg(format!("Error extrayendo RAR: {msg}")),
+        |msg| classify_extract_error(&msg, any_encrypted, had_password),
     );
     let guard = match res.and_then(|_| lock_totals()) {
         Ok(guard) => guard,
@@ -135,6 +144,47 @@ fn extract_with_workers(
     finalize_staging_dir(&tmp_dir, dest_dir, parent, zone.as_deref())?;
     guard.0.finish(guard.1, guard.2);
     Ok(guard.1)
+}
+
+fn classify_open_error(err: &str, had_password: bool) -> CoreError {
+    let low = err.to_ascii_lowercase();
+    if !had_password
+        && (low.contains("se requiere contraseña")
+            || low.contains("pase -p")
+            || low.contains("(-hp)"))
+    {
+        return CoreError::PasswordRequired;
+    }
+    if had_password
+        && (low.contains("contraseña incorrecta")
+            || low.contains("password incorrecta")
+            || low.contains("crc16 de cabecera")
+            || low.contains("cabecera cifrada"))
+    {
+        return CoreError::InvalidPassword;
+    }
+    CoreError::archive_msg(format!("Error abriendo archivo RAR: {err}"))
+}
+
+fn classify_extract_error(err: &str, is_locked: bool, had_password: bool) -> CoreError {
+    let low = err.to_ascii_lowercase();
+    if !had_password
+        && (low.contains("se requiere contraseña")
+            || low.contains("pase -p")
+            || low.contains("(-hp)"))
+    {
+        return CoreError::PasswordRequired;
+    }
+    // En RAR 3/4 una clave incorrecta descifra basura y falla por CRC, tamaño o descompresión.
+    if had_password
+        && (is_locked
+            || low.contains("contraseña incorrecta")
+            || low.contains("password incorrecta")
+            || low.contains("psw_check"))
+    {
+        return CoreError::InvalidPassword;
+    }
+    CoreError::archive_msg(format!("Error extrayendo RAR: {err}"))
 }
 
 fn reserve_bytes(written: u64, chunk: u64, limit: u64) -> CoreResult<u64> {

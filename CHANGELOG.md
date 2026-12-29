@@ -1,5 +1,14 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **Avisos de terceros y licencias (`THIRD_PARTY_NOTICES.md`, `licenses/APACHE-2.0.txt`):** añadida atribución a `rars-crypto` (Apache-2.0) con el texto completo de la licencia Apache-2.0 y los avisos de las nuevas dependencias aceleradas de `otter_unrar` (`aes`, `cbc`, `cipher`, `block-padding`, `inout`, `crc32fast`, `sha2`, `blake2s_simd`, `constant_time_eq`).
+- **Soporte de contraseña para archivos RAR (`src/core/archive/format_rar.rs`, `src/core/archive/mod.rs`, `src/core/error.rs`, `src/ui/views/{archiver,mini_archive}.rs`, `src/ui/i18n/`):** añadido `extract_archive_with_password` y variantes `CoreError::PasswordRequired`/`CoreError::InvalidPassword` (incluyendo cabeceras cifradas `-hp` y fallos de CRC en RAR 3/4), con diálogo/formulario de contraseña en español e inglés que permite reintentar o cancelar sin guardar ni registrar la clave, más tests para contraseña correcta/incorrecta/ausente, `-hp`, volúmenes, cancelación y rutas maliciosas.
+- **Rendimiento en extracción RAR de muchos archivos pequeños (`src/core/archive/format_rar.rs`):** eliminado `file.sync_all()` por archivo en `RarEvent::End` manteniendo intacto el directorio de *staging* (`create_staging_dir` / `discard_staging` / `finalize_staging_dir`) para que ante error o cancelación no quede nada en el destino.
+- **Aceleración SIMD/criptográfica y `opt-level = 3` para RAR (`vendor/otter-unrar/Cargo.toml`, `Cargo.toml`, `.cargo/config.toml`):** declarada la feature `accelerated` (`aes`, `cbc`, `crc32fast`, `sha2`, `blake2s_simd` con las mismas versiones de `v1.0.0`), activada desde `OtterSwiss`, configurado `opt-level = 3` en el perfil `release` para `otter_unrar` y esas dependencias, y replicado `rustflags = ["--cfg", "aes_armv8"]` para ARM64.
+- **Actualización de `vendor/otter-unrar` a OtterUnrar `v1.0.0`:** portadas las correcciones de `v1.0.0` (`bit_input.rs` con umbral `refill_at`, decodificación UTF-16 RAR3 en `headers_old.rs`, `output_size()`/`window_budget`/enlaces y propietario en `stream.rs`, reutilización de `vm::Machine` en `unpack30`, reserva falible `Unpacker50::try_new` y `volumes::Archive`) manteniendo `lib.rs`, la extracción paralela y la API `RarArchive`/`RarEvent` usada por `format_rar.rs`.
+
 ## [8.1.1] - 2026-12-29
 
 - El archivador RAR extrae y verifica grupos independientes con hasta ocho trabajadores, dentro del presupuesto de memoria. Cada cadena sólida mantiene el orden del diccionario.

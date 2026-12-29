@@ -374,6 +374,7 @@ pub struct Unpacker30 {
     programs: Vec<Option<vm::Program>>,
     invocations: Vec<u32>,
     vm_budget: usize,
+    vm: vm::Machine,
     vm_bytes: usize,
     raw_position: u64,
     old_filter_lengths: Vec<usize>,
@@ -414,6 +415,7 @@ impl Unpacker30 {
             programs: Vec::new(),
             invocations: Vec::new(),
             vm_budget: 0,
+            vm: vm::Machine::default(),
             vm_bytes: 0,
             raw_position: 0,
             old_filter_lengths: Vec::new(),
@@ -639,6 +641,7 @@ impl Unpacker30 {
                 }
                 if let Some(program) = &mut self.programs[filter.index] {
                     program.execute(
+                        &mut self.vm,
                         &mut self.filter_src,
                         filter.regs,
                         self.written_file_size,

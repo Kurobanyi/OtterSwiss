@@ -37,6 +37,9 @@ pub const LONG_BLOCK: u16 = 0x8000;
 pub struct OldFileEntry {
     pub name: String,
     pub is_dir: bool,
+    pub service: bool,
+    pub unix_mode: Option<u32>,
+    pub owner: crate::extract::Owner,
     pub is_link: bool,
     #[allow(dead_code)]
     pub is_solid: bool,
@@ -84,8 +87,47 @@ fn read_exact_or_eof(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     Ok(total)
 }
 
+// RAR3 guarda una versión OEM seguida de grupos de cuatro operaciones
+// para reconstruir el nombre UTF-16. Los tramos copiados usan el índice
+// actual del nombre decodificado, no un cursor OEM separado.
+fn unicode_name(oem: &[u8], encoded: &[u8]) -> Option<String> {
+    let (&high, mut bytes) = encoded.split_first()?;
+    let high = u16::from(high) << 8;
+    let mut name = Vec::with_capacity(oem.len());
+    while let Some((&flags, rest)) = bytes.split_first() {
+        bytes = rest;
+        for shift in [6, 4, 2, 0] {
+            let Some((&arg, rest)) = bytes.split_first() else { break; };
+            bytes = rest;
+            match (flags >> shift) & 3 {
+                0 => name.push(u16::from(arg)),
+                1 => name.push(high | u16::from(arg)),
+                2 => {
+                    let (&upper, rest) = bytes.split_first()?;
+                    bytes = rest;
+                    name.push(u16::from_le_bytes([arg, upper]));
+                }
+                _ => {
+                    let count = usize::from(arg & 0x7f) + 2;
+                    let start = name.len();
+                    let source = oem.get(start..start + count)?;
+                    if arg & 0x80 != 0 {
+                        let (&delta, rest) = bytes.split_first()?;
+                        bytes = rest;
+                        name.extend(source.iter().map(|&c| high | u16::from(c.wrapping_add(delta))));
+                    } else {
+                        name.extend(source.iter().map(|&c| u16::from(c)));
+                    }
+                }
+            }
+        }
+    }
+    if name.is_empty() || name.contains(&0) { return None; }
+    Some(String::from_utf16_lossy(&name))
+}
+
 /// Parsea las cabeceras de un archivo RAR 1.5 - 4.x en modo streaming.
-pub fn parse_rar_old_file(file: &mut File, password: Option<&str>) -> Result<OldArchive, String> {
+pub fn parse_rar_old_file(file: &mut File, password: Option<&str>, list_service: bool) -> Result<OldArchive, String> {
     let file_len = file.metadata().map_err(|e| e.to_string())?.len();
     let start = file.stream_position().map_err(|e| e.to_string())?;
 
@@ -99,7 +141,7 @@ pub fn parse_rar_old_file(file: &mut File, password: Option<&str>) -> Result<Old
     }
 
     let mut pos = start + 7;
-    let mut entries = Vec::new();
+    let mut entries: Vec<OldFileEntry> = Vec::new();
     let mut is_solid = false;
     let mut has_encrypted_headers = false;
     let mut is_volume = false;
@@ -236,7 +278,14 @@ pub fn parse_rar_old_file(file: &mut File, password: Option<&str>) -> Result<Old
                 let name_end = (off + name_size).min(hdr.len());
                 let raw_name = &hdr[off..name_end];
                 let name_bytes = raw_name.split(|&b| b == 0).next().unwrap_or(raw_name);
-                let name = String::from_utf8_lossy(name_bytes).into_owned();
+                let name = if head_type == HEAD3_FILE && head_flags & 0x0200 != 0
+                    && name_bytes.len() < raw_name.len()
+                {
+                    unicode_name(name_bytes, &raw_name[name_bytes.len() + 1..])
+                        .unwrap_or_else(|| String::from_utf8_lossy(name_bytes).into_owned())
+                } else {
+                    String::from_utf8_lossy(name_bytes).into_owned()
+                };
                 off = name_end;
 
                 let salt = if (head_flags & LHD_SALT) != 0 && off + 8 <= hdr.len() {
@@ -256,10 +305,26 @@ pub fn parse_rar_old_file(file: &mut File, password: Option<&str>) -> Result<Old
                     0x10000usize << ((head_flags & LHD_WINDOWMASK) >> 5)
                 };
 
-                if head_type == HEAD3_FILE {
+                if head_type == HEAD3_SERVICE && name == "UOW" {
+                    let end = hdr.len().saturating_sub(if salt.is_some() { 8 } else { 0 });
+                    if let Some(raw) = hdr.get(off..end) {
+                        if let Some(separator) = raw.iter().position(|&b| b == 0) {
+                            let (user, group) = (&raw[..separator], &raw[separator + 1..]);
+                            if let Some(previous) = entries.iter_mut().rev().find(|entry| !entry.service) {
+                                previous.owner.user = std::str::from_utf8(user).ok().filter(|s| !s.is_empty()).map(str::to_owned);
+                                previous.owner.group = std::str::from_utf8(group).ok().map(|s| s.trim_end_matches('\0')).filter(|s| !s.is_empty()).map(str::to_owned);
+                            }
+                        }
+                    }
+                }
+
+                if head_type == HEAD3_FILE || list_service {
                     entries.push(OldFileEntry {
                         name,
                         is_dir,
+                        service: head_type == HEAD3_SERVICE,
+                        unix_mode: (hdr[15] == 3 && unp_ver >= 20).then_some(file_attr),
+                        owner: Default::default(),
                         is_link: hdr[15] == 3 && file_attr & 0xf000 == 0xa000,
                         is_solid: (head_flags & LHD_SOLID) != 0,
                         is_encrypted: (head_flags & LHD_PASSWORD) != 0,
@@ -282,6 +347,38 @@ pub fn parse_rar_old_file(file: &mut File, password: Option<&str>) -> Result<Old
             HEAD3_ENDARC => {
                 next_volume = Some((head_flags & 0x0001) != 0);
                 break;
+            }
+            0x75..=0x79 if list_service => {
+                let name = match head_type {
+                    0x75 => "CMT",
+                    0x76 => "AV",
+                    0x77 => "SUB",
+                    0x78 => "RR",
+                    _ => "SIGN",
+                };
+                entries.push(OldFileEntry {
+                    name: name.into(),
+                    is_dir: false,
+                    is_link: false,
+                    service: true,
+                    unix_mode: None,
+                    owner: Default::default(),
+                    is_solid: false,
+                    is_encrypted: false,
+                    split_before: false,
+                    split_after: false,
+                    unp_ver: 0,
+                    method: 0,
+                    win_size: 0,
+                    unpacked_size: add_size,
+                    packed_size: add_size,
+                    crc32: 0,
+                    old_checksum: false,
+                    mtime: None,
+                    versioned: false,
+                    data_offset: head_end,
+                    salt: None,
+                });
             }
             _ => {}
         }
@@ -339,6 +436,9 @@ fn parse_rar14(file: &mut File, main: &[u8; 7], file_len: u64) -> io::Result<Old
         entries.push(OldFileEntry {
             name: String::from_utf8_lossy(&name).into_owned(),
             is_dir,
+            service: false,
+            unix_mode: None,
+                    owner: Default::default(),
             is_link: false,
             is_solid: seen_file && is_solid,
             is_encrypted: flags & LHD_PASSWORD != 0,
@@ -367,4 +467,12 @@ fn parse_rar14(file: &mut File, main: &[u8; 7], file_len: u64) -> io::Result<Old
         is_solid,
         has_encrypted_headers: false,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn decodes_rar3_utf16_name_with_oem_runs() {
+    // 3, 2, 0, 1: copia "ab", UTF-16 U+96EA, '.', y U+015A.
+    assert_eq!(unicode_name(b"ab?.?", &[1, 0xe1, 0, 0xea, 0x96, b'.', b'Z']).as_deref(), Some("ab雪.Ś"));
+    assert_eq!(unicode_name(b"A", &[1, 0xc0, 127]), None);
 }

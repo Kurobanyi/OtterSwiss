@@ -83,8 +83,25 @@ All open-source Rust crates compiled into OtterSwiss are tracked in `Cargo.lock`
 ---
 
 ## 9. OtterUnrar (`vendor\otter-unrar`) — Included
-- **Source:** First-party pure-Rust port of UnRAR 7.2.4 (`Kurobanyi/unrar-rs`), vendored with an optional SIMD backend (`vendor\otter-unrar\LICENSE`).
+- **Source:** First-party pure-Rust port of UnRAR 7.2.4 (`Kurobanyi/unrar-rs`, v1.0.0), vendored in `vendor\otter-unrar` (`vendor\otter-unrar\LICENSE`) with the `accelerated` feature enabled.
 - **BLAKE2sp SIMD:** [blake2s_simd](https://github.com/oconnor663/blake2_simd), MIT License (`licenses/BLAKE2-SIMD-MIT.txt`).
 - **License Notice (UnRAR `license.txt`, paragraph 2):** UnRAR source code may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR compression algorithm, which is proprietary.
 - **Compliance Note:** Used exclusively for reading, verifying, and extracting `.rar` archives; no RAR compression code is included.
+
+### Attribution: `rars-crypto` (Apache-2.0)
+- **Usage:** RAR 3.x/4.x AES-128 key/IV derivation and reference test vector in `vendor\otter-unrar\src\crypt_old.rs` are adapted from the `rar30` module of the `rars-crypto` crate (`https://docs.rs/crate/rars-crypto`).
+- **License:** Apache License, Version 2.0. Full license text included in `licenses\APACHE-2.0.txt`.
+
+### New Accelerated Dependencies for `otter_unrar`
+The `accelerated` feature of `otter_unrar` adds the following Rust crates (all tracked in `Cargo.lock` and checked by `deny.toml`):
+- **`aes` 0.8.4** — MIT OR Apache-2.0 (Copyright (c) 2018 Artyom Pavlov / The RustCrypto Project Developers)
+- **`cbc` 0.1.2** — MIT OR Apache-2.0 (Copyright (c) 2018-2022 Artyom Pavlov / The RustCrypto Project Developers)
+- **`cipher` 0.4.4** — MIT OR Apache-2.0 (Copyright (c) 2018-2022 Artyom Pavlov / The RustCrypto Project Developers)
+- **`block-padding` 0.3.3** — MIT OR Apache-2.0 (Copyright (c) 2018-2022 Artyom Pavlov / The RustCrypto Project Developers)
+- **`inout` 0.1.4** — MIT OR Apache-2.0 (Copyright (c) 2022 Artyom Pavlov / The RustCrypto Project Developers)
+- **`crc32fast` 1.5.6** — MIT OR Apache-2.0 (Copyright (c) 2018 Sam Rijs, 2014 Alex Crichton)
+- **`sha2` 0.10.9** (`compress`) — MIT OR Apache-2.0 (Copyright (c) 2006-2009 Graydon Hoare, 2009-2013 Mozilla Foundation, 2016 Artyom Pavlov)
+- **`blake2s_simd` 1.0.5** — MIT (Copyright (c) 2018 Jack O'Connor)
+- **`constant_time_eq` 0.4.2** — CC0-1.0 OR MIT-0 OR Apache-2.0 (Copyright (c) 2016-2025 Cesar Eduardo Barros)
+
 

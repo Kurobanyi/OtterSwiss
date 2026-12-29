@@ -7,6 +7,11 @@ pub struct MiniArchiveStrings {
     pub compressing_zip: &'static str,
     pub destination: &'static str,
     pub preparing_files: &'static str,
+    pub password_required: &'static str,
+    pub password_hint: &'static str,
+    pub password_placeholder: &'static str,
+    pub password_wrong: &'static str,
+    pub password_submit: &'static str,
 }
 
 pub static ES: MiniArchiveStrings = MiniArchiveStrings {
@@ -16,6 +21,11 @@ pub static ES: MiniArchiveStrings = MiniArchiveStrings {
     compressing_zip: "Comprimiendo a ZIP…",
     destination: "Destino",
     preparing_files: "Preparando archivos…",
+    password_required: "Contraseña requerida",
+    password_hint: "Este archivo está cifrado. Introduce la contraseña para continuar (no se guarda).",
+    password_placeholder: "Contraseña…",
+    password_wrong: "Contraseña incorrecta. Inténtalo de nuevo.",
+    password_submit: "Descomprimir",
 };
 
 pub static EN: MiniArchiveStrings = MiniArchiveStrings {
@@ -25,6 +35,11 @@ pub static EN: MiniArchiveStrings = MiniArchiveStrings {
     compressing_zip: "Compressing to ZIP…",
     destination: "Destination",
     preparing_files: "Preparing files…",
+    password_required: "Password required",
+    password_hint: "This archive is encrypted. Enter the password to continue (never saved).",
+    password_placeholder: "Password…",
+    password_wrong: "Incorrect password. Please try again.",
+    password_submit: "Extract",
 };
 
 #[cfg(test)]
@@ -42,6 +57,11 @@ mod tests {
                 s.compressing_zip,
                 s.destination,
                 s.preparing_files,
+                s.password_required,
+                s.password_hint,
+                s.password_placeholder,
+                s.password_wrong,
+                s.password_submit,
             ] {
                 assert!(!f.trim().is_empty());
             }

@@ -46,7 +46,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["time", "rt-multi-thread", "sync"] }
 winreg = "0.56"
 zip = { version = "9.5", default-features = false, features = ["deflate", "time"] }
-otter_unrar = { version = "0.2.0", path = "vendor/otter-unrar", features = ["blake2sp-simd"] }
+otter_unrar = { version = "1.0.0", path = "vendor/otter-unrar", features = ["accelerated"] }
 dioxus = { version = "0.7", features = ["desktop"] }
 webview2-com = "0.38"
 rfd = "0.17"
@@ -113,6 +113,20 @@ strip = "symbols"
 [profile.release.package.otter_unrar]
 opt-level = 3
 
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.cbc]
+opt-level = 3
+
+[profile.release.package.crc32fast]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.blake2s_simd]
+opt-level = 3
 # HE-04: las reglas de .agents/rules/rust.md, comprobadas por el compilador. El resto de clippy va con su nivel por defecto
 # y `-D warnings` en el CI; `pedantic` no se activa entero porque casi todo es ruido de la FFI Win32.
 [lints.rust]

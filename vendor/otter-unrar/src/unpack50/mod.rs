@@ -537,10 +537,18 @@ pub struct Unpacker50 {
 }
 
 impl Unpacker50 {
-    pub fn new(dict_size: usize) -> Self {
+    #[cfg(test)]
+    fn new(dict_size: usize) -> Self {
+        Self::try_new(dict_size).unwrap()
+    }
+
+    pub fn try_new(dict_size: usize) -> Result<Self, std::collections::TryReserveError> {
         let win_size = dict_size.next_power_of_two().max(0x20000);
-        Self {
-            window: vec![0u8; win_size],
+        let mut window = Vec::new();
+        window.try_reserve_exact(win_size)?;
+        window.resize(win_size, 0);
+        Ok(Self {
+            window,
             win_mask: win_size - 1,
             win_size,
             unp_ptr: 0,
@@ -557,7 +565,7 @@ impl Unpacker50 {
             filter_dst: Vec::new(),
             written_file_size: 0,
             dest_unp_size: 0,
-        }
+        })
     }
 
     #[inline]
@@ -656,7 +664,8 @@ impl Unpacker50 {
             if self.written_file_size >= self.dest_unp_size {
                 return;
             }
-            let left = (self.dest_unp_size - self.written_file_size) as usize;
+            let left =
+                usize::try_from(self.dest_unp_size - self.written_file_size).unwrap_or(usize::MAX);
             let len = end_ptr - start_ptr;
             let to_write = len.min(left);
             out(&self.window[start_ptr..start_ptr + to_write]);
@@ -712,8 +721,10 @@ impl Unpacker50 {
                             apply_filter(&mut self.filter_src, &mut self.filter_dst, &flt, written);
                         self.filters[i].filter_type = FILTER_NONE;
                         if let Some(is_dst) = used_dst {
-                            let left =
-                                self.dest_unp_size.saturating_sub(self.written_file_size) as usize;
+                            let left = usize::try_from(
+                                self.dest_unp_size.saturating_sub(self.written_file_size),
+                            )
+                            .unwrap_or(usize::MAX);
                             let slice = if is_dst {
                                 &self.filter_dst[..block_length]
                             } else {
@@ -763,7 +774,8 @@ impl Unpacker50 {
         size: u64,
         extra: bool,
     ) -> Result<usize, &'static str> {
-        let mut probe = Self::new(0x20000);
+        let mut probe =
+            Self::try_new(0x20000).map_err(|_| "Sin memoria para medir el diccionario")?;
         let mut farthest = 0;
         probe.decode::<true>(input, size, false, extra, &mut farthest, |_| {})?;
         Ok(farthest.max(0x20000))

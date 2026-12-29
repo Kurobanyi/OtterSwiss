@@ -8,11 +8,100 @@ use crate::core::archive::{
     self, ArchiveFormat, ArchiveMode, ArchiveProgress, DEFAULT_EXTRACT_QUOTA,
     resolve_extract_destination,
 };
+use crate::core::error::CoreError;
 use crate::core::sys_tools::open_folder_in_explorer;
 use crate::ui::components::{InfoBar, Modal, ProgressBar, StatusBanner, Tone};
 use crate::ui::format::{bytes_mb, eta, mb_1};
 use crate::ui::i18n::{Lang, Msg, strings};
 use crate::ui::task::run_with_progress;
+
+#[derive(Clone)]
+struct PendingPassword {
+    src: PathBuf,
+    dest: PathBuf,
+    wrong: bool,
+}
+
+enum WorkOutcome {
+    Done(u64),
+    NeedPassword { wrong: bool },
+    Failed(Msg),
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "helper local de lanzamiento de tarea con señales de la vista"
+)]
+fn launch_work(
+    current_mode: ArchiveMode,
+    src: PathBuf,
+    dest: PathBuf,
+    fmt: ArchiveFormat,
+    password: Option<String>,
+    cancel_src: Arc<AtomicBool>,
+    mut is_working: Signal<bool>,
+    mut progress_state: Signal<ArchiveProgress>,
+    mut status_msg: Signal<Option<(Msg, Tone)>>,
+    mut last_dest: Signal<Option<PathBuf>>,
+    mut pending_pwd: Signal<Option<PendingPassword>>,
+    mut pwd_input: Signal<String>,
+) {
+    cancel_src.store(false, Ordering::Release);
+    is_working.set(true);
+    status_msg.set(None);
+    last_dest.set(None);
+    pending_pwd.set(None);
+    progress_state.set(ArchiveProgress::default());
+
+    let dest_display = dest.display().to_string();
+    let src_retry = src.clone();
+    let dest_retry = dest.clone();
+    spawn(async move {
+        let res = run_with_progress(progress_state, move |prog| {
+            let raw = if current_mode == ArchiveMode::Extract {
+                archive::extract_archive_with_password(
+                    &src,
+                    &dest,
+                    password.as_deref(),
+                    DEFAULT_EXTRACT_QUOTA,
+                    &cancel_src,
+                    Some(prog),
+                )
+            } else {
+                archive::compress_path_with_progress(&src, &dest, fmt, &cancel_src, Some(prog))
+            };
+            match raw {
+                Ok(bytes) => WorkOutcome::Done(bytes),
+                Err(CoreError::PasswordRequired) => WorkOutcome::NeedPassword { wrong: false },
+                Err(CoreError::InvalidPassword) => WorkOutcome::NeedPassword { wrong: true },
+                Err(err) => WorkOutcome::Failed(Msg::from(err)),
+            }
+        })
+        .await;
+
+        match res {
+            Ok(WorkOutcome::Done(bytes)) => {
+                let text = Msg::new(move |en| {
+                    (strings(en).archiver.done_processed)(&bytes_mb(bytes), &dest_display)
+                });
+                status_msg.set(Some((text, Tone::Success)));
+                last_dest.set(Some(dest_retry));
+            }
+            Ok(WorkOutcome::NeedPassword { wrong }) => {
+                pwd_input.set(String::new());
+                pending_pwd.set(Some(PendingPassword {
+                    src: src_retry,
+                    dest: dest_retry,
+                    wrong,
+                }));
+            }
+            Ok(WorkOutcome::Failed(err)) | Err(err) => {
+                status_msg.set(Some((err, Tone::Danger)));
+            }
+        }
+        is_working.set(false);
+    });
+}
 
 #[component]
 pub fn ArchiverView() -> Element {
@@ -24,11 +113,13 @@ pub fn ArchiverView() -> Element {
     let mut src_path = use_signal(String::new);
     let mut dest_path = use_signal(String::new);
     let mut selected_format = use_signal(|| ArchiveFormat::Zip);
-    let mut is_working = use_signal(|| false);
-    let mut progress_state = use_signal(ArchiveProgress::default);
+    let is_working = use_signal(|| false);
+    let progress_state = use_signal(ArchiveProgress::default);
     let mut status_msg = use_signal(|| Option::<(Msg, Tone)>::None);
     // UI-25: destino del último trabajo terminado, para mostrarlo y abrir su carpeta.
-    let mut last_dest = use_signal(|| Option::<PathBuf>::None);
+    let last_dest = use_signal(|| Option::<PathBuf>::None);
+    let mut pending_pwd = use_signal(|| Option::<PendingPassword>::None);
+    let mut pwd_input = use_signal(String::new);
     let cancel_flag = use_hook(|| Arc::new(AtomicBool::new(false)));
 
     let cancel_for_exec = Arc::clone(&cancel_flag);
@@ -52,54 +143,47 @@ pub fn ArchiverView() -> Element {
             return;
         }
 
-        cancel_for_exec.store(false, Ordering::Release);
-        is_working.set(true);
-        status_msg.set(None);
-        last_dest.set(None);
-        progress_state.set(ArchiveProgress::default());
+        launch_work(
+            current_mode,
+            src,
+            dest,
+            fmt,
+            None,
+            Arc::clone(&cancel_for_exec),
+            is_working,
+            progress_state,
+            status_msg,
+            last_dest,
+            pending_pwd,
+            pwd_input,
+        );
+    };
 
-        let cancel_worker = Arc::clone(&cancel_for_exec);
-
-        let dest_display = dest.display().to_string();
-        let dest_done = dest.clone();
-        spawn(async move {
-            let res = run_with_progress(progress_state, move |prog| {
-                if current_mode == ArchiveMode::Extract {
-                    archive::extract_archive_with_progress(
-                        &src,
-                        &dest,
-                        DEFAULT_EXTRACT_QUOTA,
-                        &cancel_worker,
-                        Some(prog),
-                    )
-                } else {
-                    archive::compress_path_with_progress(
-                        &src,
-                        &dest,
-                        fmt,
-                        &cancel_worker,
-                        Some(prog),
-                    )
-                }
-                .map_err(Msg::from)
-            })
-            .await
-            .and_then(|r| r);
-
-            match res {
-                Ok(bytes) => {
-                    let text = Msg::new(move |en| {
-                        (strings(en).archiver.done_processed)(&bytes_mb(bytes), &dest_display)
-                    });
-                    status_msg.set(Some((text, Tone::Success)));
-                    last_dest.set(Some(dest_done));
-                }
-                Err(err) => {
-                    status_msg.set(Some((err, Tone::Danger)));
-                }
-            }
-            is_working.set(false);
-        });
+    let cancel_for_pwd = Arc::clone(&cancel_flag);
+    let on_submit_pwd = move |evt: FormEvent| {
+        evt.prevent_default();
+        let Some(pending) = pending_pwd.read().clone() else {
+            return;
+        };
+        let secret = pwd_input.read().clone();
+        pwd_input.set(String::new());
+        if secret.is_empty() {
+            return;
+        }
+        launch_work(
+            ArchiveMode::Extract,
+            pending.src,
+            pending.dest,
+            ArchiveFormat::Zip,
+            Some(secret),
+            Arc::clone(&cancel_for_pwd),
+            is_working,
+            progress_state,
+            status_msg,
+            last_dest,
+            pending_pwd,
+            pwd_input,
+        );
     };
 
     let cancel_for_btn = Arc::clone(&cancel_flag);
@@ -110,6 +194,7 @@ pub fn ArchiverView() -> Element {
 
     let extracting = *mode.read() == ArchiveMode::Extract;
     let busy = *is_working.read();
+    let prompt_opt = pending_pwd.read().clone();
 
     rsx! {
         div { class: "content-body",
@@ -131,6 +216,49 @@ pub fn ArchiverView() -> Element {
                                 "{strings(en).cancel}"
                             }
                         }
+                }
+            } else if let Some(prompt) = prompt_opt {
+                Modal {
+                    title: txt.password_title.to_string(),
+                    subtitle: Some(txt.password_hint.to_string()),
+                    on_close: move |_| {
+                        pwd_input.set(String::new());
+                        pending_pwd.set(None);
+                    },
+                    form { class: "stack-2", onsubmit: on_submit_pwd,
+                        if prompt.wrong {
+                            StatusBanner { text: txt.password_wrong.to_string(), tone: Tone::Danger }
+                        }
+                        div { class: "arc-field",
+                            label { class: "fw-semibold", r#for: "arc-rar-pwd", "{txt.password_label}" }
+                            input {
+                                id: "arc-rar-pwd",
+                                r#type: "password",
+                                class: "input",
+                                autocomplete: "off",
+                                placeholder: "{txt.password_placeholder}",
+                                value: "{pwd_input.read()}",
+                                oninput: move |evt| pwd_input.set(evt.value()),
+                            }
+                        }
+                        div { class: "modal-actions",
+                            button {
+                                r#type: "button",
+                                class: "btn btn-secondary",
+                                onclick: move |_| {
+                                    pwd_input.set(String::new());
+                                    pending_pwd.set(None);
+                                },
+                                "{strings(en).cancel}"
+                            }
+                            button {
+                                r#type: "submit",
+                                class: "btn btn-primary",
+                                disabled: pwd_input.read().is_empty(),
+                                "{txt.password_submit}"
+                            }
+                        }
+                    }
                 }
             }
 
