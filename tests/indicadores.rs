@@ -14,7 +14,7 @@ const INDICADORES: &[(&str, usize, &str)] = &[
     ),
     (
         "if en",
-        10,
+        9,
         "textos sueltos: usar el catálogo de ui/i18n (IN-02, IN-08); quedan `strings()` y `pick()` y falsos positivos como `if entry`",
     ),
     (

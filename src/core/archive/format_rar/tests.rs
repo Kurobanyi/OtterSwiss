@@ -47,6 +47,10 @@ fn dos_archivos_comparten_cuota_y_no_se_publican_si_falla_el_crc() {
 
 #[test]
 #[ignore = "Requiere los datos locales de scripts/bench-rar.py"]
+#[allow(
+    clippy::print_stdout,
+    reason = "scripts/bench-rar.py captura las muestras del benchmark"
+)]
 fn benchmark_rar() {
     let root = Path::new("target/rar-perf").canonicalize().unwrap();
     let cancel = AtomicBool::new(false);

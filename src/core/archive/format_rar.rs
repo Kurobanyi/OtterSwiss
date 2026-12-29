@@ -56,6 +56,11 @@ fn extract_with_workers(
 
     let (parent, tmp_dir) = create_staging_dir(dest_dir)?;
     let totals = &Mutex::new((tel, 0u64, 0usize));
+    let lock_totals = || {
+        totals
+            .lock()
+            .map_err(|_| CoreError::archive_msg("Fallo en el estado de extracción RAR"))
+    };
     let tmp = &tmp_dir;
     let res = archive.extract_parallel(
         workers,
@@ -66,13 +71,13 @@ fn extract_with_workers(
                     return Err(CoreError::Cancelled);
                 }
                 match event {
-                    RarEvent::Begin { entry, .. } => {
-                        if entry.is_link {
+                    RarEvent::Begin { entry: item, .. } => {
+                        if item.is_link {
                             return Ok(false);
                         }
-                        let rel = sanitize_archive_rel_path(&entry.name)?;
+                        let rel = sanitize_archive_rel_path(&item.name)?;
                         let path = tmp.join(&rel);
-                        if entry.is_dir {
+                        if item.is_dir {
                             std::fs::create_dir_all(path)?;
                             return Ok(false);
                         }
@@ -86,13 +91,13 @@ fn extract_with_workers(
                         if let Some((file, name)) = active.as_mut() {
                             // Una reserva global por bloque, sin bloquear la E/S de otros archivos.
                             {
-                                let mut guard = totals.lock().unwrap();
+                                let mut guard = lock_totals()?;
                                 guard.1 =
                                     reserve_bytes(guard.1, data.len() as u64, max_quota_bytes)?;
                             }
                             file.write_all(data)?;
                             if progress.is_some() {
-                                let mut guard = totals.lock().unwrap();
+                                let mut guard = lock_totals()?;
                                 let (tel, written, done) = &mut *guard;
                                 tel.tick(Some(name), *written, *done, false);
                             }
@@ -105,7 +110,7 @@ fn extract_with_workers(
                         } else {
                             None
                         };
-                        let mut guard = totals.lock().unwrap();
+                        let mut guard = lock_totals()?;
                         let (tel, written, done) = &mut *guard;
                         *done += 1;
                         tel.tick(name.as_deref(), *written, *done, false);
@@ -116,16 +121,18 @@ fn extract_with_workers(
         },
         |msg| CoreError::archive_msg(format!("Error extrayendo RAR: {msg}")),
     );
-    if let Err(e) = res {
-        discard_staging(&tmp_dir, parent);
-        return Err(e);
-    }
+    let guard = match res.and_then(|_| lock_totals()) {
+        Ok(guard) => guard,
+        Err(err) => {
+            discard_staging(&tmp_dir, parent);
+            return Err(err);
+        }
+    };
     if cancel.load(Ordering::Relaxed) {
         discard_staging(&tmp_dir, parent);
         return Err(CoreError::Cancelled);
     }
     finalize_staging_dir(&tmp_dir, dest_dir, parent, zone.as_deref())?;
-    let guard = totals.lock().unwrap();
     guard.0.finish(guard.1, guard.2);
     Ok(guard.1)
 }

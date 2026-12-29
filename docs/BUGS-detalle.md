@@ -1444,3 +1444,10 @@ corrección, buenas prácticas), sin ejecutar las acciones de sistema. Lo que do
 - **Causa**: la presencia del filtro en la propiedad vf y el avance normal del reloj no demuestran que se generan cuadros. Al probar un complemento opcional ausente, mpv reprodujo la fuente a 23,976 FPS y la prueba dio OK.
 - **Prevención**: comprobar también tamaño, frecuencia, sincronización y descartes frente a un objetivo conocido. Mantener el avance real como control de rendimiento (ERR-32).
 - **Cierre (28/12/2026)**: el control negativo con filtro de paso conservó 23,976 FPS, avance 100 % y cero muestras a 60, y se rechazó. Con RIFE Lite, salida 1920×1080 a 60 FPS en 60/60 muestras y sin descartes en la ventana medida.
+
+<a id="tst-04"></a>
+### TST-04 · La integración del archivador RAR bloquea la publicación
+- **Afecta**: Desarrollador · **Severidad**: Media · **Origen** CI de v8.1.1 · **Evidencia** observada · **Estado** resuelto.
+- Clippy rechaza cuatro accesos con `unwrap` a la cuota y al progreso compartidos, y la impresión del benchmark manual. El indicador de traducción cuenta `if entry` como si fuera `if en`.
+- Afecta a `src/core/archive/format_rar.rs`, `src/core/archive/format_rar/tests.rs` y `tests/indicadores.rs`.
+- El bloqueo de la cuota y el progreso devuelve un error y descarta la carpeta temporal. La salida del benchmark se permite solo en su prueba manual. El archivador evita la coincidencia de texto y el techo baja a nueve. Pasaron `cargo clippy --all-targets -- -D warnings` y `cargo test --test indicadores` en Windows.
