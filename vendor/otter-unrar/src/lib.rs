@@ -26,6 +26,17 @@ mod unpack50;
 mod vint;
 mod volumes;
 
+/// Metadatos mínimos de propietario usados por `headers_old.rs` y `stream.rs` de OtterUnrar v1.0.0.
+mod extract {
+    #[derive(Debug, Default, Clone, PartialEq, Eq)]
+    pub struct Owner {
+        pub uid: Option<u32>,
+        pub gid: Option<u32>,
+        pub user: Option<String>,
+        pub group: Option<String>,
+    }
+}
+
 /// Subconjunto mínimo usado por `headers_old.rs`.
 mod cli {
     fn timestamp(
@@ -100,6 +111,8 @@ use unpack30::Unpacker30;
 use unpack50::Unpacker50;
 use volumes::Entry;
 
+const DEFAULT_WINDOW_BUDGET: u64 = 1 << 30;
+const MAX_RAR_WINDOW: u64 = 64 << 30;
 const STREAM_BUF_SIZE: usize = 256 * 1024;
 
 /// Metadatos de una entrada dentro de un archivo RAR.
@@ -152,13 +165,13 @@ impl RarArchive {
         let mut file = File::open(path).map_err(|e| format!("Error abriendo RAR: {e}"))?;
         let fmt = detect_format(&mut file)?;
         let (kind, meta) = if fmt == 4 {
-            let entries = volumes::read_old(path, file, password)?;
+            let volumes::Archive { entries, .. } = volumes::read_old(path, file, password, false)?;
             let meta = entries
                 .iter()
                 .map(|e| RarEntryMeta {
                     name: e.name.clone(),
                     is_dir: e.is_dir,
-                    is_link: false,
+                    is_link: e.is_link,
                     unpacked_size: e.unpacked_size,
                     unknown_unp_size: false,
                     is_encrypted: e.is_encrypted,
@@ -167,7 +180,8 @@ impl RarArchive {
                 .collect();
             (RarKind::Old(entries), meta)
         } else {
-            let mut entries = volumes::read_rar5(path, file, password)?;
+            let volumes::Archive { mut entries, .. } =
+                volumes::read_rar5(path, file, password, false)?;
             plan_windows(&mut entries);
             let meta = entries
                 .iter()
@@ -225,7 +239,7 @@ impl RarArchive {
                         index: idx,
                         total,
                     })?;
-                    if e.is_dir {
+                    if e.is_dir || e.is_link {
                         on_event(RarEvent::End {
                             entry: meta,
                             written: 0,
@@ -274,7 +288,7 @@ impl RarArchive {
                         index: idx,
                         total,
                     })?;
-                    if e.is_dir {
+                    if e.is_dir || e.is_link {
                         on_event(RarEvent::End {
                             entry: meta,
                             written: 0,
@@ -404,7 +418,9 @@ fn copy_stored(
 
 fn plan_windows(entries: &mut [Entry<StreamEntry>]) {
     let solid = entries.iter().any(|e| e.is_solid);
-    let budget = 1usize << 30;
+    let budget = usize::try_from(DEFAULT_WINDOW_BUDGET.min(MAX_RAR_WINDOW))
+        .unwrap_or(isize::MAX as usize);
+    let budget = 1usize << budget.ilog2();
     for e in entries {
         if e.method == 0 {
             continue;
@@ -418,6 +434,7 @@ fn plan_windows(entries: &mut [Entry<StreamEntry>]) {
             && e.packed_size <= 4 << 20
             && e.unpacked_size >= e.packed_size * 64;
         e.header.probe = probe;
+        e.header.window_budget = budget.max(0x20000);
         e.header.window_size = if probe {
             size.min(budget).max(0x20000)
         } else {
@@ -479,8 +496,9 @@ fn process_rar5_entry(
         let aes = Aes256::new(&key);
         reader.cbc(crypt.iv, move |iv, data| aes.decrypt_cbc(iv, data));
     }
+    let size = entry.output_size();
     if entry.method == 0 {
-        copy_stored(&mut reader, stream_buf, entry.unpacked_size, &mut sink)?;
+        copy_stored(&mut reader, stream_buf, size.unwrap_or(u64::MAX), &mut sink)?;
     } else {
         let mut packed = Vec::new();
         let (window, mut input) = if entry.probe {
@@ -494,7 +512,7 @@ fn process_rar5_entry(
             reader.read_exact(bytes).map_err(|e| e.to_string())?;
             let measured = Unpacker50::measure_window(
                 &mut bit_input::BitInput::new(bytes),
-                entry.unpacked_size,
+                size.unwrap_or(u64::MAX),
                 entry.extra_dist,
             )
             .unwrap_or(entry.dict_size);
@@ -507,16 +525,24 @@ fn process_rar5_entry(
                 bit_input::BitInput::packed(&mut reader, entry.packed_size, stream_buf)?,
             )
         };
-        if window > 1 << 30 {
-            return Err("La ventana necesaria supera 1 GiB".into());
+        if window > entry.window_budget {
+            return Err(
+                limits::exceeded("El diccionario necesario supera el límite de memoria").into(),
+            );
         }
         if !entry.is_solid && unpacker.as_ref().is_some_and(|u| u.win_size < window) {
             *unpacker = None;
         }
-        let decoder = unpacker.get_or_insert_with(|| Unpacker50::new(window));
+        let decoder = match unpacker {
+            Some(u) => u,
+            None => {
+                let u = Unpacker50::try_new(window).map_err(|err| err.to_string())?;
+                unpacker.insert(u)
+            }
+        };
         let result = decoder.unpack_entry(
             &mut input,
-            entry.unpacked_size,
+            size.unwrap_or(u64::MAX),
             entry.is_solid,
             entry.extra_dist,
             &mut sink,

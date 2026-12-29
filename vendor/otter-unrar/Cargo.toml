@@ -1,6 +1,6 @@
 [package]
 name = "otter_unrar"
-version = "0.2.0"
+version = "1.0.0"
 edition = "2021"
 description = "Motor puro en Rust de OtterUnrar (port de UnRAR 7.2.4, solo lectura/descompresión)."
 license-file = "LICENSE"

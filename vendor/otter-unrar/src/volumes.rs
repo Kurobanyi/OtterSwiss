@@ -152,6 +152,7 @@ impl Read for PackedReader<'_> {
 trait Header {
     fn segment(&self, path: Arc<Path>) -> Segment;
     fn packed_hash(&self) -> (Option<u32>, Option<[u8; 32]>);
+    fn service(&self) -> bool;
     fn split_before(&self) -> bool;
     fn split_after(&self) -> bool;
     fn append(&mut self, next: Self) -> Result<(), String>;
@@ -168,6 +169,9 @@ macro_rules! segment_fields {
                 offset: self.data_offset,
                 size: self.packed_size,
             }
+        }
+        fn service(&self) -> bool {
+            self.service
         }
         fn split_before(&self) -> bool {
             self.split_before
@@ -256,9 +260,10 @@ pub fn read_old(
     path: &Path,
     first: File,
     password: Option<&str>,
-) -> Result<Vec<Entry<OldFileEntry>>, String> {
+    list_service: bool,
+) -> Result<Archive<OldFileEntry>, String> {
     read_volumes(path, first, |file| {
-        let archive = parse_rar_old_file(file, password)?;
+        let archive = parse_rar_old_file(file, password, list_service)?;
         Ok(Volume {
             entries: archive.entries,
             is_volume: archive.is_volume,
@@ -274,9 +279,10 @@ pub fn read_rar5(
     path: &Path,
     first: File,
     password: Option<&str>,
-) -> Result<Vec<Entry<StreamEntry>>, String> {
+    list_service: bool,
+) -> Result<Archive<StreamEntry>, String> {
     read_volumes(path, first, |file| {
-        let archive = parse_rar5_file(file, password)?;
+        let archive = parse_rar5_file(file, password, list_service)?;
         Ok(Volume {
             entries: archive.entries,
             is_volume: archive.volume_number.is_some(),
@@ -288,13 +294,19 @@ pub fn read_rar5(
     })
 }
 
+pub struct Archive<T> {
+    pub entries: Vec<Entry<T>>,
+    pub paths: Vec<Arc<Path>>,
+}
+
 fn read_volumes<T: Header>(
     first_path: &Path,
     mut file: File,
     mut parse: impl FnMut(&mut File) -> Result<Volume<T>, String>,
-) -> Result<Vec<Entry<T>>, String> {
+) -> Result<Archive<T>, String> {
     let mut path: Arc<Path> = Arc::from(first_path);
     let mut entries = Vec::new();
+    let mut paths = Vec::new();
     let mut pending: Option<Entry<T>> = None;
     let mut first_encrypted = None;
     let mut index = 0u64;
@@ -327,8 +339,16 @@ fn read_volumes<T: Header>(
         }
         first_encrypted = Some(volume.encrypted);
 
+        paths.push(path.clone());
         for header in volume.entries {
             let segment = header.segment(path.clone());
+            if header.service() {
+                entries.push(Entry {
+                    header,
+                    segments: vec![segment],
+                });
+                continue;
+            }
             let entry = match pending.take() {
                 Some(mut entry) if header.split_before() => {
                     entry.header.append(header)?;
@@ -353,11 +373,11 @@ fn read_volumes<T: Header>(
             return Err("La serie termina antes del volumen solicitado".into());
         }
         if !required && (volume.more.is_some() || !volume.is_volume) {
-            return Ok(entries);
+            return Ok(Archive { entries, paths });
         }
         let Some(next) = next_name(&path, volume.numbered) else {
             if !required {
-                return Ok(entries);
+                return Ok(Archive { entries, paths });
             }
             return Err(format!(
                 "No se puede determinar el siguiente volumen de {}",
@@ -366,7 +386,9 @@ fn read_volumes<T: Header>(
         };
         file = match File::open(&next) {
             Ok(file) => file,
-            Err(err) if !required && err.kind() == io::ErrorKind::NotFound => return Ok(entries),
+            Err(err) if !required && err.kind() == io::ErrorKind::NotFound => {
+                return Ok(Archive { entries, paths })
+            }
             Err(err) => {
                 return Err(format!(
                     "No se pudo abrir el volumen {}: {err}",

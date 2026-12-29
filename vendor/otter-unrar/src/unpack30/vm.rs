@@ -133,17 +133,20 @@ impl Program {
 
     pub(super) fn execute(
         &mut self,
+        vm: &mut Machine,
         data: &mut Vec<u8>,
         regs: [u32; 7],
         offset: u64,
         extra: &[u8],
         budget: &mut usize,
     ) -> Result<()> {
-        let mut vm = Machine {
-            mem: vec![0; RAM + 3],
-            regs: [0; 8],
-            flags: 0,
-        };
+        if vm.mem.is_empty() {
+            vm.mem.resize(RAM + 3, 0);
+        } else {
+            vm.mem.fill(0);
+        }
+        vm.regs = [0; 8];
+        vm.flags = 0;
         vm.mem[..data.len()].copy_from_slice(data);
         vm.regs[..7].copy_from_slice(&regs);
         vm.regs[6] = offset as u32;
@@ -182,7 +185,8 @@ impl Program {
     }
 }
 
-struct Machine {
+#[derive(Default)]
+pub(super) struct Machine {
     mem: Vec<u8>,
     regs: [u32; 8],
     flags: u32,
@@ -394,7 +398,14 @@ mod tests {
         let mut data = vec![0x12, 0x34];
         let mut budget = 2;
         filter
-            .execute(&mut data, [0; 7], 0, &[], &mut budget)
+            .execute(
+                &mut Machine::default(),
+                &mut data,
+                [0; 7],
+                0,
+                &[],
+                &mut budget,
+            )
             .unwrap();
         assert_eq!(data, [0xed, 0x34]);
         assert_eq!(budget, 0);
@@ -404,12 +415,15 @@ mod tests {
     fn byte_filter_preserves_adjacent_bytes_on_reuse() {
         // MOV.B [R0], 0x42 seguido de RET.
         let mut filter = program("0 0000 1 010000 00 01000010 101110");
+        let mut vm = Machine::default();
         for offset in [0, 1, 2] {
             let mut data = vec![0x77; 3];
             let mut regs = [0; 7];
             regs[0] = offset;
             let mut budget = 2;
-            filter.execute(&mut data, regs, 0, &[], &mut budget).unwrap();
+            filter
+                .execute(&mut vm, &mut data, regs, 0, &[], &mut budget)
+                .unwrap();
             let mut expected = vec![0x77; 3];
             expected[offset as usize] = 0x42;
             assert_eq!(data, expected);
@@ -422,7 +436,14 @@ mod tests {
         let mut budget = 8;
         let mut data = vec![7];
         assert!(filter
-            .execute(&mut data, [0; 7], 0, &[], &mut budget)
+            .execute(
+                &mut Machine::default(),
+                &mut data,
+                [0; 7],
+                0,
+                &[],
+                &mut budget
+            )
             .is_err());
         assert_eq!(budget, 0);
         assert_eq!(data, [7]);

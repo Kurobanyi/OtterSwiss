@@ -32,6 +32,10 @@ pub struct Crypt5Params {
 pub struct StreamEntry {
     pub name: String,
     pub is_dir: bool,
+    pub service: bool,
+    pub link_target: Option<String>,
+    pub unix_mode: Option<u32>,
+    pub owner: crate::extract::Owner,
     pub is_link: bool,
     pub hard_link: bool,
     pub is_solid: bool,
@@ -46,6 +50,7 @@ pub struct StreamEntry {
     pub method: u8,
     pub dict_size: usize,
     pub window_size: usize,
+    pub window_budget: usize,
     pub probe: bool,
     pub extra_dist: bool,
     pub unpacked_size: u64,
@@ -59,6 +64,17 @@ pub struct StreamEntry {
 }
 
 impl StreamEntry {
+    pub fn output_size(&self) -> Option<u64> {
+        if !self.unknown_unp_size {
+            Some(self.unpacked_size)
+        } else if self.method == 0 {
+            Some(self.packed_size)
+        } else {
+            None
+        }
+    }
+
+
     pub fn starts_group(&self) -> bool {
         !self.is_dir && self.method != 0 && !self.is_solid && self.copy_of.is_none()
     }
@@ -87,9 +103,36 @@ fn read_exact_or_eof(file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
     Ok(read_total)
 }
 
+fn read_unix_owner(bytes: &[u8], pos: &mut usize) -> Result<crate::extract::Owner, String> {
+    let invalid = "Datos de propietario RAR5 truncados o inválidos";
+    let flags = read_vint(bytes, pos).ok_or(invalid)?;
+    let mut name = |flag| -> Result<Option<String>, String> {
+        if flags & flag == 0 { return Ok(None); }
+        let len = usize::try_from(read_vint(bytes, pos).ok_or(invalid)?).map_err(|_| invalid)?;
+        let end = pos.checked_add(len).filter(|&end| end <= bytes.len()).ok_or(invalid)?;
+        let value = std::str::from_utf8(&bytes[*pos..end]).map_err(|_| invalid)?;
+        *pos = end;
+        Ok((!value.is_empty()).then(|| value.to_owned()))
+    };
+    let user = name(1)?;
+    let group = name(2)?;
+    let mut id = |flag| -> Result<Option<u32>, String> {
+        if flags & flag == 0 { return Ok(None); }
+        let value = u32::try_from(read_vint(bytes, pos).ok_or(invalid)?).map_err(|_| invalid)?;
+        if value == u32::MAX { return Err(invalid.into()); }
+        Ok(Some(value))
+    };
+    Ok(crate::extract::Owner {
+        uid: id(4)?,
+        gid: id(8)?,
+        user,
+        group,
+    })
+}
+
 /// Parsea solo las cabeceras de un archivo RAR 5.0/7.0 saltando las áreas de datos con `seek()`.
 /// Soporta cabeceras cifradas (`-hp` / `HEAD5_CRYPT`) si se proporciona `password`.
-pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<StreamArchive5, String> {
+pub fn parse_rar5_file(file: &mut File, password: Option<&str>, list_service: bool) -> Result<StreamArchive5, String> {
     let file_len = file.metadata().map_err(|e| e.to_string())?.len();
     let start = file.stream_position().map_err(|e| e.to_string())?;
 
@@ -286,12 +329,12 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
                 }
                 header_key = Some(key);
             }
-            HEAD5_FILE => {
+            HEAD5_FILE | HEAD5_SERVICE if head_type == HEAD5_FILE || list_service => {
                 let file_flags = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?;
                 let unpacked_size = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?;
-                let _attrs = read_vint(&header_buf, &mut hpos)
+                let attrs = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?;
                 let mut mtime = if (file_flags & FHFL_UTIME) != 0 {
                     if hpos + 4 > header_buf.len() {
@@ -325,7 +368,7 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
                 };
                 let comp_info = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?;
-                let _host_os = read_vint(&header_buf, &mut hpos)
+                let host_os = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?;
                 let name_len = read_vint(&header_buf, &mut hpos)
                     .ok_or_else(|| ParseError::Truncated { offset: pos as usize }.to_string())?
@@ -347,6 +390,8 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
                 let mut is_link = false;
                 let mut hard_link = false;
                 let mut copy_of = None;
+                let mut link_target = None;
+                let mut owner = crate::extract::Owner::default();
                 let mut crypt_params: Option<Crypt5Params> = None;
                 let mut blake2sp_hash = None;
                 let extra_end = hpos.checked_add(extra_size).filter(|&n| n <= header_buf.len())
@@ -396,20 +441,24 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
                             hard_link = kind == 4;
                             // Las referencias se resuelven solo con entradas del RAR.
                             // Nunca se abre la ruta indicada en el sistema de destino.
-                            if hard_link || kind == 5 {
-                                if data_size != 0 {
-                                    return Err("Referencia RAR5 con datos propios".into());
-                                }
-                                read_vint(record, &mut hpos).ok_or("Referencia RAR5 truncada")?;
-                                let len = read_vint(record, &mut hpos).ok_or("Falta nombre RAR5")?;
-                                let len = usize::try_from(len).map_err(|_| "Nombre demasiado largo")?;
-                                if len == 0 || len > rec_end.saturating_sub(hpos) {
-                                    return Err("Referencia RAR5 inválida".into());
-                                }
-                                copy_of = Some(std::str::from_utf8(&record[hpos..hpos + len])
-                                    .map_err(|_| "Referencia RAR5 no UTF-8")?.to_owned());
+                            if data_size != 0 {
+                                return Err("Referencia RAR5 con datos propios".into());
+                            }
+                            read_vint(record, &mut hpos).ok_or("Referencia RAR5 truncada")?;
+                            let len = read_vint(record, &mut hpos).ok_or("Falta nombre RAR5")?;
+                            let len = usize::try_from(len).map_err(|_| "Nombre demasiado largo")?;
+                            if len == 0 || len > rec_end.saturating_sub(hpos) {
+                                return Err("Referencia RAR5 inválida".into());
+                            }
+                            let target = std::str::from_utf8(&record[hpos..hpos + len])
+                                .map_err(|_| "Referencia RAR5 no UTF-8")?.to_owned();
+                            if is_link {
+                                link_target = Some(target);
+                            } else {
+                                copy_of = Some(target);
                             }
                         }
+                        6 => owner = read_unix_owner(&header_buf[..rec_end], &mut hpos)?,
                         FHEXTRA_CRYPT => {
                             is_encrypted = true;
                             if let (Some(_ver), Some(cflags)) =
@@ -460,6 +509,10 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
 
                 entries.push(StreamEntry {
                     name,
+                    service: head_type == HEAD5_SERVICE,
+                    link_target,
+                    unix_mode: (host_os == 1).then_some(attrs as u32),
+                    owner,
                     is_link,
                     hard_link,
                     is_dir: (file_flags & FHFL_DIRECTORY) != 0,
@@ -474,6 +527,7 @@ pub fn parse_rar5_file(file: &mut File, password: Option<&str>) -> Result<Stream
                     method,
                     dict_size,
                     window_size: dict_size,
+                    window_budget: 0,
                     probe: false,
                     extra_dist,
                     unpacked_size,
@@ -560,7 +614,7 @@ mod tests {
             let mut rar = RAR5_SIGNATURE.to_vec();
             rar.extend(body);
             std::fs::write(&path, rar).unwrap();
-            assert!(parse_rar5_file(&mut File::open(&path).unwrap(), None).is_err());
+            assert!(parse_rar5_file(&mut File::open(&path).unwrap(), None, false).is_err());
         }
         std::fs::remove_file(path).unwrap();
     }
@@ -584,7 +638,7 @@ mod tests {
             f.write_all(&rar).unwrap();
         }
         let mut f = File::open(&path).unwrap();
-        let err = parse_rar5_file(&mut f, None).err().unwrap();
+        let err = parse_rar5_file(&mut f, None, false).err().unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(err.contains("-p"));
     }
@@ -628,7 +682,7 @@ mod tests {
             f.write_all(&rar).unwrap();
         }
         let mut f = File::open(&path).unwrap();
-        let arch = parse_rar5_file(&mut f, None).unwrap();
+        let arch = parse_rar5_file(&mut f, None, false).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(arch.entries.len(), 1);
         assert_eq!(arch.entries[0].name, "a.txt");
@@ -672,7 +726,7 @@ mod tests {
             f.write_all(&rar).unwrap();
         }
         let mut f = File::open(&path).unwrap();
-        let arch = parse_rar5_file(&mut f, None).unwrap();
+        let arch = parse_rar5_file(&mut f, None, false).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(arch.entries.len(), 1);
         assert!(arch.entries[0].unknown_unp_size);
@@ -692,7 +746,7 @@ mod tests {
             f.write_all(&rar).unwrap();
         }
         let mut f = File::open(&path).unwrap();
-        let err = parse_rar5_file(&mut f, None).err().unwrap();
+        let err = parse_rar5_file(&mut f, None, false).err().unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(err.contains("demasiado grande"));
     }

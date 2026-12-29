@@ -12,6 +12,7 @@ pub struct BitInput<'a> {
     buf: Cow<'a, [u8]>,
     base: usize,
     reader: Option<&'a mut dyn Read>,
+    refill_at: usize,
     error: Option<std::io::Error>,
     pub in_addr: usize,
     pub in_bit: usize,
@@ -23,6 +24,7 @@ impl<'a> BitInput<'a> {
             buf: Cow::Borrowed(buf),
             base: 0,
             reader: None,
+            refill_at: usize::MAX,
             error: None,
             in_addr: 0,
             in_bit: 0,
@@ -81,6 +83,12 @@ impl<'a> BitInput<'a> {
             }
         }
         buf.truncate(n);
+        // Solo el recorrido lento de lectura actualiza este umbral.
+        self.refill_at = if self.reader.is_some() {
+            (self.base + n).saturating_sub(16)
+        } else {
+            usize::MAX
+        };
     }
 
     pub fn finish(&mut self) -> Result<(), String> {
@@ -109,7 +117,7 @@ impl<'a> BitInput<'a> {
         let total = bits + self.in_bit;
         self.in_addr += total >> 3;
         self.in_bit = total & 7;
-        if self.reader.is_some() && self.in_addr + 16 >= self.end() {
+        if self.in_addr >= self.refill_at {
             self.refill();
         }
     }

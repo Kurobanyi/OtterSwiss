@@ -1,5 +1,10 @@
 # Changelog — OtterSwiss
 
+## [Sin publicar]
+
+### Novedades y mejoras
+- **Actualización de `vendor/otter-unrar` a OtterUnrar `v1.0.0`:** portadas las correcciones de `v1.0.0` (`bit_input.rs` con umbral `refill_at`, decodificación UTF-16 RAR3 en `headers_old.rs`, `output_size()`/`window_budget`/enlaces y propietario en `stream.rs`, reutilización de `vm::Machine` en `unpack30`, reserva falible `Unpacker50::try_new` y `volumes::Archive`) manteniendo `lib.rs` y la API `RarArchive`/`RarEvent` usada por `format_rar.rs`.
+
 ## [8.0.1] — 2026-12-28
 
 ### Correcciones
