@@ -1,6 +1,6 @@
 [package]
 name = "otter_swiss"
-version = "8.1.0"
+version = "8.1.1"
 edition = "2024"
 rust-version = "1.93"
 description = "OtterSwiss — Suite portable de optimización y utilidades nativas para Windows"
@@ -46,7 +46,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["time", "rt-multi-thread", "sync"] }
 winreg = "0.56"
 zip = { version = "9.5", default-features = false, features = ["deflate", "time"] }
-otter_unrar = { version = "0.2.0", path = "vendor/otter-unrar" }
+otter_unrar = { version = "0.2.0", path = "vendor/otter-unrar", features = ["blake2sp-simd"] }
 dioxus = { version = "0.7", features = ["desktop"] }
 webview2-com = "0.38"
 rfd = "0.17"
@@ -109,6 +109,9 @@ opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+[profile.release.package.otter_unrar]
+opt-level = 3
 
 # HE-04: las reglas de .agents/rules/rust.md, comprobadas por el compilador. El resto de clippy va con su nivel por defecto
 # y `-D warnings` en el CI; `pedantic` no se activa entero porque casi todo es ruido de la FFI Win32.

@@ -83,7 +83,8 @@ All open-source Rust crates compiled into OtterSwiss are tracked in `Cargo.lock`
 ---
 
 ## 9. OtterUnrar (`vendor\otter-unrar`) — Included
-- **Source:** First-party pure-Rust port of UnRAR 7.2.4 (`Kurobanyi/unrar-rs`), vendored with zero external crate dependencies (`vendor\otter-unrar\LICENSE`).
+- **Source:** First-party pure-Rust port of UnRAR 7.2.4 (`Kurobanyi/unrar-rs`), vendored with an optional SIMD backend (`vendor\otter-unrar\LICENSE`).
+- **BLAKE2sp SIMD:** [blake2s_simd](https://github.com/oconnor663/blake2_simd), MIT License (`licenses/BLAKE2-SIMD-MIT.txt`).
 - **License Notice (UnRAR `license.txt`, paragraph 2):** UnRAR source code may be used in any software to handle RAR archives without limitations free of charge, but cannot be used to develop RAR (WinRAR) compatible archiver and to re-create RAR compression algorithm, which is proprietary.
 - **Compliance Note:** Used exclusively for reading, verifying, and extracting `.rar` archives; no RAR compression code is included.
 

@@ -189,7 +189,7 @@ impl Blake2sState {
     }
 }
 
-#[cfg(not(feature = "accelerated"))]
+#[cfg(not(feature = "blake2sp-simd"))]
 pub struct Blake2sp {
     root: Blake2sState,
     leaves: [Blake2sState; PARALLELISM_DEGREE],
@@ -197,14 +197,13 @@ pub struct Blake2sp {
     buflen: usize,
 }
 
-#[cfg(not(feature = "accelerated"))]
 impl Default for Blake2sp {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(not(feature = "accelerated"))]
+#[cfg(not(feature = "blake2sp-simd"))]
 impl Blake2sp {
     pub fn new() -> Self {
         let mut root = Blake2sState::new_param(0, 1);
@@ -264,10 +263,10 @@ impl Blake2sp {
     }
 }
 
-#[cfg(feature = "accelerated")]
+#[cfg(feature = "blake2sp-simd")]
 pub struct Blake2sp(blake2s_simd::blake2sp::State);
 
-#[cfg(feature = "accelerated")]
+#[cfg(feature = "blake2sp-simd")]
 impl Blake2sp {
     pub fn new() -> Self {
         Self(blake2s_simd::blake2sp::State::new())

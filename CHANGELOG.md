@@ -1,5 +1,10 @@
 # Changelog — OtterSwiss
 
+## [8.1.1] - 2026-12-29
+
+- El archivador RAR extrae y verifica grupos independientes con hasta ocho trabajadores, dentro del presupuesto de memoria. Cada cadena sólida mantiene el orden del diccionario.
+- El motor RAR se compila para velocidad y acelera la comprobación BLAKE2sp con SIMD cuando el equipo lo admite. La cuota de extracción sigue siendo global y los archivos se publican tras comprobar la integridad.
+
 ## [8.1.0] - 2026-12-28
 
 - RIFE en vivo: nueva opción **FSR Vulkan** (FSR 1.0 EASU + RCAS) junto a 720p, desactivada por defecto para mantener compatibilidad. Solo reescala los cuadros generados; conserva originales y resolución de salida. Ante fallo o sobrecarga, vuelve a bicúbico.

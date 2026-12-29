@@ -23,6 +23,27 @@ pub(super) fn extract_rar(
     cancel: &AtomicBool,
     progress: Option<&Arc<Mutex<ArchiveProgress>>>,
 ) -> CoreResult<u64> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    extract_with_workers(
+        archive_path,
+        dest_dir,
+        max_quota_bytes,
+        cancel,
+        progress,
+        workers,
+    )
+}
+
+fn extract_with_workers(
+    archive_path: &Path,
+    dest_dir: &Path,
+    max_quota_bytes: u64,
+    cancel: &AtomicBool,
+    progress: Option<&Arc<Mutex<ArchiveProgress>>>,
+    workers: usize,
+) -> CoreResult<u64> {
     let zone = read_zone_identifier(archive_path);
     let archive = RarArchive::open(archive_path, None)
         .map_err(|e| CoreError::archive_msg(format!("Error abriendo archivo RAR: {e}")))?;
@@ -30,76 +51,91 @@ pub(super) fn extract_rar(
     let total_files = archive.entries().len();
     let total_uncompressed = archive.total_uncompressed_bytes();
 
-    let mut tel = TelemetryCtx::new(progress);
+    let tel = TelemetryCtx::new(progress);
     tel.init(total_files, total_uncompressed);
 
     let (parent, tmp_dir) = create_staging_dir(dest_dir)?;
-    let mut active_file: Option<(File, String)> = None;
-    let mut written = 0u64;
-    let mut files_done = 0usize;
-
-    let res = archive.extract_all(
-        |event| match event {
-            RarEvent::Begin { entry: item, .. } => {
+    let totals = &Mutex::new((tel, 0u64, 0usize));
+    let tmp = &tmp_dir;
+    let res = archive.extract_parallel(
+        workers,
+        || {
+            let mut active: Option<(File, String)> = None;
+            move |event: RarEvent<'_>| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(CoreError::Cancelled);
                 }
-                if item.is_link {
-                    files_done += 1;
-                    return Ok(false);
-                }
-                let rel_path = sanitize_archive_rel_path(&item.name)?;
-                let rel_display = rel_path.to_string_lossy().into_owned();
-                let out_path = tmp_dir.join(&rel_path);
-                files_done += 1;
-
-                if item.is_dir {
-                    std::fs::create_dir_all(&out_path)?;
-                    tel.tick(Some(&rel_display), written, files_done, false);
-                    return Ok(false);
-                }
-
-                if let Some(p) = out_path.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                let (out_file, _) = create_verified_new_file(&out_path, true)?;
-                active_file = Some((out_file, rel_display));
-                Ok(true)
-            }
-            RarEvent::Chunk { data, .. } => {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(CoreError::Cancelled);
-                }
-                written = written.saturating_add(data.len() as u64);
-                if written > max_quota_bytes {
-                    return Err(CoreError::archive_msg(format!(
-                        "Límite de cuota ({max_quota_bytes} bytes) excedido"
-                    )));
-                }
-                if let Some((ref mut out_file, ref rel_display)) = active_file {
-                    out_file.write_all(data)?;
-                    tel.tick(Some(rel_display), written, files_done, false);
-                }
-                Ok(true)
-            }
-            RarEvent::End { .. } => {
-                if let Some((out_file, rel_display)) = active_file.take() {
-                    out_file.sync_all()?;
-                    tel.tick(Some(&rel_display), written, files_done, false);
+                match event {
+                    RarEvent::Begin { entry, .. } => {
+                        if entry.is_link {
+                            return Ok(false);
+                        }
+                        let rel = sanitize_archive_rel_path(&entry.name)?;
+                        let path = tmp.join(&rel);
+                        if entry.is_dir {
+                            std::fs::create_dir_all(path)?;
+                            return Ok(false);
+                        }
+                        if let Some(parent) = path.parent() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                        let (file, _) = create_verified_new_file(&path, true)?;
+                        active = Some((file, rel.to_string_lossy().into_owned()));
+                    }
+                    RarEvent::Chunk { data, .. } => {
+                        if let Some((file, name)) = active.as_mut() {
+                            // Una reserva global por bloque, sin bloquear la E/S de otros archivos.
+                            {
+                                let mut guard = totals.lock().unwrap();
+                                guard.1 =
+                                    reserve_bytes(guard.1, data.len() as u64, max_quota_bytes)?;
+                            }
+                            file.write_all(data)?;
+                            if progress.is_some() {
+                                let mut guard = totals.lock().unwrap();
+                                let (tel, written, done) = &mut *guard;
+                                tel.tick(Some(name), *written, *done, false);
+                            }
+                        }
+                    }
+                    RarEvent::End { .. } => {
+                        let name = if let Some((file, name)) = active.take() {
+                            file.sync_all()?;
+                            Some(name)
+                        } else {
+                            None
+                        };
+                        let mut guard = totals.lock().unwrap();
+                        let (tel, written, done) = &mut *guard;
+                        *done += 1;
+                        tel.tick(name.as_deref(), *written, *done, false);
+                    }
                 }
                 Ok(true)
             }
         },
         |msg| CoreError::archive_msg(format!("Error extrayendo RAR: {msg}")),
     );
-
-    drop(active_file);
     if let Err(e) = res {
         discard_staging(&tmp_dir, parent);
         return Err(e);
     }
-
+    if cancel.load(Ordering::Relaxed) {
+        discard_staging(&tmp_dir, parent);
+        return Err(CoreError::Cancelled);
+    }
     finalize_staging_dir(&tmp_dir, dest_dir, parent, zone.as_deref())?;
-    tel.finish(written, files_done);
-    Ok(written)
+    let guard = totals.lock().unwrap();
+    guard.0.finish(guard.1, guard.2);
+    Ok(guard.1)
 }
+
+fn reserve_bytes(written: u64, chunk: u64, limit: u64) -> CoreResult<u64> {
+    written
+        .checked_add(chunk)
+        .filter(|&n| n <= limit)
+        .ok_or_else(|| CoreError::archive_msg(format!("Límite de cuota ({limit} bytes) excedido")))
+}
+
+#[cfg(test)]
+mod tests;

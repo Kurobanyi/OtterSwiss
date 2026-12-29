@@ -78,6 +78,7 @@ Al abrir un archivo de video, audio o modelo 3D (`.stl`, `.obj`, `.glb`, `.gltf`
 * Inventario `HKLM`/`HKCU`, cálculo de tamaño en disco y escaneo/limpieza de residuos con copia previa en `RegBackups`.
 
 ### 9. 🗜️ Archivador Open-Source
+* **OtterUnrar** extrae y verifica grupos RAR independientes con hasta ocho trabajadores y acelera BLAKE2sp con SIMD cuando el equipo lo admite. [Prueba reproducible](scripts/bench-rar.py).
 * Compresión y extracción nativa para **ZIP**, **7Z** y **TAR.GZ**.
 * Se usa de forma exclusiva desde el **menú contextual de Windows**, con mini-ventana de progreso (`MiniArchiveView`); ya no ocupa una pestaña en la barra de navegación principal.
 

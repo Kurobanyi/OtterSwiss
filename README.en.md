@@ -91,6 +91,7 @@ When you open a video, audio, or 3D model file (`.stl`, `.obj`, `.glb`, `.gltf`)
 * Scanning and purging of leftovers after official uninstallation (folders in `ProgramData`/`AppData`, Registry keys, and orphaned shortcuts).
 
 ### 9. 🗜️ 100% Open-Source Archiver
+* **OtterUnrar** extracts and verifies independent RAR groups with up to eight workers and accelerates BLAKE2sp with SIMD on supported systems. [Reproducible benchmark](scripts/bench-rar.py).
 * Native compression and extraction for **ZIP**, **7Z**, and **TAR.GZ** formats (free of proprietary libraries).
 * Live telemetry: speed in MB/s, percentage, current file, and remaining time.
 * Used exclusively from the **Windows context menu** with a compact progress window (`MiniArchiveView`); it no longer takes up a tab in the main navigation bar.

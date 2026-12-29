@@ -205,6 +205,90 @@ impl RarArchive {
     /// Extrae secuencialmente todas las entradas del archivo emitiendo `RarEvent` a un único closure.
     pub fn extract_all<E>(
         &self,
+        on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
+        map_err: impl Fn(String) -> E,
+    ) -> Result<u64, E> {
+        self.extract_indices(0..self.meta.len(), on_event, map_err)
+    }
+
+    /// Un receptor por trabajador. Cada grupo conserva el orden del diccionario.
+    pub fn extract_parallel<E: Send, F>(
+        &self,
+        limit: usize,
+        receiver: impl Fn() -> F + Sync,
+        map_err: impl Fn(String) -> E + Sync,
+    ) -> Result<u64, E>
+    where
+        F: FnMut(RarEvent<'_>) -> Result<bool, E>,
+    {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        if limit <= 1 || self.meta.len() < 2 {
+            return self.extract_all(receiver(), map_err);
+        }
+        let mut starts = vec![0];
+        let window = match &self.kind {
+            RarKind::Old(entries) => {
+                // Los formatos antiguos pueden compartir varios estados de descompresión.
+                if entries.iter().any(|e| e.is_solid) {
+                    return self.extract_all(receiver(), map_err);
+                }
+                starts.extend(1..entries.len());
+                // Reservar también espacio para PPMd y los decodificadores antiguos.
+                256usize << 20
+            }
+            RarKind::V5(entries) => {
+                if entries.iter().any(|e| e.copy_of.is_some()) {
+                    return self.extract_all(receiver(), map_err);
+                }
+                let solid = entries.iter().any(|e| e.is_solid);
+                starts.extend((1..entries.len()).filter(|&i| !solid || entries[i].starts_group()));
+                entries
+                    .iter()
+                    .filter(|e| e.method != 0)
+                    .map(|e| e.window_size)
+                    .max()
+                    .unwrap_or(0)
+                    .max(1 << 20)
+            }
+        };
+        let workers = limit.min(64).min(starts.len()).min((1usize << 30) / window);
+        if workers <= 1 {
+            return self.extract_all(receiver(), map_err);
+        }
+        starts.push(self.meta.len());
+        let next = AtomicUsize::new(0);
+        let stopped = AtomicBool::new(false);
+        let run = || {
+            let indices = std::iter::from_fn(|| {
+                let group = next.fetch_add(1, Ordering::Relaxed);
+                Some(*starts.get(group)?..*starts.get(group + 1)?)
+            })
+            .flatten()
+            .take_while(|_| !stopped.load(Ordering::Relaxed));
+            let result = self.extract_indices(indices, receiver(), &map_err);
+            if result.is_err() {
+                stopped.store(true, Ordering::Relaxed);
+            }
+            result
+        };
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (1..workers)
+                .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, run).ok())
+                .collect();
+            let mut result = run();
+            for handle in handles {
+                let other = handle
+                    .join()
+                    .unwrap_or_else(|_| Err(map_err("Fallo de trabajador RAR".into())));
+                result = result.and_then(|sum| other.map(|n| sum.saturating_add(n)));
+            }
+            result
+        })
+    }
+
+    fn extract_indices<E>(
+        &self,
+        indices: impl Iterator<Item = usize>,
         mut on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
         map_err: impl Fn(String) -> E,
     ) -> Result<u64, E> {
@@ -218,7 +302,8 @@ impl RarArchive {
                 let mut u15 = None;
                 let mut u20 = None;
                 let mut u30 = None;
-                for (idx, e) in entries.iter().enumerate() {
+                for idx in indices {
+                    let e = &entries[idx];
                     let meta = &self.meta[idx];
                     let emit = on_event(RarEvent::Begin {
                         entry: meta,
@@ -267,7 +352,8 @@ impl RarArchive {
             }
             RarKind::V5(entries) => {
                 let mut unpacker = None;
-                for (idx, e) in entries.iter().enumerate() {
+                for idx in indices {
+                    let e = &entries[idx];
                     let meta = &self.meta[idx];
                     let emit = on_event(RarEvent::Begin {
                         entry: meta,
@@ -333,17 +419,16 @@ impl RarArchive {
                         continue;
                     }
                     let mut chunk_err: Option<E> = None;
-                    let res =
-                        process_rar5_entry(e, pwd, &mut unpacker, &mut stream_buf, |chunk| {
-                            if emit && chunk_err.is_none() {
-                                if let Err(err) = on_event(RarEvent::Chunk {
-                                    entry: meta,
-                                    data: chunk,
-                                }) {
-                                    chunk_err = Some(err);
-                                }
+                    let res = process_rar5_entry(e, pwd, &mut unpacker, &mut stream_buf, |chunk| {
+                        if emit && chunk_err.is_none() {
+                            if let Err(err) = on_event(RarEvent::Chunk {
+                                entry: meta,
+                                data: chunk,
+                            }) {
+                                chunk_err = Some(err);
                             }
-                        });
+                        }
+                    });
                     if let Some(err) = chunk_err {
                         return Err(err);
                     }

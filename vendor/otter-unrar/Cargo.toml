@@ -13,3 +13,7 @@ path = "src/lib.rs"
 [features]
 default = []
 accelerated = []
+blake2sp-simd = ["dep:blake2s_simd"]
+
+[dependencies]
+blake2s_simd = { version = "1.0.5", optional = true }
