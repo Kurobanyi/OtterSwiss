@@ -3,6 +3,7 @@
 ## [Sin publicar]
 
 ### Novedades y mejoras
+- **Aceleración SIMD/criptográfica y `opt-level = 3` para RAR (`vendor/otter-unrar/Cargo.toml`, `Cargo.toml`, `.cargo/config.toml`):** declarada la feature `accelerated` (`aes`, `cbc`, `crc32fast`, `sha2`, `blake2s_simd` con las mismas versiones de `v1.0.0`), activada desde `OtterSwiss`, configurado `opt-level = 3` en el perfil `release` para `otter_unrar` y esas dependencias, y replicado `rustflags = ["--cfg", "aes_armv8"]` para ARM64.
 - **Actualización de `vendor/otter-unrar` a OtterUnrar `v1.0.0`:** portadas las correcciones de `v1.0.0` (`bit_input.rs` con umbral `refill_at`, decodificación UTF-16 RAR3 en `headers_old.rs`, `output_size()`/`window_budget`/enlaces y propietario en `stream.rs`, reutilización de `vm::Machine` en `unpack30`, reserva falible `Unpacker50::try_new` y `volumes::Archive`) manteniendo `lib.rs` y la API `RarArchive`/`RarEvent` usada por `format_rar.rs`.
 
 ## [8.0.1] — 2026-12-28
