@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v7.4</h1>
+  <h1>OtterSwiss v8.2.0</h1>
   <p><strong>Windows 10 / 11 (x64) 向けのポータブルな最適化・診断・修復・ネイティブユーティリティ・3Dビューアー・マルチメディアプレーヤー（GPU動画・レトロ音楽）スイート</strong></p>
 
   <p>

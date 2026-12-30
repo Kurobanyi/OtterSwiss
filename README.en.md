@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v7.4</h1>
+  <h1>OtterSwiss v8.2.0</h1>
   <p><strong>Portable optimization, diagnostics, repair, native utilities, 3D viewer, and multimedia player suite (GPU video + retro music) for Windows 10 / 11 (x64)</strong></p>
 
   <p>
@@ -91,7 +91,7 @@ When you open a video, audio, or 3D model file (`.stl`, `.obj`, `.glb`, `.gltf`)
 * Scanning and purging of leftovers after official uninstallation (folders in `ProgramData`/`AppData`, Registry keys, and orphaned shortcuts).
 
 ### 9. 🗜️ 100% Open-Source Archiver
-* **OtterUnrar** extracts and verifies independent RAR groups with up to eight workers and accelerates BLAKE2sp with SIMD on supported systems. [Reproducible benchmark](scripts/bench-rar.py).
+* **OtterUnrar v1.0.0** extracts and verifies independent RAR groups with up to eight workers, enables SIMD/crypto acceleration (`aes`, `cbc`, `crc32fast`, `sha2`, `blake2s_simd`) with `opt-level = 3`, removes per-file `sync_all()` while preserving atomic staging, and supports password-protected RAR archives (including encrypted `-hp` headers). [Reproducible benchmark](scripts/bench-rar.py).
 * Native compression and extraction for **ZIP**, **7Z**, and **TAR.GZ** formats (free of proprietary libraries).
 * Live telemetry: speed in MB/s, percentage, current file, and remaining time.
 * Used exclusively from the **Windows context menu** with a compact progress window (`MiniArchiveView`); it no longer takes up a tab in the main navigation bar.

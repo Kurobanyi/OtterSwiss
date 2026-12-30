@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/brand/logo.gif" alt="OtterSwiss" width="228" height="128" />
-  <h1>OtterSwiss v7.4</h1>
+  <h1>OtterSwiss v8.2.0</h1>
   <p><strong>适用于 Windows 10 / 11 (x64) 的便携式系统优化、硬件诊断、系统修复、原生实用工具、3D 查看器及多媒体播放器套件（GPU 视频 + 复古音乐）</strong></p>
 
   <p>
