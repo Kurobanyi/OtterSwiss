@@ -1,6 +1,6 @@
 # Changelog — OtterSwiss
 
-## [Sin publicar]
+## [8.2.0] — 2026-12-29
 
 ### Novedades y mejoras
 - **Avisos de terceros y licencias (`THIRD_PARTY_NOTICES.md`, `licenses/APACHE-2.0.txt`):** añadida atribución a `rars-crypto` (Apache-2.0) con el texto completo de la licencia Apache-2.0 y los avisos de las nuevas dependencias aceleradas de `otter_unrar` (`aes`, `cbc`, `cipher`, `block-padding`, `inout`, `crc32fast`, `sha2`, `blake2s_simd`, `constant_time_eq`).
