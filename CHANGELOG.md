@@ -2,6 +2,8 @@
 
 ## [Sin publicar]
 
+## [8.2.1] — 2026-12-30
+
 ### Correcciones y mejoras
 - **Clasificación por entrada en archivos RAR mixtos (`ERR-35`, `vendor/otter-unrar/src/lib.rs`, `src/core/archive/format_rar.rs`):** añadido `RarExtractError { message, is_locked }` junto a `extract_all_detailed` y `extract_parallel_detailed` para propagar el estado de cifrado de la entrada concreta que falló; evita clasificar un fallo de CRC en una entrada sin cifrar como `CoreError::InvalidPassword` cuando el archivo RAR contiene otras entradas cifradas, con pruebas de regresión `rar3_mixed_archive_reports_per_entry_locked_flag` y `rar_mixto_no_pide_contrasena_si_falla_crc_en_entrada_sin_cifrar`.
 - **Limpieza en memoria de contraseñas RAR (`vendor/otter-unrar/src/lib.rs`, `src/core/archive/mod.rs`, `src/ui/views/{archiver,mini_archive}.rs`):** añadido `zeroize_secret` en Rust seguro (sin `unsafe`) aplicado en `RarArchive::Drop`, tras cada intento de extracción y al limpiar/cerrar los formularios de contraseña.
