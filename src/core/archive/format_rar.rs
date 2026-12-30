@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use otter_unrar::{RarArchive, RarEvent};
+use otter_unrar::{RarArchive, RarEvent, RarExtractError};
 
 use super::paths::sanitize_archive_rel_path;
 use super::progress::{ArchiveProgress, TelemetryCtx};
@@ -71,7 +71,7 @@ fn extract_with_workers(
             .map_err(|_| CoreError::archive_msg("Fallo en el estado de extracción RAR"))
     };
     let tmp = &tmp_dir;
-    let res = archive.extract_parallel(
+    let res = archive.extract_parallel_detailed(
         workers,
         || {
             let mut active: Option<(File, String)> = None;
@@ -128,7 +128,7 @@ fn extract_with_workers(
                 Ok(true)
             }
         },
-        |msg| classify_extract_error(&msg, any_encrypted, had_password),
+        |err: RarExtractError| classify_extract_error(&err.message, err.is_locked, had_password),
     );
     let guard = match res.and_then(|_| lock_totals()) {
         Ok(guard) => guard,

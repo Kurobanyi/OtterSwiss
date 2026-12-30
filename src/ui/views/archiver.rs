@@ -37,7 +37,7 @@ fn launch_work(
     src: PathBuf,
     dest: PathBuf,
     fmt: ArchiveFormat,
-    password: Option<String>,
+    mut password: Option<String>,
     cancel_src: Arc<AtomicBool>,
     mut is_working: Signal<bool>,
     mut progress_state: Signal<ArchiveProgress>,
@@ -59,14 +59,18 @@ fn launch_work(
     spawn(async move {
         let res = run_with_progress(progress_state, move |prog| {
             let raw = if current_mode == ArchiveMode::Extract {
-                archive::extract_archive_with_password(
+                let outcome = archive::extract_archive_with_password(
                     &src,
                     &dest,
                     password.as_deref(),
                     DEFAULT_EXTRACT_QUOTA,
                     &cancel_src,
                     Some(prog),
-                )
+                );
+                if let Some(ref mut secret) = password {
+                    archive::zeroize_secret(secret);
+                }
+                outcome
             } else {
                 archive::compress_path_with_progress(&src, &dest, fmt, &cancel_src, Some(prog))
             };
@@ -88,7 +92,7 @@ fn launch_work(
                 last_dest.set(Some(dest_retry));
             }
             Ok(WorkOutcome::NeedPassword { wrong }) => {
-                pwd_input.set(String::new());
+                archive::zeroize_secret(&mut pwd_input.write());
                 pending_pwd.set(Some(PendingPassword {
                     src: src_retry,
                     dest: dest_retry,
@@ -166,7 +170,7 @@ pub fn ArchiverView() -> Element {
             return;
         };
         let secret = pwd_input.read().clone();
-        pwd_input.set(String::new());
+        archive::zeroize_secret(&mut pwd_input.write());
         if secret.is_empty() {
             return;
         }
@@ -222,7 +226,7 @@ pub fn ArchiverView() -> Element {
                     title: txt.password_title.to_string(),
                     subtitle: Some(txt.password_hint.to_string()),
                     on_close: move |_| {
-                        pwd_input.set(String::new());
+                        archive::zeroize_secret(&mut pwd_input.write());
                         pending_pwd.set(None);
                     },
                     form { class: "stack-2", onsubmit: on_submit_pwd,
@@ -246,7 +250,7 @@ pub fn ArchiverView() -> Element {
                                 r#type: "button",
                                 class: "btn btn-secondary",
                                 onclick: move |_| {
-                                    pwd_input.set(String::new());
+                                    archive::zeroize_secret(&mut pwd_input.write());
                                     pending_pwd.set(None);
                                 },
                                 "{strings(en).cancel}"

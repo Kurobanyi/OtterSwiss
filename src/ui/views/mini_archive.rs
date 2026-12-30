@@ -59,7 +59,7 @@ enum MiniState {
 
 fn launch_job(
     worker_job: MiniArchiveJob,
-    password: Option<String>,
+    mut password: Option<String>,
     cancel_worker: Arc<AtomicBool>,
     mut progress: Signal<ArchiveProgress>,
     mut state: Signal<MiniState>,
@@ -72,14 +72,20 @@ fn launch_job(
     spawn(async move {
         let res = run_with_progress(progress, move |prog| {
             let raw = match worker_job.mode {
-                ArchiveMode::Extract => archive::extract_archive_with_password(
-                    &worker_job.src,
-                    &worker_job.dest,
-                    password.as_deref(),
-                    DEFAULT_EXTRACT_QUOTA,
-                    &cancel_worker,
-                    Some(prog),
-                ),
+                ArchiveMode::Extract => {
+                    let outcome = archive::extract_archive_with_password(
+                        &worker_job.src,
+                        &worker_job.dest,
+                        password.as_deref(),
+                        DEFAULT_EXTRACT_QUOTA,
+                        &cancel_worker,
+                        Some(prog),
+                    );
+                    if let Some(ref mut secret) = password {
+                        archive::zeroize_secret(secret);
+                    }
+                    outcome
+                }
                 ArchiveMode::Compress => archive::compress_path_with_progress(
                     &worker_job.src,
                     &worker_job.dest,
@@ -99,7 +105,7 @@ fn launch_job(
         match res {
             Ok(next) => {
                 if matches!(next, MiniState::NeedPassword { .. }) {
-                    pwd_input.set(String::new());
+                    archive::zeroize_secret(&mut pwd_input.write());
                 }
                 state.set(next);
             }
@@ -143,7 +149,7 @@ pub fn MiniArchiveView() -> Element {
     let on_submit_pwd = move |evt: FormEvent| {
         evt.prevent_default();
         let secret = pwd_input.read().clone();
-        pwd_input.set(String::new());
+        archive::zeroize_secret(&mut pwd_input.write());
         if secret.is_empty() {
             return;
         }
@@ -220,7 +226,7 @@ pub fn MiniArchiveView() -> Element {
                     title: "{close_lbl}",
                     "aria-label": "{close_lbl}",
                     onclick: move |_| {
-                        pwd_input.set(String::new());
+                        archive::zeroize_secret(&mut pwd_input.write());
                         cancel_close.store(true, Ordering::Release);
                         win_close.close();
                     },
@@ -259,7 +265,7 @@ pub fn MiniArchiveView() -> Element {
                                         r#type: "button",
                                         class: "btn btn-secondary btn-sm",
                                         onclick: move |_| {
-                                            pwd_input.set(String::new());
+                                            archive::zeroize_secret(&mut pwd_input.write());
                                             win_cancel_pwd.close();
                                         },
                                         "{cancel_lbl}"

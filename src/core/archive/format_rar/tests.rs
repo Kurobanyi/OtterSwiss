@@ -78,6 +78,76 @@ fn clasifica_errores_de_contrasena_en_apertura_y_rar3_crc() {
         classify_extract_error("CRC o tamaño inválido en 'normal.txt'", false, false).kind(),
         ErrorKind::Archive
     );
+    // ERR-35: una entrada sin cifrar corrupta dentro de un RAR mixto con contraseña no debe clasificarse como InvalidPassword.
+    assert_eq!(
+        classify_extract_error("CRC o tamaño inválido en 'normal.txt'", false, true).kind(),
+        ErrorKind::Archive
+    );
+}
+
+#[test]
+fn rar_mixto_no_pide_contrasena_si_falla_crc_en_entrada_sin_cifrar() {
+    use crate::core::error::ErrorKind;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    // RAR3 mixto:
+    // 0) secreto.txt (32 B, cifrado AES-128-CBC con clave "rar3clave" y CRC válido)
+    // 1) abierto.txt (24 B, sin cifrar, primer byte alterado para forzar fallo de CRC32)
+    let bytes = STANDARD
+        .decode("UmFyIRoHAM+QcwAADQAAAAAAAAAmznQEhDMAIAAAACAAAAAC1noOCAAAAAAdMAsAAAAAAHNlY3JldG8udHh0d3d3d3d3d3c2tJfOGAg83Kc/9t5hTklF50+k1Mv+WH6p4ZB8jxFFe4ZFdACAKwAYAAAAGAAAAAJun137AAAAAB0wCwAAAAAAYWJpZXJ0by50eHS6bnRyYWRhIGFiaWVydGEgY29ycnVwdGEEsHsAAAcA")
+        .unwrap();
+
+    let root = std::env::temp_dir().join(format!(
+        "rar-mixed-err35-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let input = root.join("mixed.rar");
+    let dest = root.join("out");
+    fs::write(&input, &bytes).unwrap();
+
+    let err_no_pwd =
+        extract_with_workers(&input, &dest, None, 1024, &AtomicBool::new(false), None, 2)
+            .unwrap_err();
+    assert_eq!(err_no_pwd.kind(), ErrorKind::PasswordRequired);
+    assert!(!dest.exists());
+
+    // Con workers = 1 se evalúa primero secreto.txt (cifrado) y una clave mala se clasifica como InvalidPassword.
+    let err_bad_pwd = extract_with_workers(
+        &input,
+        &dest,
+        Some("incorrecta"),
+        1024,
+        &AtomicBool::new(false),
+        None,
+        1,
+    )
+    .unwrap_err();
+    assert_eq!(err_bad_pwd.kind(), ErrorKind::InvalidPassword);
+    assert!(!dest.exists());
+
+    // Con la clave válida de secreto.txt, el fallo de CRC ocurre en abierto.txt (sin cifrar) → Archive, no InvalidPassword.
+    for workers in [1, 2] {
+        let err_corrupt_plain = extract_with_workers(
+            &input,
+            &dest,
+            Some("rar3clave"),
+            1024,
+            &AtomicBool::new(false),
+            None,
+            workers,
+        )
+        .unwrap_err();
+        assert_eq!(err_corrupt_plain.kind(), ErrorKind::Archive);
+        assert!(!dest.exists());
+    }
+
+    fs::remove_file(input).unwrap();
+    fs::remove_dir(root).unwrap();
 }
 
 #[test]

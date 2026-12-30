@@ -12,6 +12,7 @@ use format_rar::extract_rar;
 use format_tar::{compress_to_tar_gz, extract_tar, extract_tar_gz};
 use format_zip::{compress_to_zip, extract_zip};
 
+pub use otter_unrar::zeroize_secret;
 pub use paths::{is_reserved_windows_name, resolve_extract_destination, validate_path_components};
 pub use progress::ArchiveProgress;
 

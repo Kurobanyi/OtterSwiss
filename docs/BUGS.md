@@ -28,13 +28,13 @@ VM de Hyper-V (Windows 11 Enterprise 25H2): 7 de 7, con una app Appx real quitad
 |---|---|---|---|---|---|
 | Seguridad (`SEC-`) | 37 | 0 | 0 | 0 | 37 |
 | Sistema y rollback (`SYS-`) | 28 | 0 | 0 | 0 | 28 |
-| Errores y procesos (`ERR-`) | 34 | 1 | 0 | 0 | 33 |
+| Errores y procesos (`ERR-`) | 35 | 1 | 0 | 0 | 34 |
 | Concurrencia (`CON-`) | 4 | 0 | 0 | 0 | 4 |
 | Arquitectura (`ARQ-`) | 5 | 0 | 0 | 0 | 5 |
 | Interfaz (`UI-`) | 33 | 0 | 0 | 0 | 33 |
 | Diseño y producto (`UX-`) | 4 | 0 | 0 | 0 | 4 |
 | Pruebas (`TST-`) | 4 | 0 | 0 | 0 | 4 |
-| **Total** | **149** | **1** | **0** | **0** | **148** |
+| **Total** | **150** | **1** | **0** | **0** | **149** |
 
 La auditoría del código de v4.2.0 (25/11, al final de `docs/BUGS-detalle.md`) abrió 28; todos están resueltos: `ERR-24` se cerró probando la tienda en la VM y `ERR-25` (Intel) quitando esa fuente.
 

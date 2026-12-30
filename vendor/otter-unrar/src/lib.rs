@@ -147,6 +147,22 @@ pub enum RarEvent<'a> {
     },
 }
 
+/// Error de extracción enriquecido con el estado de cifrado de la entrada afectada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RarExtractError {
+    pub message: String,
+    pub is_locked: bool,
+}
+
+/// Sobrescribe en sitio los bytes de una contraseña en memoria antes de vaciarla.
+pub fn zeroize_secret(buf: &mut String) {
+    if !buf.is_empty() {
+        let mask = "\0".repeat(buf.len());
+        buf.replace_range(.., &mask);
+        buf.clear();
+    }
+}
+
 enum RarKind {
     V5(Vec<Entry<StreamEntry>>),
     Old(Vec<Entry<OldFileEntry>>),
@@ -157,6 +173,14 @@ pub struct RarArchive {
     kind: RarKind,
     meta: Vec<RarEntryMeta>,
     password: Option<String>,
+}
+
+impl Drop for RarArchive {
+    fn drop(&mut self) {
+        if let Some(ref mut secret) = self.password {
+            zeroize_secret(secret);
+        }
+    }
 }
 
 impl RarArchive {
@@ -222,6 +246,15 @@ impl RarArchive {
         on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
         map_err: impl Fn(String) -> E,
     ) -> Result<u64, E> {
+        self.extract_all_detailed(on_event, |err| map_err(err.message))
+    }
+
+    /// Extrae secuencialmente todas las entradas propagando `RarExtractError` por entrada.
+    pub fn extract_all_detailed<E>(
+        &self,
+        on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
+        map_err: impl Fn(RarExtractError) -> E,
+    ) -> Result<u64, E> {
         self.extract_indices(0..self.meta.len(), on_event, map_err)
     }
 
@@ -235,16 +268,29 @@ impl RarArchive {
     where
         F: FnMut(RarEvent<'_>) -> Result<bool, E>,
     {
+        self.extract_parallel_detailed(limit, receiver, |err| map_err(err.message))
+    }
+
+    /// Extracción paralela propagando `RarExtractError` con el estado `is_locked` de la entrada que falló.
+    pub fn extract_parallel_detailed<E: Send, F>(
+        &self,
+        limit: usize,
+        receiver: impl Fn() -> F + Sync,
+        map_err: impl Fn(RarExtractError) -> E + Sync,
+    ) -> Result<u64, E>
+    where
+        F: FnMut(RarEvent<'_>) -> Result<bool, E>,
+    {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         if limit <= 1 || self.meta.len() < 2 {
-            return self.extract_all(receiver(), map_err);
+            return self.extract_all_detailed(receiver(), map_err);
         }
         let mut starts = vec![0];
         let window = match &self.kind {
             RarKind::Old(entries) => {
                 // Los formatos antiguos pueden compartir varios estados de descompresión.
                 if entries.iter().any(|e| e.is_solid) {
-                    return self.extract_all(receiver(), map_err);
+                    return self.extract_all_detailed(receiver(), map_err);
                 }
                 starts.extend(1..entries.len());
                 // Reservar también espacio para PPMd y los decodificadores antiguos.
@@ -252,7 +298,7 @@ impl RarArchive {
             }
             RarKind::V5(entries) => {
                 if entries.iter().any(|e| e.copy_of.is_some()) {
-                    return self.extract_all(receiver(), map_err);
+                    return self.extract_all_detailed(receiver(), map_err);
                 }
                 let solid = entries.iter().any(|e| e.is_solid);
                 starts.extend((1..entries.len()).filter(|&i| !solid || entries[i].starts_group()));
@@ -267,7 +313,7 @@ impl RarArchive {
         };
         let workers = limit.min(64).min(starts.len()).min((1usize << 30) / window);
         if workers <= 1 {
-            return self.extract_all(receiver(), map_err);
+            return self.extract_all_detailed(receiver(), map_err);
         }
         starts.push(self.meta.len());
         let next = AtomicUsize::new(0);
@@ -291,9 +337,12 @@ impl RarArchive {
                 .collect();
             let mut result = run();
             for handle in handles {
-                let other = handle
-                    .join()
-                    .unwrap_or_else(|_| Err(map_err("Fallo de trabajador RAR".into())));
+                let other = handle.join().unwrap_or_else(|_| {
+                    Err(map_err(RarExtractError {
+                        message: "Fallo de trabajador RAR".into(),
+                        is_locked: false,
+                    }))
+                });
                 result = result.and_then(|sum| other.map(|n| sum.saturating_add(n)));
             }
             result
@@ -304,7 +353,7 @@ impl RarArchive {
         &self,
         indices: impl Iterator<Item = usize>,
         mut on_event: impl FnMut(RarEvent<'_>) -> Result<bool, E>,
-        map_err: impl Fn(String) -> E,
+        map_err: impl Fn(RarExtractError) -> E,
     ) -> Result<u64, E> {
         let mut stream_buf = vec![0u8; STREAM_BUF_SIZE];
         let pwd = self.password.as_deref();
@@ -319,6 +368,7 @@ impl RarArchive {
                 for idx in indices {
                     let e = &entries[idx];
                     let meta = &self.meta[idx];
+                    let is_locked = meta.is_encrypted;
                     let emit = on_event(RarEvent::Begin {
                         entry: meta,
                         index: idx,
@@ -353,9 +403,13 @@ impl RarArchive {
                     if let Some(err) = chunk_err {
                         return Err(err);
                     }
-                    let (written, actual_crc) = res.map_err(&map_err)?;
+                    let (written, actual_crc) =
+                        res.map_err(|message| map_err(RarExtractError { message, is_locked }))?;
                     if written != e.unpacked_size || actual_crc != e.crc32 {
-                        return Err(map_err(format!("CRC o tamaño inválido en '{}'", e.name)));
+                        return Err(map_err(RarExtractError {
+                            message: format!("CRC o tamaño inválido en '{}'", e.name),
+                            is_locked,
+                        }));
                     }
                     total_written = total_written.saturating_add(written);
                     on_event(RarEvent::End {
@@ -391,7 +445,13 @@ impl RarArchive {
                             &mut stream_buf,
                             &mut replay,
                         )
-                        .map_err(&map_err)?;
+                        .map_err(|message| {
+                            map_err(RarExtractError {
+                                message,
+                                is_locked: meta.is_encrypted,
+                            })
+                        })?;
+                        let is_locked = meta.is_encrypted || source.is_encrypted;
                         let mut chunk_err: Option<E> = None;
                         let res = process_rar5_entry(
                             source,
@@ -412,7 +472,8 @@ impl RarArchive {
                         if let Some(err) = chunk_err {
                             return Err(err);
                         }
-                        let (written, actual_crc, actual_blake) = res.map_err(&map_err)?;
+                        let (written, actual_crc, actual_blake) =
+                            res.map_err(|message| map_err(RarExtractError { message, is_locked }))?;
                         let size_ok = e.unknown_unp_size || written == e.unpacked_size;
                         let crc_ok = source.crc32.map(|c| c == actual_crc).unwrap_or(true);
                         let blake_ok = match (source.blake2sp, actual_blake) {
@@ -420,10 +481,10 @@ impl RarArchive {
                             _ => true,
                         };
                         if !size_ok || !crc_ok || !blake_ok {
-                            return Err(map_err(format!(
-                                "CRC, hash o tamaño inválido en '{}'",
-                                e.name
-                            )));
+                            return Err(map_err(RarExtractError {
+                                message: format!("CRC, hash o tamaño inválido en '{}'", e.name),
+                                is_locked,
+                            }));
                         }
                         total_written = total_written.saturating_add(written);
                         on_event(RarEvent::End {
@@ -432,6 +493,7 @@ impl RarArchive {
                         })?;
                         continue;
                     }
+                    let is_locked = meta.is_encrypted;
                     let mut chunk_err: Option<E> = None;
                     let res = process_rar5_entry(e, pwd, &mut unpacker, &mut stream_buf, |chunk| {
                         if emit && chunk_err.is_none() {
@@ -446,7 +508,8 @@ impl RarArchive {
                     if let Some(err) = chunk_err {
                         return Err(err);
                     }
-                    let (written, actual_crc, actual_blake) = res.map_err(&map_err)?;
+                    let (written, actual_crc, actual_blake) =
+                        res.map_err(|message| map_err(RarExtractError { message, is_locked }))?;
                     let size_ok = e.unknown_unp_size || written == e.unpacked_size;
                     let crc_ok = e.crc32.map(|c| c == actual_crc).unwrap_or(true);
                     let blake_ok = match (e.blake2sp, actual_blake) {
@@ -454,10 +517,10 @@ impl RarArchive {
                         _ => true,
                     };
                     if !size_ok || !crc_ok || !blake_ok {
-                        return Err(map_err(format!(
-                            "CRC, hash o tamaño inválido en '{}'",
-                            e.name
-                        )));
+                        return Err(map_err(RarExtractError {
+                            message: format!("CRC, hash o tamaño inválido en '{}'", e.name),
+                            is_locked,
+                        }));
                     }
                     total_written = total_written.saturating_add(written);
                     on_event(RarEvent::End {
@@ -503,8 +566,8 @@ fn copy_stored(
 
 fn plan_windows(entries: &mut [Entry<StreamEntry>]) {
     let solid = entries.iter().any(|e| e.is_solid);
-    let budget = usize::try_from(DEFAULT_WINDOW_BUDGET.min(MAX_RAR_WINDOW))
-        .unwrap_or(isize::MAX as usize);
+    let budget =
+        usize::try_from(DEFAULT_WINDOW_BUDGET.min(MAX_RAR_WINDOW)).unwrap_or(isize::MAX as usize);
     let budget = 1usize << budget.ilog2();
     for e in entries {
         if e.method == 0 {
@@ -832,10 +895,8 @@ mod api_tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         let id = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "otter_unrar_api_{tag}_{}_{id}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("otter_unrar_api_{tag}_{}_{id}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -873,12 +934,7 @@ mod api_tests {
         out
     }
 
-    fn rar5_file_body(
-        name: &str,
-        unpacked_size: u64,
-        crc32: u32,
-        extra: Option<&[u8]>,
-    ) -> Vec<u8> {
+    fn rar5_file_body(name: &str, unpacked_size: u64, crc32: u32, extra: Option<&[u8]>) -> Vec<u8> {
         let mut body = Vec::new();
         encode_vint(headers5::FHFL_CRC32, &mut body);
         encode_vint(unpacked_size, &mut body);
@@ -1261,5 +1317,98 @@ mod api_tests {
         );
         assert_eq!(rejected.unwrap_err(), "MALICIOUS_PATH");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "accelerated")]
+    #[test]
+    fn rar3_mixed_archive_reports_per_entry_locked_flag() {
+        let dir = temp_dir("rar3_mixed_err35");
+        let path = dir.join("mixed.rar");
+
+        let plain_enc = b"Entrada cifrada valida en RAR3!!";
+        let crc_enc = !crc32_update(0xFFFF_FFFF, plain_enc);
+        let salt = [0x77u8; 8];
+        let (key, iv) = crypt_old::rar3_derive_key_iv("rar3clave", &salt);
+        let cipher = aes128_cbc_encrypt(&key, &iv, plain_enc);
+
+        let plain_open = b"Entrada abierta corrupta";
+        let crc_open = !crc32_update(0xFFFF_FFFF, plain_open);
+        let mut damaged_open = plain_open.to_vec();
+        damaged_open[0] ^= 0xFF;
+
+        let build_old_hdr = |head_type: u8, flags: u16, extra: &[u8]| -> Vec<u8> {
+            let size = (7 + extra.len()) as u16;
+            let mut hdr = vec![0u8, 0u8, head_type];
+            hdr.extend_from_slice(&flags.to_le_bytes());
+            hdr.extend_from_slice(&size.to_le_bytes());
+            hdr.extend_from_slice(extra);
+            let crc16 = (!crc32_update(0xFFFF_FFFF, &hdr[2..])) as u16;
+            hdr[0..2].copy_from_slice(&crc16.to_le_bytes());
+            hdr
+        };
+
+        let mut rar = RAR4_SIGNATURE.to_vec();
+        rar.extend_from_slice(&build_old_hdr(0x73, 0, &[0u8; 6]));
+
+        let name_enc = b"secreto.txt";
+        let mut f_enc = Vec::new();
+        f_enc.extend_from_slice(&(cipher.len() as u32).to_le_bytes());
+        f_enc.extend_from_slice(&(plain_enc.len() as u32).to_le_bytes());
+        f_enc.push(2);
+        f_enc.extend_from_slice(&crc_enc.to_le_bytes());
+        f_enc.extend_from_slice(&0u32.to_le_bytes());
+        f_enc.push(29);
+        f_enc.push(0x30);
+        f_enc.extend_from_slice(&(name_enc.len() as u16).to_le_bytes());
+        f_enc.extend_from_slice(&0u32.to_le_bytes());
+        f_enc.extend_from_slice(name_enc);
+        f_enc.extend_from_slice(&salt);
+        rar.extend_from_slice(&build_old_hdr(0x74, 0x8000 | 0x0004 | 0x0400, &f_enc));
+        rar.extend_from_slice(&cipher);
+
+        let name_open = b"abierto.txt";
+        let mut f_open = Vec::new();
+        f_open.extend_from_slice(&(damaged_open.len() as u32).to_le_bytes());
+        f_open.extend_from_slice(&(plain_open.len() as u32).to_le_bytes());
+        f_open.push(2);
+        f_open.extend_from_slice(&crc_open.to_le_bytes());
+        f_open.extend_from_slice(&0u32.to_le_bytes());
+        f_open.push(29);
+        f_open.push(0x30);
+        f_open.extend_from_slice(&(name_open.len() as u16).to_le_bytes());
+        f_open.extend_from_slice(&0u32.to_le_bytes());
+        f_open.extend_from_slice(name_open);
+        rar.extend_from_slice(&build_old_hdr(0x74, 0x8000, &f_open));
+        rar.extend_from_slice(&damaged_open);
+
+        rar.extend_from_slice(&build_old_hdr(0x7b, 0, &[]));
+        std::fs::write(&path, &rar).unwrap();
+
+        let arch_ok_pwd = RarArchive::open(&path, Some("rar3clave")).unwrap();
+        let err = arch_ok_pwd
+            .extract_all_detailed(|_| Ok(true), |e| e)
+            .unwrap_err();
+        assert!(!err.is_locked);
+        assert!(err.message.contains("abierto.txt"));
+
+        let arch_bad_pwd = RarArchive::open(&path, Some("mala")).unwrap();
+        let err_bad = arch_bad_pwd
+            .extract_all_detailed(|_| Ok(true), |e| e)
+            .unwrap_err();
+        assert!(err_bad.is_locked);
+        assert!(err_bad.message.contains("secreto.txt"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zeroize_secret_clears_in_place() {
+        let mut s = String::from("clave-super-secreta");
+        let ptr_before = s.as_ptr();
+        let cap_before = s.capacity();
+        zeroize_secret(&mut s);
+        assert!(s.is_empty());
+        assert_eq!(s.as_ptr(), ptr_before);
+        assert_eq!(s.capacity(), cap_before);
     }
 }
